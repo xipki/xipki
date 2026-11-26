@@ -48,6 +48,7 @@
     <!-- JDBC drivers copied to the setup by the assemblies, h2 also for the tests -->
     <jdbc.h2.version>2.5.252</jdbc.h2.version>
     <jdbc.mariadb.version>3.5.11</jdbc.mariadb.version>
+    <jdbc.postgresql.version>42.7.13</jdbc.postgresql.version>
 
     <!-- Only for test purpose -->
     <bcprov.version>2.73.13</bcprov.version>
@@ -83,6 +84,7 @@
     <module>ca-api</module>
     <module>ca-server</module>
     <module>ca-mgmt-test</module>
+    <module>console-server</module>
     <module>shells</module>
     <module>qa</module>
     <module>servlets</module>
