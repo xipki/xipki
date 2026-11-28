@@ -166,12 +166,38 @@ public class PKIBody extends Asn1Encodable {
   // *     pollRep  [26] PollRepContent          --Polling response
   private PollRepContent pollRep;
 
+  /**
+   * Maximal nesting level of the nested messages. RFC 9810 nests a message in a nested message
+   * when an RA forwards it, so only few levels are expected.
+   */
+  public static final int MAX_NESTED_LEVEL = 8;
+
+  /**
+   * Nesting level of the nested messages being decoded on this thread.
+   */
+  private static final ThreadLocal<int[]> NESTED_LEVEL = ThreadLocal.withInitial(() -> new int[1]);
+
   private PKIBody(int tagNo) {
     this.tagNo = tagNo;
   }
 
   public static PKIBody fromAsn1(Asn1TaggedObject asn1) throws CodecException {
     int tagNo = asn1.getTagNo();
+    if (tagNo == tag_nested) {
+      // NestedMessageContent contains PKIMessages, which is decoded recursively.
+      int[] level = NESTED_LEVEL.get();
+      if (level[0] >= MAX_NESTED_LEVEL) {
+        throw new CodecException("nesting level of nested messages exceeds " + MAX_NESTED_LEVEL);
+      }
+
+      level[0]++;
+      try {
+        return ofNested(PKIMessages.fromAsn1(asn1.getExplicitSequenceBase()));
+      } finally {
+        level[0]--;
+      }
+    }
+
     switch (tagNo) {
       case tag_ir:
         return ofIr(CertReqMessages.fromAsn1(asn1.getExplicitSequenceBase()));
@@ -213,8 +239,6 @@ public class PKIBody extends Asn1Encodable {
         return ofCrlann(CRLAnnContent.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_pkiconf:
         return ofPkiconf();
-      case tag_nested:
-        return ofNested(PKIMessages.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_genm:
         return ofGenm(GenMsgContent.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_genp:
@@ -228,7 +252,7 @@ public class PKIBody extends Asn1Encodable {
       case tag_pollRep:
         return ofPollRep(PollRepContent.fromAsn1(asn1.getExplicitSequenceBase()));
       default:
-          throw new IllegalArgumentException("unknown tag number: " + tagNo);
+          throw new CodecException("unknown tag number: " + tagNo);
     }
   }
 

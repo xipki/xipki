@@ -14,6 +14,8 @@ import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 
+import java.math.BigInteger;
+
 /**
  * <p>
  * Defined in <a href="https://datatracker.ietf.org/doc/rfc9629/">RFC 9629</a>.
@@ -74,8 +76,10 @@ public class KEMRecipientInfo extends Asn1Encodable {
     Asn1OctetString kemct = seq.getOctetStringAt(3);
     AlgorithmIdentifier kdf = AlgorithmIdentifier.fromSequenceElement(seq, 4);
     Asn1Integer kekLength = seq.getNonNegativeIntegerAt(5);
-    int iLen = kekLength.intValueExact();
-    if (iLen < 1 || iLen > 65535) {
+    // compare before intValueExact(): a value out of the int range must not throw
+    // ArithmeticException
+    BigInteger iLen = kekLength.getValue();
+    if (iLen.signum() < 1 || iLen.compareTo(BigInteger.valueOf(65535)) > 0) {
       throw new CodecException("kekLength non in [1, 65535]");
     }
 

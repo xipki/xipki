@@ -15,15 +15,15 @@ public final class ConstAttributeType {
   public static final long challengePassword = 1;
   public static final long privateKeyPossessionStatement = 2;
 
+  // TBD5 in draft-liao-ace-est-c509, id-cmc-changeSubjectName (1.3.6.1.5.5.7.7.36).
+  public static final long changeSubjectName = 3;
+
   // The following codes are provisional and not yet registered.
   public static final long dateOfBirth = 256;
   public static final long placeOfBirth = 257;
   public static final long gender = 258;
   public static final long countryOfCitizenship = 259;
   public static final long countryOfResidence = 260;
-
-  // TBD5 in draft-liao-ace-est-c509, id-cmc-changeSubjectName (1.3.6.1.5.5.7.7.36).
-  public static final long changeSubjectName = 261;
 
   private static final ConstRegistry NAMES = new ConstRegistry("attribute")
       .put(extensionRequest, "ExtensionRequest")

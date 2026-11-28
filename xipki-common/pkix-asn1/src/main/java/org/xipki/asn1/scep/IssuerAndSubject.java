@@ -26,7 +26,7 @@ public class IssuerAndSubject extends Asn1Encodable {
   }
 
   public static IssuerAndSubject fromAsn1(Asn1Sequence seq) throws CodecException {
-    Args.notNull(seq, "seq");
+    Args.sequenceSizeEquals(seq, "seq", 2);
     return new IssuerAndSubject(X500Name.fromAsn1(seq.getSequenceAt(0)),
         X500Name.fromAsn1(seq.getSequenceAt(1)));
   }

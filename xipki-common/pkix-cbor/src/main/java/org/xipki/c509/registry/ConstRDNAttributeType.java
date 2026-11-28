@@ -303,9 +303,9 @@ public final class ConstRDNAttributeType {
       case "cn":
         return commonName;
       case "surname":
+      case "sn": // RFC 4519
         return surname;
       case "serialnumber":
-      case "sn":
         return serialNumber;
       case "country":
       case "c":

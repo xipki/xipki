@@ -194,6 +194,14 @@ public class SpecialText extends CborEncodable {
       return new SpecialText(null, decoder.readByteString(), null);
     } else if (type.isTag()) {
       CborTaggedObject obj = (CborTaggedObject) decoder.readNext();
+      if (obj.tag() == 48) {
+        // MAC address: EUI-48 (6 bytes) or EUI-64 (8 bytes)
+        Object value = obj.value();
+        if (!(value instanceof byte[])
+            || (((byte[]) value).length != 6 && ((byte[]) value).length != 8)) {
+          throw new CodecException("tag 48 (MAC address) does not contain 6 or 8 bytes");
+        }
+      }
       return new SpecialText(null, null, obj);
     } else {
       throw new CodecException("unexpected Cbor Type " + type + " in attribute");

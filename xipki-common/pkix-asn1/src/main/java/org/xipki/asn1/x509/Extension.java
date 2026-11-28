@@ -367,7 +367,7 @@ public class Extension extends Asn1Encodable {
 
   public static Extension ofInstructionCode(boolean critical, Asn1Oid value) {
     Args.notNull(value, "value");
-    Extension extn = create2(ExtensionOIDs.reasonCode, critical, value);
+    Extension extn = create2(ExtensionOIDs.instructionCode, critical, value);
     extn.instructionCode = value;
     return extn;
   }

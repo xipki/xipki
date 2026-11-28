@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class C509Name extends CborEncodable {
 
-  private static final Asn1Oid OID_TLS_C509 = new Asn1Oid("1.3.6.1.4.1.45522.4.1");
+  private static final Asn1Oid OID_TLS_C509 = new Asn1Oid("1.3.6.1.5.5.7.25.2");
 
   private final C509RdnAttribute[] attributes;
 
@@ -281,11 +281,11 @@ public class C509Name extends CborEncodable {
     }
 
     Asn1Oid oid = seq2.getOidAt(0);
-    if (oid.equals(OID_TLS_C509)) {
-      throw new CodecException("invalid TlsX500Name for C509Name");
+    if (!oid.equals(OID_TLS_C509)) {
+      throw new CodecException("invalid TlsX500Name for C509Name: unexpected OID " + oid.getId());
     }
 
-    byte[] encodedC509Name = seq0.getOctetStringAt(1).getOctets();
+    byte[] encodedC509Name = seq2.getOctetStringAt(1).getOctets();
     return parse(encodedC509Name);
   }
 
@@ -395,13 +395,7 @@ public class C509Name extends CborEncodable {
     Collections.sort(types);
 
     StringBuilder sb = new StringBuilder();
-    for (int i = 0; i < types.size(); i++) {
-      long type = types.get(i);
-      if (i > 0) {
-        sb.append(",");
-      }
-      sb.append(type).append("=");
-
+    for (long type : types) {
       C509RdnAttribute[] attrs = getAttribute(type);
       for (C509RdnAttribute attr : attrs) {
         if (sb.length() > 0) {

@@ -3,7 +3,6 @@
 
 package org.xipki.asn1.crmf;
 
-import org.xipki.codec.asn1.AbstractAsn1Time;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
@@ -40,10 +39,10 @@ public class OptionalValidity extends Asn1Encodable {
     int index = 0;
 
     Time notBefore = seq.isNotTaggedAt(index, 0) ? null
-        : Time.fromAsn1((AbstractAsn1Time) seq.getObjectOfExplicitTaggedAt(index++));
+        : Time.fromAsn1(seq.getObjectOfExplicitTaggedAt(index++).asTime());
 
     Time notAfter = seq.isNotTaggedAt(index, 1) ? null
-        : Time.fromAsn1((AbstractAsn1Time) seq.getObjectOfExplicitTaggedAt(index++));
+        : Time.fromAsn1(seq.getObjectOfExplicitTaggedAt(index++).asTime());
 
     Asn1Util.checkSequenceEnd(index, size);
     return new OptionalValidity(notBefore, notAfter);
