@@ -69,7 +69,8 @@ public class JceX509Certificate extends X509Certificate {
     this.cert = Args.notNull(cert, "cert");
     try {
       TBSCertificate tbs = cert.getTBSCertificate();
-      this.version = tbs.version();
+      // X509Certificate.getVersion(): 3 for v3, the ASN.1 value is 2
+      this.version = tbs.version() + 1;
       this.encoded = cert.getEncoded();
       this.issuer = new X500Principal(tbs.getIssuer().getEncoded());
       this.subject = new X500Principal(tbs.getSubject().getEncoded());
@@ -231,8 +232,15 @@ public class JceX509Certificate extends X509Certificate {
   @Override
   public void verify(PublicKey key, String sigProvider) throws CertificateException,
       NoSuchAlgorithmException, InvalidKeyException, NoSuchProviderException, SignatureException {
-    Provider provider = Security.getProvider(sigProvider);
-    verify(publicKey, provider);
+    Provider provider = null;
+    if (sigProvider != null) {
+      provider = Security.getProvider(sigProvider);
+      if (provider == null) {
+        throw new NoSuchProviderException("provider " + sigProvider + " not found");
+      }
+    }
+    // the given key, not the public key of this certificate
+    verify(key, provider);
   }
 
   @Override

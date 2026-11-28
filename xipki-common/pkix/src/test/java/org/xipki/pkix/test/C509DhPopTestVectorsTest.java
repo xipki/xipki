@@ -13,6 +13,7 @@ import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
 
@@ -67,7 +68,7 @@ public class C509DhPopTestVectorsTest {
 
   private static void verifyWithSecurityFactory(String name, String peerCert, String peerKey)
       throws Exception {
-    C509CertificationRequest csr = parseCsr(name);
+    CsrVariant csr = CsrVariant.ofC509(parseCsr(name));
     C509Cert cert = new C509Cert(C509Certificate.parse(read(peerCert + "/c509cert-t2.bin")));
     DHSigStaticKeyCertPair.C509 owner =
         new DHSigStaticKeyCertPair.C509(readPrivateKey(peerKey), cert);
@@ -75,7 +76,7 @@ public class C509DhPopTestVectorsTest {
     SecurityFactoryImpl securityFactory = new SecurityFactoryImpl();
     Assert.assertTrue(name + ": valid POP", securityFactory.verifyPop(csr, null, owner, null));
     Assert.assertFalse(name + ": POP over other data",
-        securityFactory.verifyPop(tampered(csr), null, owner, null));
+        securityFactory.verifyPop(CsrVariant.ofC509(tampered(csr.c509Csr())), null, owner, null));
     Assert.assertFalse(name + ": POP without ownerKeyAndCert",
         securityFactory.verifyPop(csr, null, null, null));
   }

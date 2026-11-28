@@ -17,6 +17,7 @@ import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.codec.util.IoUtil;
 
@@ -46,7 +47,7 @@ public class CtLogVerifyTest {
   public void testVerify() throws Exception {
     byte[] keyBytes = read(pubkeyFile);
 
-    SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromEncoded(X509Util.toDerEncoded(keyBytes));
+    SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromEncoded(CertUtil.toRawEncoded(keyBytes));
     byte[] keyId = HashAlgo.SHA256.hash(spki.getEncoded());
     System.out.println("keyId: " + Hex.encode(keyId));
 

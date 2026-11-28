@@ -8,10 +8,8 @@ import org.xipki.codec.util.Args;
 import org.xipki.codec.Hex;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.cert.C509Cert;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.C509Util;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.util.misc.CollectionUtil;
@@ -51,9 +49,7 @@ public class SignerConf {
 
   private final ConfPairs confPairs;
 
-  private List<X509Cert> peerCertificates;
-
-  private List<C509Cert> peerC509Certificates;
+  private List<CertVariant> peerCertificates;
 
   public SignerConf() {
     this.confPairs = new ConfPairs();
@@ -68,9 +64,9 @@ public class SignerConf {
   }
 
   public SignerConf copy() {
-    SignerConf copy = new SignerConf(confPairs);
+    // the copy is independent of this configuration
+    SignerConf copy = new SignerConf(confPairs.copy());
     copy.peerCertificates = peerCertificates;
-    copy.peerC509Certificates = peerC509Certificates;
     return copy;
   }
 
@@ -79,7 +75,7 @@ public class SignerConf {
   }
 
   public HashAlgo hash() throws NoSuchAlgorithmException {
-    String str = value(name_algo);
+    String str = value(name_hash);
     return str == null ? null : HashAlgo.getInstance(str);
   }
 
@@ -211,20 +207,12 @@ public class SignerConf {
     return confPairs;
   }
 
-  public List<X509Cert> peerCertificates() {
+  public List<CertVariant> peerCertificates() {
     return peerCertificates;
   }
 
-  public void setPeerCertificates(List<X509Cert> peerCertificates) {
+  public void setPeerCertificates(List<CertVariant> peerCertificates) {
     this.peerCertificates = peerCertificates;
-  }
-
-  public List<C509Cert> peerC509Certificates() {
-    return peerC509Certificates;
-  }
-
-  public void setPeerC509Certificates(List<C509Cert> peerCertificates) {
-    this.peerC509Certificates = peerCertificates;
   }
 
   @Override
@@ -250,17 +238,7 @@ public class SignerConf {
     } else {
       for (int i = 0; i < peerCertificates.size(); i++) {
         sb.append("\ncert[").append(i).append("]:\n");
-        sb.append(X509Util.formatCert(peerCertificates.get(i), verbose));
-      }
-    }
-
-    sb.append("\npeer C509 Certificates: ");
-    if (CollectionUtil.isEmpty(peerC509Certificates)) {
-      sb.append("null");
-    } else {
-      for (int i = 0; i < peerC509Certificates.size(); i++) {
-        sb.append("\ncert[").append(i).append("]:\n");
-        sb.append(C509Util.formatCert(peerC509Certificates.get(i), verbose));
+        sb.append(CertUtil.formatCert(peerCertificates.get(i), verbose));
       }
     }
 

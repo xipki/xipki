@@ -16,6 +16,7 @@ import org.xipki.pkix.SecurityFactory;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
@@ -23,6 +24,9 @@ import org.xipki.pkix.sign.SignerFactory;
 import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.pkix.util.C509Util;
+import org.xipki.pkix.util.KeyUtil;
+import org.xipki.pkix.util.X509Util;
 import org.xipki.util.password.PasswordResolverException;
 import org.xipki.util.password.Passwords;
 
@@ -31,6 +35,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.security.cert.CertificateEncodingException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -74,21 +79,7 @@ public class P12SignerFactory implements SignerFactory {
 
   @Override
   public ConcurrentSigner newSigner(
-      SecurityFactory securityFactory, String type, SignerConf conf, X509Cert[] certificateChain)
-      throws GenerationException {
-    return newSigner(true, securityFactory, type, conf, certificateChain, null);
-  }
-
-  @Override
-  public ConcurrentSigner newSigner(
-      SecurityFactory securityFactory, String type, SignerConf conf, C509Cert[] certificateChain)
-      throws GenerationException {
-    return newSigner(false, securityFactory, type, conf, null, certificateChain);
-  }
-
-  private ConcurrentSigner newSigner(
-      boolean x509, SecurityFactory securityFactory, String type, SignerConf conf,
-      X509Cert[] x509CertChain, C509Cert[] c509CertChain)
+      SecurityFactory securityFactory, String type, SignerConf conf, CertVariant[] certChain)
       throws GenerationException {
     if (securityFactory == null) {
       throw new GenerationException("securityFactory could not be null");
@@ -121,9 +112,14 @@ public class P12SignerFactory implements SignerFactory {
             new P12MacContentSignerBuilder(type, keystoreStream, password, keyLabel, password);
         return signerBuilder.createSigner(sigAlgo, parallelism);
       } else {
-        if (x509) {
-          X509KeypairWithCert keypairWithCert = X509KeypairWithCert.fromPKCS12Keystore(
-              keystoreStream, password, keyLabel, password, x509CertChain);
+        Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore(keystoreStream, password);
+        boolean c509 = (certChain != null && certChain.length > 0)
+            ? certChain[0].hasC509()
+            : hasC509Cert(ks, keyLabel);
+        if (!c509) {
+          X509Cert[] x509CertChain = X509Util.extractCerts(certChain, "certChain");
+          X509KeypairWithCert keypairWithCert = X509KeypairWithCert.fromKeystore(
+              ks, keyLabel, password, x509CertChain);
           if (sigAlgo == null) {
             SubjectPublicKeyInfo pkInfo = keypairWithCert.certChain()[0].subjectPublicKeyInfo();
             sigAlgo = SignAlgo.getDefaultSignAlgo(KeySpec.ofPublicKey(pkInfo), conf.mode());
@@ -152,8 +148,9 @@ public class P12SignerFactory implements SignerFactory {
           }
         } else {
           // c509
-          C509KeypairWithCert keypairWithCert = C509KeypairWithCert.fromPKCS12Keystore(
-              keystoreStream, password, keyLabel, password, c509CertChain);
+          C509Cert[] c509CertChain = C509Util.extractCerts(certChain, "certChain");
+          C509KeypairWithCert keypairWithCert = C509KeypairWithCert.fromKeystore(
+              ks, keyLabel, password, c509CertChain);
           if (sigAlgo == null) {
             C509SubjectPublicKey pkInfo = keypairWithCert.certChain()[0].subjectPublicKeyInfo();
             sigAlgo = SignAlgo.getDefaultSignAlgo(KeySpec.ofPublicKey(pkInfo), conf.mode());
@@ -182,17 +179,35 @@ public class P12SignerFactory implements SignerFactory {
           }
         }
       }
-    } catch (XiSecurityException | IOException | InvalidConfException | CodecException ex) {
+    } catch (CertificateEncodingException | XiSecurityException | IOException
+             | InvalidConfException | CodecException ex) {
       throw new GenerationException(String.format(
           "%s: %s", ex.getClass().getName(), ex.getMessage()), ex);
     }
   } // method newSigner
 
+  /**
+   * Whether the key entry (the given alias, or the first key entry if alias is null) holds a
+   * C509 certificate. Used to pick the certificate format when no certificate chain is given.
+   */
+  private static boolean hasC509Cert(Pkcs12KeyStore ks, String keyLabel) {
+    String alias = keyLabel;
+    if (alias == null) {
+      for (String a : ks.aliases()) {
+        if (ks.isKeyEntry(a)) {
+          alias = a;
+          break;
+        }
+      }
+    }
+    return alias != null && ks.getC509Certificate(alias) != null;
+  }
+
   private static X509P12XdhMacSignerBuilder getP12XdhMacContentSignerBuilder(
       SignerConf conf, X509KeypairWithCert keypairWithCert)
       throws GenerationException, XiSecurityException {
     // peer certificate is needed
-    List<X509Cert> peerCerts = conf.peerCertificates();
+    List<CertVariant> peerCerts = conf.peerCertificates();
     if (peerCerts == null || peerCerts.isEmpty()) {
       throw new GenerationException("no peer certificate is specified");
     }
@@ -201,9 +216,9 @@ public class P12SignerFactory implements SignerFactory {
     X509Cert peerCert = null;
 
     AlgorithmIdentifier myKeyAlg = myCert.subjectPublicKeyInfo().getAlgorithm();
-    for (X509Cert m : peerCerts) {
-      if (m.subjectPublicKeyInfo().getAlgorithm().equals(myKeyAlg)) {
-        peerCert = m;
+    for (CertVariant m : peerCerts) {
+      if (m.x509Cert().subjectPublicKeyInfo().getAlgorithm().equals(myKeyAlg)) {
+        peerCert = m.x509Cert();
         break;
       }
     }
@@ -219,7 +234,7 @@ public class P12SignerFactory implements SignerFactory {
       SignerConf conf, C509KeypairWithCert keypairWithCert)
       throws GenerationException, XiSecurityException {
     // peer certificate is needed
-    List<C509Cert> peerCerts = conf.peerC509Certificates();
+    List<CertVariant> peerCerts = conf.peerCertificates();
     if (peerCerts == null || peerCerts.isEmpty()) {
       throw new GenerationException("no peer certificate is specified");
     }
@@ -228,9 +243,9 @@ public class P12SignerFactory implements SignerFactory {
     C509Cert peerCert = null;
 
     int myKeyAlg = myCert.subjectPublicKeyInfo().algorithm();
-    for (C509Cert m : peerCerts) {
-      if (m.subjectPublicKeyInfo().algorithm() == myKeyAlg) {
-        peerCert = m;
+    for (CertVariant m : peerCerts) {
+      if (m.c509Cert().subjectPublicKeyInfo().algorithm() == myKeyAlg) {
+        peerCert = m.c509Cert();
         break;
       }
     }

@@ -30,10 +30,9 @@ import org.xipki.crypto.core.composite.CompositeSigUtil;
 import org.xipki.crypto.core.KemUtil;
 import org.xipki.crypto.core.KemEncapKey;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.pkcs12.C509P12XdhMacSignerBuilder;
 import org.xipki.pkix.pkcs12.X509P12XdhMacSignerBuilder;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.KemHmacSigner;
@@ -43,6 +42,8 @@ import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.sign.SignerFactory;
 import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.pkix.util.C509Util;
+import org.xipki.pkix.util.X509Util;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -51,6 +52,7 @@ import java.io.OutputStream;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.SignatureException;
+import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -101,23 +103,8 @@ public class P11SignerFactory implements SignerFactory {
     return key;
   }
 
-  @Override
   public ConcurrentSigner newSigner(
-      SecurityFactory securityFactory, String type, SignerConf conf, X509Cert[] certificateChain)
-      throws GenerationException {
-    return newSigner(securityFactory, type, conf, certificateChain, null);
-  }
-
-  @Override
-  public ConcurrentSigner newSigner(
-      SecurityFactory securityFactory, String type, SignerConf conf, C509Cert[] certificateChain)
-      throws GenerationException {
-    return newSigner(securityFactory, type, conf, null, certificateChain);
-  }
-
-  public ConcurrentSigner newSigner(
-      SecurityFactory securityFactory, String type, SignerConf conf,
-      X509Cert[] x509CertChain, C509Cert[] c509CertChain)
+      SecurityFactory securityFactory, String type, SignerConf conf, CertVariant[] certChain)
       throws GenerationException {
     if (!TYPE.equalsIgnoreCase(type)) {
       throw new GenerationException("unknown signer type " + type);
@@ -200,17 +187,8 @@ public class P11SignerFactory implements SignerFactory {
       } else {
         key = getKey(slot, keyId, keyLabel);
         if (key.key().id().getKeyType() == PKCS11T.CKK_EC_MONTGOMERY) {
-          if (x509CertChain != null && c509CertChain != null) {
-            throw new IllegalArgumentException(
-                "x509CertChain and c509CertChain cannot be both null for XDH PoP");
-          }
-
           // X25519, X448: cannot sign, proof of possession with a MAC (DH POP, RFC 6955)
-          if (c509CertChain != null) {
-            return newXdhMacSigner(conf, key, c509CertChain, parallelism);
-          } else {
-            return newXdhMacSigner(conf, key, x509CertChain, parallelism);
-          }
+          return newXdhMacSigner(conf, key, certChain, parallelism);
         }
 
         if (algo == null) {
@@ -220,10 +198,8 @@ public class P11SignerFactory implements SignerFactory {
 
       List<Signer> signers = new ArrayList<>(parallelism);
       PublicKey publicKey = null;
-      if (x509CertChain != null && x509CertChain.length > 0) {
-        publicKey = x509CertChain[0].publicKey();
-      } else if (c509CertChain != null && c509CertChain.length > 0) {
-        publicKey = c509CertChain[0].publicKey();
+      if (certChain != null && certChain.length > 0) {
+        publicKey = certChain[0].publicKey();
       }
 
       for (int i = 0; i < parallelism; i++) {
@@ -249,10 +225,8 @@ public class P11SignerFactory implements SignerFactory {
 
       DfltConcurrentSigner concurrentSigner = new DfltConcurrentSigner(algo.isMac(), signers);
 
-      if (x509CertChain != null) {
-        concurrentSigner.setX509CertChain(x509CertChain);
-      } else if (c509CertChain != null) {
-        concurrentSigner.setC509CertChain(c509CertChain);
+      if (certChain != null && certChain.length > 0) {
+        concurrentSigner.setCertChain(certChain);
       } else {
         concurrentSigner.setPublicKey(key != null ? key.publicKey() : compositeKey.publicKey());
       }
@@ -276,7 +250,7 @@ public class P11SignerFactory implements SignerFactory {
    * computed in software.
    */
   private static ConcurrentSigner newXdhMacSigner(
-      SignerConf conf, P11Key key, X509Cert[] certChain, int parallelism)
+      SignerConf conf, P11Key key, CertVariant[] certChain, int parallelism)
       throws GenerationException, TokenException, XiSecurityException {
     KeySpec keySpec = key.keySpec();
     EcCurveEnum curve = (keySpec == KeySpec.X25519) ? EcCurveEnum.X25519
@@ -286,13 +260,13 @@ public class P11SignerFactory implements SignerFactory {
     }
 
     // peer certificate is needed
-    List<X509Cert> peerCerts = conf.peerCertificates();
+    List<CertVariant> peerCerts = conf.peerCertificates();
     if (peerCerts == null || peerCerts.isEmpty()) {
       throw new GenerationException("no peer certificate is specified");
     }
 
-    X509Cert peerCert = null;
-    for (X509Cert m : peerCerts) {
+    CertVariant peerCert = null;
+    for (CertVariant m : peerCerts) {
       if (KeyInfoUtil.getCurve(m.publicKey()) == curve) {
         peerCert = m;
         break;
@@ -303,11 +277,7 @@ public class P11SignerFactory implements SignerFactory {
       throw new GenerationException("could not find peer certificate with " + curve + " key");
     }
 
-    byte[] peerPublicKey = peerCert.subjectPublicKeyInfo().subjectPublicKey();
     int zzLen = (curve == EcCurveEnum.X25519) ? 32 : 56;
-    byte[] zz = key.deriveKey(PKCS11T.CKM_ECDH1_DERIVE,
-        new P11Params.P11Ecdh1DeriveParams(PKCS11T.CKD_NULL, null, peerPublicKey), zzLen);
-
     PublicKey publicKey;
     if (certChain != null) {
       publicKey = certChain[0].publicKey();
@@ -315,58 +285,27 @@ public class P11SignerFactory implements SignerFactory {
       publicKey = key.publicKey();
     }
 
+    byte[] peerPublicKey;
+    if (peerCert.hasX509()) {
+      peerPublicKey = peerCert.x509Cert().subjectPublicKeyInfo().subjectPublicKey();
+    } else {
+      peerPublicKey = ((C509BytesSubjectPublicKey) peerCert.c509Cert().subjectPublicKeyInfo())
+          .publicKeyData();
+    }
+
+    byte[] zz = key.deriveKey(PKCS11T.CKM_ECDH1_DERIVE,
+        new P11Params.P11Ecdh1DeriveParams(PKCS11T.CKD_NULL, null, peerPublicKey), zzLen);
+
     try {
-      return new X509P12XdhMacSignerBuilder(curve, zz, peerCert, publicKey, certChain)
-          .createSigner(parallelism);
-    } finally {
-      Arrays.fill(zz, (byte) 0);
-    }
-  }
-
-  private static ConcurrentSigner newXdhMacSigner(
-      SignerConf conf, P11Key key, C509Cert[] certChain, int parallelism)
-      throws GenerationException, TokenException, XiSecurityException {
-    KeySpec keySpec = key.keySpec();
-    EcCurveEnum curve = (keySpec == KeySpec.X25519) ? EcCurveEnum.X25519
-        : (keySpec == KeySpec.X448) ? EcCurveEnum.X448 : null;
-    if (curve == null) {
-      throw new GenerationException("unsupported key " + keySpec);
-    }
-
-    // peer certificate is needed
-    List<C509Cert> peerCerts = conf.peerC509Certificates();
-    if (peerCerts == null || peerCerts.isEmpty()) {
-      throw new GenerationException("no peer certificate is specified");
-    }
-
-    C509Cert peerCert = null;
-    for (C509Cert m : peerCerts) {
-      if (KeyInfoUtil.getCurve(m.publicKey()) == curve) {
-        peerCert = m;
-        break;
+      if (peerCert.hasC509()) {
+        return new C509P12XdhMacSignerBuilder(curve, zz, peerCert.c509Cert(), publicKey,
+            C509Util.extractCerts(certChain, "certChain")).createSigner(parallelism);
+      } else {
+        return new X509P12XdhMacSignerBuilder(curve, zz, peerCert.x509Cert(), publicKey,
+            X509Util.extractCerts(certChain, "certChain")).createSigner(parallelism);
       }
-    }
-
-    if (peerCert == null) {
-      throw new GenerationException("could not find peer certificate with " + curve + " key");
-    }
-
-    byte[] peerPublicKey = ((C509BytesSubjectPublicKey) peerCert.subjectPublicKeyInfo())
-        .publicKeyData();
-    int zzLen = (curve == EcCurveEnum.X25519) ? 32 : 56;
-    byte[] zz = key.deriveKey(PKCS11T.CKM_ECDH1_DERIVE,
-        new P11Params.P11Ecdh1DeriveParams(PKCS11T.CKD_NULL, null, peerPublicKey), zzLen);
-
-    PublicKey publicKey;
-    if (certChain != null) {
-      publicKey = certChain[0].publicKey();
-    } else {
-      publicKey = key.publicKey();
-    }
-
-    try {
-      return new C509P12XdhMacSignerBuilder(curve, zz, peerCert, publicKey, certChain)
-          .createSigner(parallelism);
+    } catch (CertificateEncodingException e) {
+      throw new GenerationException(e);
     } finally {
       Arrays.fill(zz, (byte) 0);
     }

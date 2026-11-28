@@ -8,6 +8,7 @@ import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.util.exception.NoIdleSignerException;
 
@@ -48,29 +49,17 @@ public interface ConcurrentSigner extends AtomicContentSigner {
 
   PublicKey publicKey();
 
-  X509Cert x509Cert();
+  CertVariant cert();
 
   /**
-   * Set the X509 CertificateChain.
+   * Set the CertificateChain.
    *
    * @param certchain
    *          Certificate chain of this signer. Could be {@code null}.
    */
-  void setX509CertChain(X509Cert[] certchain);
+  void setCertChain(CertVariant[] certchain);
 
-  X509Cert[] x509CertChain();
-
-  C509Cert c509Cert();
-
-  /**
-   * Set the C509 CertificateChain.
-   *
-   * @param certchain
-   *          Certificate chain of this signer. Could be {@code null}.
-   */
-  void setC509CertChain(C509Cert[] certchain);
-
-  C509Cert[] c509CertChain();
+  CertVariant[] certChain();
 
   /**
    * Initializes me.

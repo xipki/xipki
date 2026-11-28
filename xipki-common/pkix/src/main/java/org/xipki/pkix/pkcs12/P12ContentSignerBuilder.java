@@ -11,12 +11,15 @@ import org.xipki.crypto.core.composite.CompositeMLDSAPrivateKey;
 import org.xipki.crypto.core.composite.CompositeSigSuite;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.SignatureSigner;
 import org.xipki.pkix.sign.Signer;
+import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.KeyUtil;
+import org.xipki.pkix.util.X509Util;
 
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
@@ -39,39 +42,28 @@ public class P12ContentSignerBuilder {
 
   private final PublicKey publicKey;
 
-  private final X509Cert[] x509CertChain;
-
-  private final C509Cert[] c509CertChain;
+  private final CertVariant[] certChain;
 
   public P12ContentSignerBuilder(PrivateKey privateKey, PublicKey publicKey) {
     this.key = Args.notNull(privateKey, "privateKey");
     this.publicKey = Args.notNull(publicKey, "publicKey");
-    this.x509CertChain = null;
-    this.c509CertChain = null;
+    this.certChain = null;
   }
 
   public P12ContentSignerBuilder(X509KeypairWithCert keypairWithCert) {
     this.key = Args.notNull(keypairWithCert, "keypairWithCert").getKey();
     this.publicKey = keypairWithCert.publicKey();
-    this.x509CertChain = keypairWithCert.certChain();
-    this.c509CertChain = null;
+    this.certChain = X509Util.toCertVariants(keypairWithCert.certChain());
   }
 
   public P12ContentSignerBuilder(C509KeypairWithCert keypairWithCert) {
     this.key = Args.notNull(keypairWithCert, "keypairWithCert").getKey();
     this.publicKey = keypairWithCert.publicKey();
-    this.x509CertChain = null;
-    this.c509CertChain = keypairWithCert.certChain();
+    this.certChain = C509Util.toCertVariants(keypairWithCert.certChain());
   }
 
-  public X509Cert x509Certificate() {
-    return (x509CertChain != null && x509CertChain.length > 0)
-        ? x509CertChain[0] : null;
-  }
-
-  public C509Cert c509Certificate() {
-    return (c509CertChain != null && c509CertChain.length > 0)
-        ? c509CertChain[0] : null;
+  public CertVariant certificate() {
+    return (certChain != null && certChain.length > 0) ? certChain[0] : null;
   }
 
   public PrivateKey key() {
@@ -112,10 +104,8 @@ public class P12ContentSignerBuilder {
       throw new XiSecurityException(ex.getMessage(), ex);
     }
 
-    if (x509CertChain != null) {
-      concurrentSigner.setX509CertChain(x509CertChain);
-    } else if (c509CertChain != null) {
-      concurrentSigner.setC509CertChain(c509CertChain);
+    if (certChain != null) {
+      concurrentSigner.setCertChain(certChain);
     } else {
       concurrentSigner.setPublicKey(publicKey);
     }

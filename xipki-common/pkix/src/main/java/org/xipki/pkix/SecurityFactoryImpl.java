@@ -22,8 +22,10 @@ import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.crypto.core.composite.CompositeMLDSAPublicKey;
 import org.xipki.crypto.core.composite.CompositeSigUtil;
-import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
+import org.xipki.pkix.cert.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.CsrControl;
@@ -116,30 +118,17 @@ public class SecurityFactoryImpl implements SecurityFactory {
   }
 
   @Override
-  public ConcurrentSigner createSigner(String type, SignerConf conf, X509Cert[] certificateChain)
-      throws GenerationException {
-    return createSigner(true, type, conf, certificateChain, null);
-  }
-
-  @Override
-  public ConcurrentSigner createSigner(String type, SignerConf conf, C509Cert[] certificateChain)
-      throws GenerationException {
-    return createSigner(false, type, conf, null, certificateChain);
-  }
-
-  private ConcurrentSigner createSigner(
-      boolean x509, String type, SignerConf conf,
-      X509Cert[] x509CertChain, C509Cert[] c509CertChain)
+  public ConcurrentSigner createSigner(String type, SignerConf conf, CertVariant[] certChain)
       throws GenerationException {
     if (csrControl() != null && conf.peerCertificates() == null) {
-      conf.setPeerC509Certificates(csrControl().peerC509Certs());
+      conf.setPeerCertificates(csrControl().peerCerts());
     }
 
     ConcurrentSigner signer;
-    if (x509) {
-      signer = signerFactoryRegister.newSigner(this, type, conf, x509CertChain);
+    if (certChain != null && certChain.length > 0 && certChain[0].hasC509()) {
+      signer = signerFactoryRegister.newSigner(this, type, conf, certChain);
     } else {
-      signer = signerFactoryRegister.newSigner(this, type, conf, c509CertChain);
+      signer = signerFactoryRegister.newSigner(this, type, conf, certChain);
     }
 
     if (signer.isMac()) {
@@ -161,33 +150,20 @@ public class SecurityFactoryImpl implements SecurityFactory {
 
   @Override
   public ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair.X509 ownerKeyAndCert, SecretKey ownerMasterKey)
+      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey)
       throws InvalidKeyException {
     return KeyUtil.getContentVerifierFactory(publicKey, ownerKeyAndCert, ownerMasterKey);
   }
 
   @Override
-  public ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair.C509 ownerKeyAndCert, SecretKey ownerMasterKey)
-      throws InvalidKeyException {
-    return KeyUtil.getContentVerifierFactory(publicKey, ownerKeyAndCert, ownerMasterKey);
-  }
-
-  @Override
-  public PublicKey generatePublicKey(SubjectPublicKeyInfo subjectPublicKeyInfo)
+  public PublicKey generatePublicKey(SubjectPublicKeyInfoVariant subjectPublicKeyInfo)
       throws InvalidKeyException {
     try {
-      return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo);
-    } catch (InvalidKeySpecException ex) {
-      throw new InvalidKeyException(ex.getMessage(), ex);
-    }
-  }
-
-  @Override
-  public PublicKey generatePublicKey(C509SubjectPublicKey subjectPublicKeyInfo)
-      throws InvalidKeyException {
-    try {
-      return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo);
+      if (subjectPublicKeyInfo.hasX509()) {
+        return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo.x509());
+      } else {
+        return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo.c509().publicKeyInfo());
+      }
     } catch (InvalidKeySpecException ex) {
       throw new InvalidKeyException(ex.getMessage(), ex);
     }
@@ -195,79 +171,75 @@ public class SecurityFactoryImpl implements SecurityFactory {
 
   @Override
   public boolean verifyPop(
-      CertificationRequest csr, AlgorithmValidator algoValidator,
-      DHSigStaticKeyCertPair.X509 ownerKeyAndCert, SecretKey ownerMasterKey) {
+      CsrVariant csr, AlgorithmValidator algoValidator,
+      DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey) {
     if (algoValidator == null) {
       algoValidator = AlgorithmValidator.INSTANCE;
     }
 
-    AlgorithmIdentifier algId = csr.getSignatureAlgorithm();
+    if (csr.hasX509()) {
+      CertificationRequest x509Csr = csr.x509Csr();
+      AlgorithmIdentifier algId = x509Csr.getSignatureAlgorithm();
 
-    if (!algoValidator.isAlgorithmPermitted(algId)) {
-      String algoName;
-      try {
-        algoName = SignAlgo.ofAlgorithmIdentifier(algId).jceName();
-      } catch (Exception ex) {
-        algoName = algId.getAlgorithm().getId();
+      if (!algoValidator.isAlgorithmPermitted(algId)) {
+        String algoName;
+        try {
+          algoName = SignAlgo.ofAlgorithmIdentifier(algId).jceName();
+        } catch (Exception ex) {
+          algoName = algId.getAlgorithm().getId();
+        }
+
+        LOG.error("POP signature algorithm {} not permitted", algoName);
+        return false;
       }
 
-      LOG.error("POP signature algorithm {} not permitted", algoName);
-      return false;
-    }
+      SubjectPublicKeyInfo pkInfo = x509Csr.getSubjectPKInfo();
 
-    SubjectPublicKeyInfo pkInfo = csr.getSubjectPKInfo();
+      try {
+        PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
+        ContentVerifierFactory cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
+        return x509Csr.isSignatureValid(cvp);
+      } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {
+        LogUtil.error(LOG, ex, "could not validate POP of CSR");
+        return false;
+      }
+    } else {
+      C509CertificationRequest c509Csr = csr.c509Csr();
+      int algId = c509Csr.body().signatureAlgorithm();
+      if (!algoValidator.isC509AlgorithmPermitted(algId)) {
+        String algoName;
+        try {
+          algoName = SignAlgo.ofC509AlgorithmIdentifier(algId).jceName();
+        } catch (Exception ex) {
+          algoName = ConstSignatureAlgorithm.describe(algId);
+        }
 
-    try {
-      PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
-      ContentVerifierFactory cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
-      return csr.isSignatureValid(cvp);
-    } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {
-      LogUtil.error(LOG, ex, "could not validate POP of CSR");
-      return false;
+        LOG.error("POP signature algorithm {} not permitted", algoName);
+        return false;
+      }
+
+      C509SubjectPublicKey pkInfo = c509Csr.body().subjectPublicKey();
+
+      try {
+        PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
+        ContentVerifierFactory cvp;
+        if (ConstSignatureAlgorithm.isEcdhPopSignature(algId)) {
+          // sa-ecdhPop-*: the key is an EC key, which is not specific to DH PoP
+          if (ownerKeyAndCert == null) {
+            LOG.error("could not validate POP of CSR: ownerKeyAndCert is required but absent");
+            return false;
+          }
+          cvp = new XDHContentVerifierFactory(pk, ownerKeyAndCert);
+        } else {
+          cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
+        }
+        return c509Csr.verify(cvp);
+      } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {
+        LogUtil.error(LOG, ex, "could not validate POP of CSR");
+        return false;
+      }
     }
   } // method verifyPop
-
-  @Override
-  public boolean verifyPop(C509CertificationRequest csr, AlgorithmValidator algoValidator,
-                           DHSigStaticKeyCertPair.C509 ownerKeyAndCert, SecretKey ownerMasterKey) {
-    if (algoValidator == null) {
-      algoValidator = AlgorithmValidator.INSTANCE;
-    }
-
-    int algId = csr.body().signatureAlgorithm();
-    if (!algoValidator.isC509AlgorithmPermitted(algId)) {
-      String algoName;
-      try {
-        algoName = SignAlgo.ofC509AlgorithmIdentifier(algId).jceName();
-      } catch (Exception ex) {
-        algoName = ConstSignatureAlgorithm.describe(algId);
-      }
-
-      LOG.error("POP signature algorithm {} not permitted", algoName);
-      return false;
-    }
-
-    C509SubjectPublicKey pkInfo = csr.body().subjectPublicKey();
-
-    try {
-      PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
-      ContentVerifierFactory cvp;
-      if (ConstSignatureAlgorithm.isEcdhPopSignature(algId)) {
-        // sa-ecdhPop-*: the key is an EC key, which is not specific to DH PoP
-        if (ownerKeyAndCert == null) {
-          LOG.error("could not validate POP of CSR: ownerKeyAndCert is required but absent");
-          return false;
-        }
-        cvp = new XDHContentVerifierFactory(pk, ownerKeyAndCert);
-      } else {
-        cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
-      }
-      return csr.verify(cvp);
-    } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {
-      LogUtil.error(LOG, ex, "could not validate POP of CSR");
-      return false;
-    }
-  }
 
   @Override
   public int dfltSignerParallelism() {
@@ -316,7 +288,7 @@ public class SecurityFactoryImpl implements SecurityFactory {
         }
         copy.setAlgo(signatureAlgo);
         sb.append("conf='").append(copy.conf());
-        X509Cert cert = signer.x509Cert();
+        CertVariant cert = signer.cert();
         if (cert != null) {
           sb.append("', certificate subject='").append(cert.subjectText()).append("'");
         }

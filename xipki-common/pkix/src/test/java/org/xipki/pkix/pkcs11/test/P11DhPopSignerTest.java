@@ -16,6 +16,7 @@ import org.xipki.pkcs11.wrapper.spec.PKCS11KeyPairSpec;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
 import org.xipki.pkix.pkcs11.P11CryptServiceFactory;
 import org.xipki.pkix.pkcs11.P11Module;
@@ -100,12 +101,12 @@ public class P11DhPopSignerTest {
 
     try {
       SignerConf conf = new SignerConf().setModule(MODULE).setSlot(0).setKeyLabel(label);
-      conf.setPeerCertificates(Collections.singletonList(caDhCert));
+      conf.setPeerCertificates(Collections.singletonList(CertVariant.ofX509(caDhCert)));
 
       P11SignerFactory signerFactory = new P11SignerFactory();
       signerFactory.setP11CryptServiceFactory(p11Factory);
       ConcurrentSigner signer = signerFactory.newSigner(
-          new SecurityFactoryImpl(), "PKCS11", conf, (X509Cert[]) null);
+          new SecurityFactoryImpl(), "PKCS11", conf, null);
 
       Assert.assertEquals(keySpec + ": POP algorithm", popAlgo, signer.algorithm());
       byte[] signature = signer.atomicX509Sign(DATA);

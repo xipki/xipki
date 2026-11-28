@@ -21,6 +21,7 @@ import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.HmacSigner;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.crypto.core.EcCurveEnum;
+import org.xipki.pkix.util.X509Util;
 
 import javax.crypto.KeyAgreement;
 import javax.crypto.SecretKey;
@@ -154,7 +155,6 @@ public class X509P12XdhMacSignerBuilder {
    * @param peerCert the certificate of the static DH key of the peer (CA).
    * @param publicKey the own public key.
    * @param x509CertChain the own X.509 certificate chain, may be null.
-   * @throws XiSecurityException if curve is not X25519 or X448, or does not match peerCert.
    */
   public X509P12XdhMacSignerBuilder(
       EcCurveEnum curve, byte[] zz, X509Cert peerCert, PublicKey publicKey,
@@ -233,7 +233,7 @@ public class X509P12XdhMacSignerBuilder {
     concurrentSigner.setSha1DigestOfMacKey(HashAlgo.SHA1.hash(key.getEncoded()));
 
     if (certChain != null) {
-      concurrentSigner.setX509CertChain(certChain);
+      concurrentSigner.setCertChain(X509Util.toCertVariants(certChain));
     } else {
       concurrentSigner.setPublicKey(publicKey);
     }

@@ -8,6 +8,7 @@ import org.junit.Test;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.pkcs12.P12ContentSignerBuilder;
 import org.xipki.pkix.cert.X509Cert;
@@ -71,7 +72,7 @@ public abstract class Pkcs12SignVerifyTest {
     }
 
     byte[] sigValue = sign(data);
-    boolean signatureValid = verify(data, sigValue, getSigner().x509Cert());
+    boolean signatureValid = verify(data, sigValue, getSigner().cert());
     Assert.assertTrue("Signature invalid", signatureValid);
   }
 
@@ -79,7 +80,7 @@ public abstract class Pkcs12SignVerifyTest {
     return getSigner().atomicX509Sign(data);
   }
 
-  protected boolean verify(byte[] data, byte[] signatureValue, X509Cert cert)
+  protected boolean verify(byte[] data, byte[] signatureValue, CertVariant cert)
       throws Exception {
     Signature signature = cryptoApi.newSignature(getSignatureAlgorithm().jceName());
     signature.initVerify(cert.publicKey());

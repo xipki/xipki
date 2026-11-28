@@ -23,6 +23,7 @@ import org.xipki.pkcs11.wrapper.PKCS11KeyId;
 import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.wrapper.spec.PKCS11KeyPairSpec;
 import org.xipki.pkcs11.wrapper.spec.PKCS11SecretKeySpec;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.pkix.pkcs11.P11CompositeKey;
@@ -110,7 +111,7 @@ public class P11SignerTest {
           new X500Name("CN=issuer"), BigInteger.ONE, now, now.plus(1, ChronoUnit.DAYS),
           new X500Name("CN=SM2"), SubjectPublicKeyInfo.fromPublicKey(publicKey))
           .build(KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner()));
-      signAndVerify(label, SignAlgo.SM2_SM3, new X509Cert[]{cert});
+      signAndVerify(label, SignAlgo.SM2_SM3, new CertVariant[]{CertVariant.ofX509(cert)});
     } finally {
       slot.destroyObjectsByIdLabel(null, label);
     }
@@ -157,7 +158,7 @@ public class P11SignerTest {
       P11SignerFactory factory = new P11SignerFactory();
       factory.setP11CryptServiceFactory(p11Factory);
       ConcurrentSigner concurrentSigner =
-          factory.newSigner(new SecurityFactoryImpl(), "PKCS11", conf, (X509Cert[]) null);
+          factory.newSigner(new SecurityFactoryImpl(), "PKCS11", conf, null);
       Assert.assertTrue(concurrentSigner.isMac());
       Assert.assertEquals(SignAlgo.HMAC_SHA256, concurrentSigner.algorithm());
 
@@ -239,7 +240,7 @@ public class P11SignerTest {
     P11SignerFactory factory = new P11SignerFactory();
     factory.setP11CryptServiceFactory(p11Factory);
     ConcurrentSigner concurrentSigner =
-        factory.newSigner(securityFactory, "PKCS11", conf, (X509Cert[]) null);
+        factory.newSigner(securityFactory, "PKCS11", conf, null);
 
     SignAlgo algo = SignAlgo.KEM_HMAC_SHA256;
     Assert.assertEquals(algo, concurrentSigner.algorithm());
@@ -310,7 +311,7 @@ public class P11SignerTest {
     signAndVerify(label, algo, null);
   }
 
-  private static void signAndVerify(String label, SignAlgo algo, X509Cert[] chain)
+  private static void signAndVerify(String label, SignAlgo algo, CertVariant[] chain)
       throws Exception {
     SignerConf conf = new SignerConf().setModule(MODULE).setSlot(0).setKeyLabel(label)
         .setAlgo(algo).setParallelism(1);

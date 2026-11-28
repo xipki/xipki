@@ -12,12 +12,10 @@ import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.KemUtil;
 import org.xipki.crypto.core.KemEncapKey;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.C509Util;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.crypto.core.SecretKeyWithAlias;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.util.conf.FileOrValue;
 import org.xipki.util.conf.KeystoreConf;
@@ -48,14 +46,11 @@ public class CsrControl {
 
   private final Map<String, SecretKeyWithAlias> kemMasterKeys;
 
-  private final List<X509Cert> peerX509Certs;
-
-  private final List<C509Cert> peerC509Certs;
+  private final List<CertVariant> peerCerts;
 
   public CsrControl() {
     this.defaultKemMasterKey = null;
-    this.peerX509Certs = null;
-    this.peerC509Certs = null;
+    this.peerCerts = null;
     this.kemMasterKeys = Collections.emptyMap();
   }
 
@@ -72,18 +67,11 @@ public class CsrControl {
    */
   public CsrControl(CsrControlConf conf, String basedir) throws InvalidConfException {
     if (conf.peerCerts() == null) {
-      this.peerX509Certs = null;
-      this.peerC509Certs = null;
+      this.peerCerts = null;
     } else {
       try {
         String certPem = conf.peerCerts().readContent(basedir);
-        if (certPem.contains("BEGIN C509 CERTIFICATE")) {
-          this.peerX509Certs = null;
-          this.peerC509Certs = C509Util.parseCerts(StringUtil.toUtf8Bytes(certPem));
-        } else {
-          this.peerX509Certs = X509Util.parseCerts(StringUtil.toUtf8Bytes(certPem));
-          this.peerC509Certs = null;
-        }
+        this.peerCerts = CertUtil.parseCerts(StringUtil.toUtf8Bytes(certPem));
       } catch (Exception e) {
         throw new InvalidConfException(e);
       }
@@ -140,12 +128,8 @@ public class CsrControl {
     }
   }
 
-  public List<X509Cert> peerX509Certs() {
-    return peerX509Certs;
-  }
-
-  public List<C509Cert> peerC509Certs() {
-    return peerC509Certs;
+  public List<CertVariant> peerCerts() {
+    return peerCerts;
   }
 
   public KemEncapKey generateKemEncapKey(SubjectPublicKeyInfo publicKey)

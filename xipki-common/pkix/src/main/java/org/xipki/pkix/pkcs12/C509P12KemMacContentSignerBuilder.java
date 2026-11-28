@@ -17,6 +17,7 @@ import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.KemHmacSigner;
 import org.xipki.pkix.sign.Signer;
+import org.xipki.pkix.util.C509Util;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -99,7 +100,7 @@ public class C509P12KemMacContentSignerBuilder {
     }
 
     if (keypairWithCert.certChain() != null) {
-      concurrentSigner.setC509CertChain(keypairWithCert.certChain());
+      concurrentSigner.setCertChain(C509Util.toCertVariants(keypairWithCert.certChain()));
     }
 
     return concurrentSigner;

@@ -6,6 +6,7 @@ package org.xipki.pkix.keycerts.test;
 import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.asn1.x509.Certificate;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.codec.util.IoUtil;
 
@@ -27,7 +28,7 @@ public class CollectedCertTest {
     for (Path path : listFiles("/keycerts", "crt")) {
       try {
         byte[] encoded = IoUtil.read(path.toFile());
-        encoded = X509Util.toDerEncoded(encoded);
+        encoded = CertUtil.toRawEncoded(encoded);
         Certificate cert = Certificate.fromEncoded(encoded);
         System.out.println(cert);
       } catch (Exception e) {

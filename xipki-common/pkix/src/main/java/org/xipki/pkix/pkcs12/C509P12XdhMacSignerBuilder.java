@@ -24,6 +24,7 @@ import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.HmacSigner;
 import org.xipki.pkix.sign.Signer;
+import org.xipki.pkix.util.C509Util;
 
 import javax.crypto.KeyAgreement;
 import javax.crypto.SecretKey;
@@ -254,7 +255,7 @@ public class C509P12XdhMacSignerBuilder {
     concurrentSigner.setSha1DigestOfMacKey(HashAlgo.SHA1.hash(key.getEncoded()));
 
     if (certChain != null) {
-      concurrentSigner.setC509CertChain(certChain);
+      concurrentSigner.setCertChain(C509Util.toCertVariants(certChain));
     } else {
       concurrentSigner.setPublicKey(publicKey);
     }

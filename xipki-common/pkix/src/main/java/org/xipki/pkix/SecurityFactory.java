@@ -3,16 +3,13 @@
 
 package org.xipki.pkix;
 
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.c509.csr.C509CertificationRequest;
-import org.xipki.codec.c509.C509SubjectPublicKey;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.codec.util.Args;
-import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.CsrControl;
 import org.xipki.pkix.sign.SignerConf;
@@ -51,9 +48,9 @@ public interface SecurityFactory {
    * @return the new signer
    * @throws GenerationException if could not create the signer
    */
-  default ConcurrentSigner createSigner(String type, SignerConf conf, X509Cert cert)
+  default ConcurrentSigner createSigner(String type, SignerConf conf, CertVariant cert)
       throws GenerationException {
-    X509Cert[] certs = (cert == null) ? null : new X509Cert[]{cert};
+    CertVariant[] certs = (cert == null) ? null : new CertVariant[]{cert};
     return createSigner(type, conf, certs);
   }
 
@@ -64,50 +61,14 @@ public interface SecurityFactory {
    *        Type of the signer. Must not be {@code null}.
    * @param conf
    *        Configuration of the signer. Could be {@code null}.
-   * @param cert
-   *        Certificate of the signer. If not {@code null}, it will be used;
-   *        otherwise the certificates contained in the token will be used.
-   * @return the new signer
-   * @throws GenerationException if could not create the signer
-   */
-  default ConcurrentSigner createSigner(String type, SignerConf conf, C509Cert cert)
-      throws GenerationException {
-    C509Cert[] certs = (cert == null) ? null : new C509Cert[]{cert};
-    return createSigner(type, conf, certs);
-  }
-
-  /**
-   * Creates signer.
-   *
-   * @param type
-   *        Type of the signer. Must not be {@code null}.
-   * @param conf
-   *        Configuration of the signer. Could be {@code null}.
-   * @param certs
+   * @param certChain
    *        Certificates of the signer. If not {@code null}, it will be used;
    *        otherwise the certificates contained in the token will be used.
    * @return the new signer
    * @throws GenerationException
    *         if could not create the signer
    */
-  ConcurrentSigner createSigner(String type, SignerConf conf, X509Cert[] certs)
-      throws GenerationException;
-
-  /**
-   * Creates signer.
-   *
-   * @param type
-   *        Type of the signer. Must not be {@code null}.
-   * @param conf
-   *        Configuration of the signer. Could be {@code null}.
-   * @param certs
-   *        Certificates of the signer. If not {@code null}, it will be used;
-   *        otherwise the certificates contained in the token will be used.
-   * @return the new signer
-   * @throws GenerationException
-   *         if could not create the signer
-   */
-  ConcurrentSigner createSigner(String type, SignerConf conf, C509Cert[] certs)
+  ConcurrentSigner createSigner(String type, SignerConf conf, CertVariant[] certChain)
       throws GenerationException;
 
   /**
@@ -121,7 +82,7 @@ public interface SecurityFactory {
    */
   default ContentVerifierFactory getContentVerifierFactory(PublicKey publicKey)
       throws InvalidKeyException {
-    return getContentVerifierFactory(publicKey, (DHSigStaticKeyCertPair.X509) null, null);
+    return getContentVerifierFactory(publicKey, null, null);
   }
 
   /**
@@ -140,26 +101,7 @@ public interface SecurityFactory {
    *         If the publicKey is invalid or unsupported.
    */
   ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair.X509 ownerKeyAndCert, SecretKey ownerMasterKey)
-      throws InvalidKeyException;
-
-  /**
-   * Gets the ContentVerifierProvider from the public key.
-   *
-   * @param publicKey
-   *        Signature verification key. Must not be {@code null}.
-   * @param ownerKeyAndCert
-   *        The owner's key and certificate for the CSR with Diffie-Hellman PoP.
-   *        May be {@code null}.
-   * @param ownerMasterKey
-   *        The owner's master key and certificate for the CSR with KEM PoP.
-   *        May be {@code null}.
-   * @return the ContentVerifierProvider
-   * @throws InvalidKeyException
-   *         If the publicKey is invalid or unsupported.
-   */
-  ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair.C509 ownerKeyAndCert, SecretKey ownerMasterKey)
+      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey)
       throws InvalidKeyException;
 
   /**
@@ -173,27 +115,7 @@ public interface SecurityFactory {
    *         If the publicKey contained in the certificate is invalid or
    *         unsupported.
    */
-  default ContentVerifierFactory getContentVerifierFactory(X509Cert cert)
-      throws InvalidKeyException {
-    try {
-      return getContentVerifierFactory(Args.notNull(cert, "cert").publicKey());
-    } catch (RuntimeException e) {
-      throw new InvalidKeyException(e);
-    }
-  }
-
-  /**
-   * Gets the ContentVerifierProvider from the certificate.
-   *
-   * @param cert
-   *        Certificate that contains the signature verification key. Must not
-   *        be {@code null}.
-   * @return the ContentVerifierProvider
-   * @throws InvalidKeyException
-   *         If the publicKey contained in the certificate is invalid or
-   *         unsupported.
-   */
-  default ContentVerifierFactory getContentVerifierFactory(C509Cert cert)
+  default ContentVerifierFactory getContentVerifierFactory(CertVariant cert)
       throws InvalidKeyException {
     try {
       return getContentVerifierFactory(Args.notNull(cert, "cert").publicKey());
@@ -212,21 +134,7 @@ public interface SecurityFactory {
    * @return true if the signature is valid and the signature
    *         algorithm is accepted, false otherwise.
    */
-  default boolean verifyPop(CertificationRequest csr, AlgorithmValidator algoValidator) {
-    return verifyPop(csr, algoValidator, null, null);
-  }
-
-  /**
-   * Verifies the signature of CSR.
-   * @param csr
-   *        CSR to be verified. Must not be {@code null}.
-   * @param algoValidator
-   *        Signature algorithms validator. null to accept all
-   *        algorithms
-   * @return true if the signature is valid and the signature
-   *         algorithm is accepted, false otherwise.
-   */
-  default boolean verifyPop(C509CertificationRequest csr, AlgorithmValidator algoValidator) {
+  default boolean verifyPop(CsrVariant csr, AlgorithmValidator algoValidator) {
     return verifyPop(csr, algoValidator, null, null);
   }
 
@@ -247,28 +155,8 @@ public interface SecurityFactory {
    * @return true if the signature is valid and the signature
    *         algorithm is accepted, false otherwise.
    */
-  boolean verifyPop(CertificationRequest csr, AlgorithmValidator algoValidator,
-                    DHSigStaticKeyCertPair.X509 ownerKeyAndCert, SecretKey ownerMasterKey);
-
-  /**
-   * Verifies the signature of C509 CSR.
-   *
-   * @param csr
-   *        CSR to be verified. Must not be {@code null}.
-   * @param algoValidator
-   *        Signature algorithms validator. null to accept all
-   *        algorithms
-   * @param ownerKeyAndCert
-   *        The owner's key and certificate for the CSR with Diffie-Hellman PoP.
-   *        May be {@code null}.
-   * @param ownerMasterKey
-   *        The ower's secret key for the CSR with KEM-MAC PoP.
-   *        May be {@code null}.
-   * @return true if the signature is valid and the signature
-   *         algorithm is accepted, false otherwise.
-   */
-  boolean verifyPop(C509CertificationRequest csr, AlgorithmValidator algoValidator,
-                    DHSigStaticKeyCertPair.C509 ownerKeyAndCert, SecretKey ownerMasterKey);
+  boolean verifyPop(CsrVariant csr, AlgorithmValidator algoValidator,
+                    DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey);
 
   /**
    * Create PublicKey from the {@code subjectPublicKeyInfo}.
@@ -278,18 +166,7 @@ public interface SecurityFactory {
    * @throws InvalidKeyException
    *         if could not create public key.
    */
-  PublicKey generatePublicKey(SubjectPublicKeyInfo subjectPublicKeyInfo)
-      throws InvalidKeyException;
-
-  /**
-   * Create PublicKey from the {@code subjectPublicKeyInfo}.
-   * @param subjectPublicKeyInfo
-   *        From which the public key will be created. Must not be {@code null}.
-   * @return the created public key.
-   * @throws InvalidKeyException
-   *         if could not create public key.
-   */
-  PublicKey generatePublicKey(C509SubjectPublicKey subjectPublicKeyInfo)
+  PublicKey generatePublicKey(SubjectPublicKeyInfoVariant subjectPublicKeyInfo)
       throws InvalidKeyException;
 
   int dfltSignerParallelism();

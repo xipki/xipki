@@ -24,31 +24,26 @@ import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.Hex;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.crypto.core.pem.PemObject;
-import org.xipki.crypto.core.pem.PemReader;
 import org.xipki.asn1.x509.*;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.KeyUsage;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509Crl;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.codec.util.IoUtil;
 import org.xipki.util.exception.PkixException;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.misc.CollectionUtil;
-import org.xipki.util.misc.CompareUtil;
 import org.xipki.util.misc.LogUtil;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.cert.CRLException;
@@ -59,7 +54,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -75,18 +69,288 @@ public class X509Util {
 
   private static final Logger LOG = LoggerFactory.getLogger(X509Util.class);
 
-  private static final byte[] BEGIN_PEM = StringUtil.toUtf8Bytes("-----BEGIN");
-
-  private static final byte[] END_PEM = StringUtil.toUtf8Bytes("-----END");
-
-  private static final byte[] PEM_SEP = StringUtil.toUtf8Bytes("-----");
-
-  private static final String BEGIN_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
-
-  private static final String END_CERTIFICATE   = "-----END CERTIFICATE-----";
-
   private X509Util() {
   }
+
+  public static X509Cert parseCert(File file) throws IOException, CertificateException {
+    CertVariant cert = CertUtil.parseCert(file);
+    return extractCert(cert, "file");
+  }
+
+  public static List<X509Cert> parseCerts(byte[] certsBytes)
+      throws IOException, CertificateException {
+    try (InputStream is = new ByteArrayInputStream(certsBytes)) {
+      return parseCerts(is);
+    }
+  }
+
+  public static List<X509Cert> parseCerts(File certsFile) throws IOException, CertificateException {
+    try (InputStream is = Files.newInputStream(certsFile.toPath())) {
+      return parseCerts(is);
+    }
+  }
+
+  /**
+   * Read a list of X.509 certificates from the input stream consisting of
+   * several PEM certificates.
+   * The specified stream remains open after this method returns.
+   * @param certsStream the input stream of PEM certificates.
+   * @return a list of X.509 certificates.
+   * @throws IOException if IO error occurs while reading the input stream.
+   * @throws CertificateException if error occurs parsing the certificates.
+   */
+  private static List<X509Cert> parseCerts(InputStream certsStream)
+      throws IOException, CertificateException {
+    List<CertVariant> certs = CertUtil.parseCerts(certsStream);
+    return extractCerts(certs, "certsStream");
+  }
+
+  public static X509Cert parseCert(byte[] bytes) throws CertificateEncodingException {
+    CertVariant cert = CertUtil.parseCert(bytes);
+    return extractCert(cert, "bytes");
+  }
+
+  public static CertificationRequest parseCsr(File file) throws IOException {
+    CsrVariant csr = CertUtil.parseCsr(file);
+    return extractCsr(csr, "file");
+  }
+
+  public static CertificationRequest parseCsr(byte[] csrBytes) throws IOException {
+    CsrVariant csr = CertUtil.parseCsr(csrBytes);
+    return extractCsr(csr, "csrBytes");
+  }
+
+  public static String toPemCert(X509Cert cert) {
+    return CertUtil.toPemCert(CertVariant.ofX509(cert));
+  }
+
+  public static X509Crl parseCrl(File file) throws IOException, CRLException {
+    CrlVariant crl = CertUtil.parseCrl(file);
+    return extractCrl(crl, "file");
+  }
+
+  public static X509Crl parseCrl(byte[] encodedCrl) throws CRLException {
+    CrlVariant crl = CertUtil.parseCrl(encodedCrl);
+    return extractCrl(crl, "encodedCrl");
+  }
+
+  /**
+   * Build the certificate path. Cross certificate will not be considered.
+   * @param targetCert certificate for which the certificate path will be built
+   * @param certs collection of certificates.
+   * @return the certificate path
+   */
+  public static X509Cert[] buildCertPath(X509Cert targetCert, Collection<X509Cert> certs) {
+    return buildCertPath(targetCert, certs, true);
+  }
+
+  /**
+   * Build the certificate path. Cross certificate will not be considered.
+   * @param targetCert certificate for which the certificate path will be built
+   * @param certs collection of certificates.
+   * @param includeTargetCert whether to include {@code targetCert} in the result.
+   * @return the certificate path
+   */
+  public static X509Cert[] buildCertPath(
+      X509Cert targetCert, Collection<X509Cert> certs, boolean includeTargetCert) {
+    return buildCertPath(targetCert, certs, null, includeTargetCert);
+  }
+
+  public static X509Cert[] buildCertPath(
+      X509Cert targetCert, Collection<X509Cert> certs,
+      Collection<X509Cert> trustanchors, boolean includeTargetCert) {
+    CertVariant[] certchain = CertUtil.buildCertPath(CertVariant.ofX509(targetCert),
+        toCertVariants(certs), toCertVariants(trustanchors), includeTargetCert);
+    if (certchain == null) {
+      return null;
+    }
+
+    X509Cert[] chain = new X509Cert[certchain.length];
+    for (int i = 0; i < certchain.length; i++) {
+      chain[i] = certchain[i].x509Cert();
+    }
+    return chain;
+  }
+
+  public static String encodePemCertificates(X509Cert[] certchain) {
+    if (CollectionUtil.isEmpty(certchain)) {
+      return null;
+    }
+
+    CertVariant[] chain = new CertVariant[certchain.length];
+    for (int i = 0; i < certchain.length; i++) {
+      chain[i] = CertVariant.ofX509(certchain[i]);
+    }
+    return CertUtil.encodePemCertificates(chain);
+  }
+
+  public static String encodePemCertificates(byte[][] certchain) {
+    if (CollectionUtil.isEmpty(certchain)) {
+      return null;
+    }
+
+    StringBuilder sb = new StringBuilder();
+    for (byte[] bytes : certchain) {
+      sb.append(StringUtil.toUtf8String(PemEncoder.encode(bytes, PemEncoder.PemLabel.CERTIFICATE)));
+    }
+    return sb.toString();
+  }
+
+  public static List<X509Cert> listPemCertificates(String encodedCerts)
+      throws CertificateException, IOException {
+    return extractCerts(CertUtil.listPemCertificates(encodedCerts), "encodedCerts");
+  }
+
+  public static boolean issues(X509Cert issuerCert, X509Cert cert) {
+    Args.notNull(cert, "cert");
+    if (issuerCert == null) {
+      return false;
+    }
+    return CertUtil.issues(CertVariant.ofX509(issuerCert), CertVariant.ofX509(cert));
+  }
+
+
+  public static List<X509Cert> parseCerts(List<FileOrBinary> certsConf)
+      throws InvalidConfException {
+    return parseCerts(certsConf, null);
+  }
+
+  /**
+   * Parses the certificates.
+   * @param certsConf the certificates, or the files containing them.
+   * @param basedir the base directory, against which relative files are resolved. May be
+   *                {@code null}.
+   * @return the parsed certificates.
+   * @throws InvalidConfException if a certificate could not be parsed.
+   */
+  public static List<X509Cert> parseCerts(List<FileOrBinary> certsConf, String basedir)
+      throws InvalidConfException {
+    try {
+      return extractCerts(CertUtil.parseCerts(certsConf, basedir), "certsConf");
+    } catch (CertificateEncodingException e) {
+      throw new InvalidConfException(e);
+    }
+  }
+
+  public static List<CertVariant> toCertVariants(Collection<X509Cert> certs) {
+    if (certs == null) {
+      return null;
+    }
+
+    List<CertVariant> list = new ArrayList<>(certs.size());
+    for (X509Cert c : certs) {
+      list.add(CertVariant.ofX509(c));
+    }
+    return list;
+  }
+
+  public static CertVariant[] toCertVariants(X509Cert[] certs) {
+    if (certs == null) {
+      return null;
+    }
+
+    CertVariant[] r = new CertVariant[certs.length];
+    int i = 0;
+    for (X509Cert c : certs) {
+      r[i++] = CertVariant.ofX509(c);
+    }
+    return r;
+  }
+
+  public static X509Cert extractCert(CertVariant cert, String paramName)
+      throws CertificateEncodingException {
+    if (cert == null) {
+      return null;
+    }
+
+    if (!cert.hasX509()) {
+      throw new CertificateEncodingException(
+          "given " + paramName + " does not represent an X.509 certificate");
+    }
+    return cert.x509Cert();
+  }
+
+  public static X509Crl extractCrl(CrlVariant crl, String paramName) throws CRLException {
+    if (crl == null) {
+      return null;
+    }
+
+    if (!crl.hasX509()) {
+      throw new CRLException(
+          "given " + paramName + " does not represent an X.509 CRL");
+    }
+    return crl.x509Crl();
+  }
+
+  public static CertificationRequest extractCsr(CsrVariant csr, String paramName)
+      throws IOException {
+    if (csr == null) {
+      return null;
+    }
+
+    if (!csr.hasX509()) {
+      throw new IOException(
+          "given " + paramName + " does not represent an X.509 CSR");
+    }
+    return csr.x509Csr();
+  }
+
+  public static List<X509Cert> extractCerts(List<CertVariant> certs, String paramName)
+      throws CertificateEncodingException {
+    if (certs == null) {
+      return null;
+    }
+
+    for (CertVariant cert : certs) {
+      if (!cert.hasX509()) {
+        throw new CertificateEncodingException(
+            "given " + paramName + " does not represent X.509 certificates");
+      }
+    }
+
+    List<X509Cert> r = new LinkedList<>();
+    for (CertVariant cert : certs) {
+      r.add(cert.x509Cert());
+    }
+    return r;
+  }
+
+  public static X509Cert[] extractCerts(CertVariant[] certs, String paramName)
+      throws CertificateEncodingException {
+    if (certs == null) {
+      return null;
+    }
+
+    for (CertVariant cert : certs) {
+      if (!cert.hasX509()) {
+        throw new CertificateEncodingException(
+            "given " + paramName + " does not represent X.509 certificates");
+      }
+    }
+
+    X509Cert[] r = new X509Cert[certs.length];
+    int i = 0;
+    for (CertVariant cert : certs) {
+      r[i++] = cert.x509Cert();
+    }
+    return r;
+  }
+
+  public static SubjectPublicKeyInfo toRfc3279Style(SubjectPublicKeyInfo publicKeyInfo) {
+    try {
+      KeySpec keySpec = KeySpec.ofPublicKey(publicKeyInfo);
+      if (keySpec == null || publicKeyInfo.getAlgorithm().equals(keySpec.algorithmIdentifier())) {
+        return publicKeyInfo;
+      }
+
+      return new SubjectPublicKeyInfo(keySpec.algorithmIdentifier(),
+                publicKeyInfo.getSubjectPublicKey());
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  } // method toRfc3279Style
 
   public static String getCommonName(X500Name name) {
     List<RDN> rdns = notNull(name, "name").getRDNs(AttributeOIDs.commonName);
@@ -116,187 +380,6 @@ public class X509Util {
       newRdn[i] = orig.get(n - 1 - i);
     }
     return new X500Name(newRdn);
-  }
-
-  public static X509Cert parseCert(File file) throws IOException, CertificateException {
-    return parseCert(IoUtil.read(IoUtil.expandFilepath(notNull(file, "file"))));
-  }
-
-  public static List<X509Cert> parseCerts(byte[] certsBytes)
-      throws IOException, CertificateException {
-    try (InputStream is = new ByteArrayInputStream(certsBytes)) {
-      return parseCerts(is);
-    }
-  }
-
-  public static List<X509Cert> parseCerts(File certsFile) throws IOException, CertificateException {
-    try (InputStream is = Files.newInputStream(certsFile.toPath())) {
-      return parseCerts(is);
-    }
-  }
-
-  /**
-   * Read a list of X.509 certificates from the input stream consisting of
-   * several PEM certificates.
-   * The specified stream remains open after this method returns.
-   * @param certsStream the input stream of PEM certificates.
-   * @return a list of X.509 certificates.
-   * @throws IOException if IO error occurs while reading the input stream.
-   * @throws CertificateException if error occurs parsing the certificates.
-   */
-  private static List<X509Cert> parseCerts(InputStream certsStream)
-      throws IOException, CertificateException {
-    List<X509Cert> certs = new LinkedList<>();
-    try (PemReader pemReader = new PemReader(
-        new InputStreamReader(certsStream, StandardCharsets.UTF_8))) {
-      PemObject pemObj;
-      while ((pemObj = pemReader.readPemObject()) != null) {
-        if ("CERTIFICATE".equalsIgnoreCase(pemObj.getType())) {
-          certs.add(parseCert(pemObj.getContent()));
-        }
-      }
-    }
-    return certs;
-  }
-
-  public static X509Cert parseCert(byte[] bytes) throws CertificateEncodingException {
-    byte[] certBytes = null;
-    if (notNull(bytes, "bytes").length >= BEGIN_PEM.length
-        && CompareUtil.areEqual(bytes, 0, BEGIN_PEM, 0, BEGIN_PEM.length)) {
-      try (PemReader r = new PemReader(new InputStreamReader(
-          new ByteArrayInputStream(bytes), StandardCharsets.UTF_8))) {
-        PemObject obj;
-        while (true) {
-          obj = r.readPemObject();
-          if (obj == null) {
-            break;
-          }
-
-          if (obj.getType().equalsIgnoreCase("CERTIFICATE")) {
-            certBytes = obj.getContent();
-            break;
-          }
-        }
-
-        if (certBytes == null) {
-          throw new CertificateEncodingException("found no certificate");
-        }
-      } catch (IOException ex) {
-        throw new CertificateEncodingException("error while parsing bytes");
-      }
-    } else {
-      certBytes = bytes;
-    }
-
-    try {
-      byte[] derBytes = toDerEncoded(certBytes);
-      return new X509Cert(Certificate.fromEncoded(derBytes), derBytes);
-    } catch (CodecException ex) {
-      throw new CertificateEncodingException("error decoding certificate: " + ex.getMessage(), ex);
-    }
-  }
-
-  public static CertificationRequest parseCsr(File file) throws IOException {
-    return parseCsr(IoUtil.read(IoUtil.expandFilepath(notNull(file, "file"))));
-  }
-
-  public static CertificationRequest parseCsr(byte[] csrBytes) throws IOException {
-    try {
-      return CertificationRequest.fromEncoded(toDerEncoded(notNull(csrBytes, "csrBytes")));
-    } catch (CodecException ex) {
-      throw new IOException("invalid CSR bytes", ex);
-    }
-  }
-
-  public static byte[] toDerEncoded(byte[] bytes) {
-    Args.notNull(bytes, "bytes");
-    final int len = bytes.length;
-
-    if (len > 23) {
-      // check if PEM encoded
-      if (CompareUtil.areEqual(bytes, 0, BEGIN_PEM, 0, BEGIN_PEM.length)) {
-        byte[] derBytes = pemToDer(bytes);
-        // malformed PEM: returned as is, decoding it fails in the caller
-        return derBytes == null ? bytes : derBytes;
-      }
-    }
-
-    // check whether base64 encoded
-    if (len >= 10 && Base64.getEncoder().containsOnlyValidChars(bytes, 0, 10)) {
-      try {
-        return Base64.decode(bytes);
-      } catch (IllegalArgumentException ex) {
-        // not base64 encoded: returned as is, decoding it fails in the caller
-      }
-    }
-
-    return bytes;
-  } // method toDerEncoded
-
-  /**
-   * Returns the decoded content of the PEM object, or {@code null} if the PEM structure is
-   * malformed.
-   */
-  private static byte[] pemToDer(byte[] bytes) {
-    final int len = bytes.length;
-
-    int base64Start = -1;
-    for (int i = BEGIN_PEM.length + 1; i <= len - PEM_SEP.length; i++) {
-      if (CompareUtil.areEqual(bytes, i, PEM_SEP, 0, PEM_SEP.length)) {
-        base64Start = i + PEM_SEP.length;
-        break;
-      }
-    }
-
-    if (base64Start == -1) {
-      return null;
-    }
-
-    if (base64Start < len && bytes[base64Start] == '\n') {
-      base64Start++;
-    }
-
-    int base64End = -1;
-    for (int i = len - END_PEM.length - 6; i > base64Start; i--) {
-      if (CompareUtil.areEqual(bytes, i, END_PEM, 0, END_PEM.length)) {
-        base64End = i - 1;
-        break;
-      }
-    }
-
-    if (base64End == -1) {
-      return null;
-    }
-
-    if (base64End > base64Start && bytes[base64End - 1] == '\r') {
-      base64End--;
-    }
-
-    byte[] base64Bytes = new byte[base64End - base64Start + 1];
-    System.arraycopy(bytes, base64Start, base64Bytes, 0, base64Bytes.length);
-    try {
-      return Base64.decode(base64Bytes);
-    } catch (IllegalArgumentException ex) {
-      return null;
-    }
-  } // method pemToDer
-
-  public static String toPemCert(X509Cert cert) {
-    return StringUtil.toUtf8String(PemEncoder.encode(
-        notNull(cert, "cert").getEncoded(), PemEncoder.PemLabel.CERTIFICATE));
-  }
-
-  public static X509Crl parseCrl(File file) throws IOException, CRLException {
-    return parseCrl(Files.readAllBytes(IoUtil.expandFilepath(notNull(file, "file")).toPath()));
-  }
-
-  public static X509Crl parseCrl(byte[] encodedCrl) throws CRLException {
-    try {
-      byte[] encoded = toDerEncoded(notNull(encodedCrl, "encodedCrl"));
-      return new X509Crl(CertificateList.fromEncoded(encoded), encoded);
-    } catch (CodecException ex) {
-      throw new CRLException("the given one is not a valid X.509 CRL");
-    }
   }
 
   public static String x500NameText(X500Name name) {
@@ -366,8 +449,7 @@ public class X509Util {
   public static org.xipki.asn1.x509.KeyUsage createKeyUsage(Set<KeyUsage> usages) {
     Args.notEmpty(usages, "usages");
 
-    org.xipki.asn1.x509.KeyUsage[] singleUsages =
-        new org.xipki.asn1.x509.KeyUsage[usages.size()];
+    org.xipki.asn1.x509.KeyUsage[] singleUsages = new org.xipki.asn1.x509.KeyUsage[usages.size()];
     int i = 0;
     for (KeyUsage keyUsage : usages) {
       singleUsages[i++] = keyUsage.asn1();
@@ -396,196 +478,6 @@ public class X509Util {
     }
     return res;
   }
-
-  /**
-   * Build the certificate path. Cross certificate will not be considered.
-   * @param targetCert certificate for which the certificate path will be built
-   * @param certs collection of certificates.
-   * @return the certificate path
-   */
-  public static X509Cert[] buildCertPath(X509Cert targetCert, Collection<X509Cert> certs) {
-    return buildCertPath(targetCert, certs, true);
-  }
-
-  /**
-   * Build the certificate path. Cross certificate will not be considered.
-   * @param targetCert certificate for which the certificate path will be built
-   * @param certs collection of certificates.
-   * @param includeTargetCert whether to include {@code targetCert} in the result.
-   * @return the certificate path
-   */
-  public static X509Cert[] buildCertPath(
-      X509Cert targetCert, Collection<X509Cert> certs, boolean includeTargetCert) {
-    return buildCertPath(targetCert, certs, null, includeTargetCert);
-  }
-
-  public static X509Cert[] buildCertPath(
-      X509Cert targetCert, Collection<X509Cert> certs,
-      Collection<X509Cert> trustanchors, boolean includeTargetCert) {
-    Args.notNull(targetCert, "cert");
-
-    if (trustanchors == null) {
-      trustanchors = Collections.emptySet();
-    }
-
-    if (!trustanchors.isEmpty()) {
-      Set<X509Cert> coll = certs == null ? new HashSet<>() : new HashSet<>(certs);
-
-      coll.addAll(trustanchors);
-      certs = coll;
-    }
-
-    List<X509Cert> certChain = new LinkedList<>();
-    certChain.add(targetCert);
-    if (certs != null && !targetCert.isSelfSigned()) {
-      while (true) {
-        X509Cert caCert = getCaCertOf(certChain.get(certChain.size() - 1), certs);
-        if (caCert == null) {
-          break;
-        }
-
-        certChain.add(caCert);
-        if (caCert.isSelfSigned() || trustanchors.contains(caCert)) {
-          // reaches root self-signed certificate or trustanchor
-          break;
-        }
-      }
-    }
-
-    if (!trustanchors.isEmpty()) {
-      if (!trustanchors.contains(certChain.get(certChain.size() - 1))) {
-        return null;
-      }
-    }
-
-    final int n = certChain.size();
-    if (n == 1) {
-      return includeTargetCert ? certChain.toArray(new X509Cert[0]) : null;
-    }
-
-    if (!includeTargetCert) {
-      certChain.remove(0);
-    }
-
-    return certChain.toArray(new X509Cert[0]);
-  } // method buildCertPath
-
-  public static String encodePemCertificates(X509Cert[] certchain) {
-    if (CollectionUtil.isEmpty(certchain)) {
-      return null;
-    }
-
-    byte[][] certchainBytes = new byte[certchain.length][];
-    for (int i = 0; i < certchain.length; i++) {
-      certchainBytes[i] = certchain[i].getEncoded();
-    }
-    return encodePemCertificates(certchainBytes);
-  }
-
-  public static String encodePemCertificates(byte[][] certchain) {
-    if (CollectionUtil.isEmpty(certchain)) {
-      return null;
-    }
-
-    StringBuilder sb = new StringBuilder();
-    for (byte[] bytes : certchain) {
-      sb.append(StringUtil.toUtf8String(PemEncoder.encode(bytes, PemEncoder.PemLabel.CERTIFICATE)));
-    }
-    return sb.toString();
-  }
-
-  public static List<X509Cert> listPemCertificates(String encodedCerts)
-      throws CertificateException, IOException {
-    List<X509Cert> certs = new LinkedList<>();
-    try (BufferedReader reader = new BufferedReader(new StringReader(encodedCerts));
-        ByteArrayOutputStream bout = new ByteArrayOutputStream()) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        if (BEGIN_CERTIFICATE.equals(line)) {
-          bout.reset();
-        } else if (END_CERTIFICATE.equals(line)) {
-          certs.add(parseCert(bout.toByteArray()));
-          bout.reset();
-        } else {
-          bout.write(StringUtil.toUtf8Bytes(line));
-        }
-      }
-    }
-    return certs;
-  }
-
-  private static X509Cert getCaCertOf(X509Cert cert, Collection<X509Cert> caCerts) {
-    if (notNull(cert, "cert").isSelfSigned()) {
-      return null;
-    }
-
-    for (X509Cert caCert : caCerts) {
-      if (!issues(caCert, cert)) {
-        continue;
-      }
-
-      try {
-        cert.verify(caCert.publicKey());
-        return caCert;
-      } catch (Exception ex) {
-        LOG.warn("could not verify certificate: {}", ex.getMessage());
-      }
-    }
-
-    return null;
-  }
-
-  public static boolean issues(X509Cert issuerCert, X509Cert cert) {
-    Args.notNull(cert, "cert");
-
-    // check basicConstraints
-    int pathLen = notNull(issuerCert, "issuerCert").basicConstraints();
-    if (pathLen == -1) {
-      // issuerCert is not a CA certificate
-      return false;
-    }
-
-    // assert issuerCert.pathLen > cert.pathLen
-    if (pathLen != Integer.MAX_VALUE) {
-      if (pathLen <= cert.basicConstraints()) {
-        return false;
-      }
-    }
-
-    boolean issues = issuerCert.subject().equals(cert.issuer());
-    if (issues) {
-      byte[] ski = issuerCert.subjectKeyId();
-      byte[] aki = cert.authorityKeyId();
-      if (ski != null && aki != null) {
-        issues = Arrays.equals(ski, aki);
-      }
-    }
-
-    if (issues) {
-      long issuerNotBefore = issuerCert.notBefore().toEpochMilli();
-      long issuerNotAfter  = issuerCert.notAfter().toEpochMilli();
-      long notBefore = cert.notBefore().toEpochMilli();
-      issues = notBefore <= issuerNotAfter && notBefore >= issuerNotBefore;
-    }
-
-    return issues;
-  } // method issues
-
-  public static SubjectPublicKeyInfo toRfc3279Style(SubjectPublicKeyInfo publicKeyInfo) {
-    try {
-      KeySpec keySpec = KeySpec.ofPublicKey(publicKeyInfo);
-      if (keySpec == null || publicKeyInfo.getAlgorithm().equals(keySpec.algorithmIdentifier())) {
-        return publicKeyInfo;
-      }
-
-      return new SubjectPublicKeyInfo(keySpec.algorithmIdentifier(),
-                publicKeyInfo.getSubjectPublicKey());
-    } catch (RuntimeException e) {
-      throw e;
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-  } // method toRfc3279Style
 
   public static String cutText(String text, int maxLen) {
     if (notNull(text, "text").length() <= maxLen) {
@@ -817,25 +709,8 @@ public class X509Util {
   }
 
   public static String formatCert(X509Cert cert, boolean verbose) {
-    if (cert == null) {
-      return "  null";
-    }
-
-    StringBuilder sb = new StringBuilder(verbose ? 2000 : 100);
-    if (!verbose) {
-      sb.append("  issuer:       ").append(x500NameText(cert.issuer())).append('\n');
-      sb.append("  serialNumber: ").append(LogUtil.formatCsn(cert.serialNumber())).append('\n');
-      sb.append("  subject:      ").append(x500NameText(cert.subject())).append('\n');
-      sb.append("  notBefore:    ").append(cert.notBefore()).append("\n");
-      sb.append("  notAfter:     ").append(cert.notAfter());
-    } else {
-      sb.append(cert.toString(1));
-      sb.append("\n  encoded:      ").append(Base64.getNoPaddingEncoder()
-          .encodeToString(cert.getEncoded()));
-    }
-
-    return sb.toString();
-  } // method formatCert
+    return CertUtil.formatCert(CertVariant.ofX509(cert), verbose);
+  }
 
   public static Attribute getAttribute(CertificationRequest csr, Asn1Oid type) {
     Args.notNull(type, "type");
@@ -848,43 +723,6 @@ public class X509Util {
     }
     return null;
   } // method getChallengePassword
-
-  public static List<X509Cert> parseCerts(List<FileOrBinary> certsConf)
-      throws InvalidConfException {
-    return parseCerts(certsConf, null);
-  }
-
-  /**
-   * Parses the certificates.
-   * @param certsConf the certificates, or the files containing them.
-   * @param basedir the base directory, against which relative files are resolved. May be
-   *                {@code null}.
-   * @return the parsed certificates.
-   * @throws InvalidConfException if a certificate could not be parsed.
-   */
-  public static List<X509Cert> parseCerts(List<FileOrBinary> certsConf, String basedir)
-      throws InvalidConfException {
-    if (CollectionUtil.isEmpty(certsConf)) {
-      return Collections.emptyList();
-    }
-
-    List<X509Cert> certs = new ArrayList<>(certsConf.size());
-
-    for (FileOrBinary m : certsConf) {
-      try {
-        X509Cert cert = parseCert(m.readContent(basedir));
-        certs.add(cert);
-      } catch (CertificateException | IOException ex) {
-        String msg = "could not parse the certificate";
-        if (m.file() != null) {
-          msg += " " + m.file();
-        }
-        throw new InvalidConfException(msg, ex);
-      }
-    }
-
-    return certs;
-  }
 
   public static void assertCsrAndCertMatch(
       CertificationRequest csr, Certificate targetCert, boolean caCertRequired)

@@ -16,8 +16,7 @@ import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.exception.NoIdleSignerException;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
@@ -63,9 +62,7 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
 
   private PublicKey publicKey;
 
-  private X509Cert[] x509CertChain;
-
-  private C509Cert[] c509CertChain;
+  private CertVariant[] certChain;
 
   private CoseC509 coseC509CertChain;
 
@@ -216,19 +213,6 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
   }
 
   @Override
-  public void setX509CertChain(X509Cert[] certchain) {
-    if (CollectionUtil.isEmpty(certchain)) {
-      this.x509CertChain = null;
-      return;
-    }
-
-    this.x509CertChain = certchain;
-    if (publicKey == null) {
-      setPublicKey(certchain[0].publicKey());
-    }
-  }
-
-  @Override
   public PublicKey publicKey() {
     return publicKey;
   }
@@ -239,38 +223,39 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
   }
 
   @Override
-  public X509Cert x509Cert() {
-    return CollectionUtil.isEmpty(x509CertChain) ? null : x509CertChain[0];
+  public CertVariant cert() {
+    return CollectionUtil.isEmpty(certChain) ? null : certChain[0];
   }
 
   @Override
-  public X509Cert[] x509CertChain() {
-    return x509CertChain;
+  public CertVariant[] certChain() {
+    return certChain;
   }
 
   @Override
-  public C509Cert c509Cert() {
-    return CollectionUtil.isEmpty(c509CertChain) ? null : c509CertChain[0];
-  }
-
-  @Override
-  public void setC509CertChain(C509Cert[] certchain) {
+  public void setCertChain(CertVariant[] certchain) {
     if (CollectionUtil.isEmpty(certchain)) {
-      this.c509CertChain = null;
+      this.certChain = null;
       this.coseC509CertChain = null;
       this.ocspSignerIdMap.clear();
       return;
     }
 
-    this.c509CertChain = certchain;
+    this.certChain = certchain;
     if (publicKey == null) {
       setPublicKey(certchain[0].publicKey());
     }
 
-    List<C509Certificate> rawCerts = new ArrayList<>(certchain.length);
-    for (C509Cert cert : certchain) {
-      rawCerts.add(cert.getCert());
+    boolean isC509 = certchain[0].hasC509();
+    if (!isC509) {
+      return;
     }
+
+    List<C509Certificate> rawCerts = new ArrayList<>(certchain.length);
+    for (CertVariant cert : certchain) {
+      rawCerts.add(cert.c509Cert().getCert());
+    }
+
     this.coseC509CertChain = new CoseC509(rawCerts);
     byte[] encodedCert = rawCerts.get(0).getEncoded();
     for (HashAlgo ha : HashAlgo.values()) {
@@ -279,11 +264,6 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
         ocspSignerIdMap.put(c509AlgId, ha.hash(encodedCert));
       }
     }
-  }
-
-  @Override
-  public C509Cert[] c509CertChain() {
-    return c509CertChain;
   }
 
   @Override

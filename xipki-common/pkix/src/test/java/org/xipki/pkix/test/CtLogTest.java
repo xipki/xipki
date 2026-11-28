@@ -10,6 +10,7 @@ import org.xipki.asn1.cert.CtLog.SignedCertificateTimestampList;
 import org.xipki.asn1.x509.Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.codec.util.IoUtil;
 
@@ -36,7 +37,7 @@ public class CtLogTest {
 
   private void parseCtLogInCert(String certFile) throws Exception {
     byte[] certBytes = IoUtil.readAllBytesAndClose( getClass().getResourceAsStream(certFile));
-    certBytes = X509Util.toDerEncoded(certBytes);
+    certBytes = CertUtil.toRawEncoded(certBytes);
     Certificate cert = Certificate.fromEncoded(certBytes);
     Extension extn = cert.getTBSCertificate().getExtensions().getExtension(
         ExtensionOIDs.id_SignedCertificateTimestampList);

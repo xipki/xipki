@@ -15,6 +15,7 @@ import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.C509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.codec.util.IoUtil;
@@ -444,7 +445,7 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
             certBytes = IoUtil.read(basedir, jCert.file());
           }
 
-          certBytes = X509Util.toDerEncoded(certBytes);
+          certBytes = CertUtil.toRawEncoded(certBytes);
           if (certBytes[0] == 0x30) {
             X509Cert cert = new X509Cert(null, certBytes);
             X509CertEntry crt = new X509CertEntry(parseProtocols(m), parseAuthInfo(m), cert);
@@ -462,8 +463,9 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
           ? null : x509CertRequestors0;
       this.c509CertRequestors = CollectionUtil.isEmpty(c509CertRequestors0)
           ? null : c509CertRequestors0;
-    } catch (CodecException | PasswordResolverException | IOException e) {
-      throw new XiSecurityException(e.getMessage(), e);
+    } catch (CodecException | PasswordResolverException | IOException | RuntimeException e) {
+      // RuntimeException: e.g. unknown protocol, empty permissions, or missing user
+      throw new XiSecurityException("invalid configuration: " + e.getMessage(), e);
     }
   }
 

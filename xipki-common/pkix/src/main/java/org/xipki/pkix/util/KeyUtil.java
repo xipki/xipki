@@ -452,13 +452,7 @@ public class KeyUtil {
           throw new InvalidKeyException("ownerKeyAndCert is required but absent");
         }
 
-        if (ownerKeyAndCert instanceof DHSigStaticKeyCertPair.X509) {
-          return new XDHContentVerifierFactory(publicKey,
-              (DHSigStaticKeyCertPair.X509) ownerKeyAndCert);
-        } else {
-          return new XDHContentVerifierFactory(publicKey,
-              (DHSigStaticKeyCertPair.C509) ownerKeyAndCert);
-        }
+        return new XDHContentVerifierFactory(publicKey, ownerKeyAndCert);
       } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
         if (ownerMasterKey == null) {
           throw new InvalidKeyException("ownerMasterKey is required but absent");
