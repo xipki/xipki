@@ -74,6 +74,7 @@
     <module>servlet-common</module>
     <module>shell-base</module>
     <module>xi-shell</module>
+    <module>security-shell</module>
     <module>demo-shell</module>
   </modules>
   <scm>
