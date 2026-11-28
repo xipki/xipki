@@ -309,7 +309,8 @@ public class Http01Client {
         throw new IOException("invalid chunk size");
       }
 
-      if (chunkSize < 0 || body.size() + chunkSize > MAX_BODY_SIZE) {
+      // long: body.size() + chunkSize may overflow int
+      if (chunkSize < 0 || (long) body.size() + chunkSize > MAX_BODY_SIZE) {
         throw new IOException("HTTP body too large");
       }
 

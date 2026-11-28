@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -116,12 +117,11 @@ public final class AcmeUtils {
         return false;
       }
 
-      Asn1Oid curveOid2;
-      try {
-        curveOid2 = (Asn1Oid) pkInfoAlgo.getParameters();
-      } catch (IllegalArgumentException ex) {
+      // only named curves: no, NULL or explicit parameters do not match
+      if (!(pkInfoAlgo.getParameters() instanceof Asn1Oid)) {
         return false;
       }
+      Asn1Oid curveOid2 = (Asn1Oid) pkInfoAlgo.getParameters();
 
       String curveName = jwk.get("crv");
       EcCurveEnum curve = EcCurveEnum.ofAlias(curveName);
@@ -133,7 +133,7 @@ public final class AcmeUtils {
         Base64.decodeFast(jwk.get("x")), Base64.decodeFast(jwk.get("y")));
       return Arrays.equals(pkInfo.subjectPublicKey(), encodedPoint);
     } else {
-      throw new RuntimeException("unsupported kty " + kty);
+      throw new InvalidKeySpecException("unsupported kty " + kty);
     }
   }
 
@@ -159,12 +159,15 @@ public final class AcmeUtils {
 
       return n.equals(rsaPublicKey.modulus()) && e.equals(rsaPublicKey.publicExponent());
     } else if ("EC".equalsIgnoreCase(kty)) {
-      if (ConstPublicKeyAlgorithm.isWeierstrass(pkKeyAlgo)) {
+      if (!ConstPublicKeyAlgorithm.isWeierstrass(pkKeyAlgo)) {
         return false;
       }
 
       String curveName = jwk.get("crv");
       EcCurveEnum curve = EcCurveEnum.ofAlias(curveName);
+      if (curve == null) {
+        return false;
+      }
       try {
         int curveAlgId = ConstPublicKeyAlgorithm.codeForCurveOid(curve.oid());
         if (curveAlgId != pkKeyAlgo) {
@@ -178,7 +181,7 @@ public final class AcmeUtils {
         Base64.decodeFast(jwk.get("x")), Base64.decodeFast(jwk.get("y")));
       return Arrays.equals(((C509BytesSubjectPublicKey) pkInfo).publicKeyData(), encodedPoint);
     } else {
-      throw new RuntimeException("unsupported kty " + kty);
+      throw new InvalidKeySpecException("unsupported kty " + kty);
     }
   }
 
@@ -357,7 +360,8 @@ public final class AcmeUtils {
     String text = value.trim();
     boolean wildcard = text.startsWith("*.");
     String host = wildcard ? text.substring(2) : text;
-    host = host.toLowerCase();
+    // independent of the default locale, e.g. 'I' is lower-cased to the dotless 'ı' in Turkish
+    host = host.toLowerCase(Locale.ROOT);
 
     if (host.isEmpty()) {
       throw new AcmeProtocolException(HttpStatusCode.SC_BAD_REQUEST,

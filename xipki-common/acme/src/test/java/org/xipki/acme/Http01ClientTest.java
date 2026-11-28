@@ -124,6 +124,96 @@ public class Http01ClientTest {
   }
 
   @Test
+  public void chunkSizeOverflowIsRejected() {
+    // 1 + 0x7fffffff overflows int: must be rejected, not allocate 2 GB
+    handler.set(req -> "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        + "1\r\na\r\n7fffffff\r\n");
+    assertRejected("chunk size overflow");
+  }
+
+  @Test
+  public void chunkedBodyTooLarge() {
+    StringBuilder sb = new StringBuilder("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+    // 5 chunks of 1000 bytes: more than 4 KB in total
+    String chunk = "a".repeat(1000);
+    for (int i = 0; i < 5; i++) {
+      sb.append("3e8\r\n").append(chunk).append("\r\n");
+    }
+    sb.append("0\r\n\r\n");
+    String response = sb.toString();
+    handler.set(req -> response);
+    assertRejected("chunked body too large");
+  }
+
+  @Test
+  public void malformedResponsesAreRejected() {
+    String[] responses = {
+        // invalid status line
+        "HTTP/1.1\r\n\r\n",
+        "FOO 200 OK\r\n\r\n",
+        "HTTP/1.1 abc OK\r\n\r\n",
+        // invalid header line
+        "HTTP/1.1 200 OK\r\nno-colon\r\n\r\nabc",
+        // duplicated Content-Length (request smuggling)
+        "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab",
+        // invalid Content-Length
+        "HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\nab",
+        "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nab",
+        // Content-Length larger than the body
+        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab",
+        // invalid chunk size and terminator
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nabc\r\n0\r\n\r\n",
+        // redirect without Location, with invalid Location, to an unsupported scheme
+        "HTTP/1.1 302 Found\r\n\r\n",
+        "HTTP/1.1 302 Found\r\nLocation: http://[bad\r\n\r\n",
+        "HTTP/1.1 302 Found\r\nLocation: ftp://example.com/x\r\n\r\n",
+        // response ends in the header
+        "HTTP/1.1 200 OK\r\nContent-",
+    };
+    for (String response : responses) {
+      handler.set(req -> response);
+      assertRejected(response);
+    }
+  }
+
+  @Test
+  public void headerTooLarge() {
+    handler.set(req -> "HTTP/1.1 200 OK\r\nX-Big: " + "a".repeat(9000) + "\r\n\r\nabc");
+    assertRejected("header too large");
+  }
+
+  @Test
+  public void chunkedWinsOverContentLength() throws IOException {
+    handler.set(req -> "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n"
+        + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n");
+    Assert.assertEquals("abc", new String(client().get("example.com", PATH),
+        StandardCharsets.UTF_8));
+  }
+
+  @Test
+  public void lfOnlyLineEndingsAndRelativeRedirect() throws IOException {
+    handler.set(req -> req.startsWith("GET " + PATH + " ")
+        ? "HTTP/1.1 301 Moved\nLocation: /other?x=1\n\n"
+        : "HTTP/1.1 200 OK\nContent-Length: 2\n\nok");
+    Assert.assertEquals("ok", new String(client().get("example.com", PATH),
+        StandardCharsets.UTF_8));
+    Assert.assertTrue(requests.get(1), requests.get(1).startsWith("GET /other?x=1 HTTP/1.1"));
+    Assert.assertTrue(requests.get(1), requests.get(1).contains("\r\nHost: example.com\r\n"));
+  }
+
+  private void assertRejected(String name) {
+    try {
+      client().get("example.com", PATH);
+      Assert.fail(name + ": accepted");
+    } catch (IOException ex) {
+      // expected
+    } catch (RuntimeException | OutOfMemoryError ex) {
+      throw new AssertionError(name + ": rejected with " + ex + " instead of an IOException", ex);
+    }
+  }
+
+  @Test
   public void redirectIsFollowed() throws IOException {
     int port = serverSocket.getLocalPort();
     handler.set(req -> req.startsWith("GET " + PATH + " ")

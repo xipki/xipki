@@ -125,7 +125,7 @@ public class Audits {
       Class.forName(className);
     } catch (ClassNotFoundException ex) {
       throw new IllegalStateException(
-          "the database audit requires the module org.xipki.util:datasource", ex);
+          "the database audit requires the module org.xipki.common:datasource", ex);
     }
     return ReflectiveUtil.newInstance(className);
   }

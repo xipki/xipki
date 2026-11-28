@@ -4,8 +4,8 @@
     xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>org.xipki.util</groupId>
-    <artifactId>xiutil</artifactId>
+    <groupId>org.xipki.common</groupId>
+    <artifactId>xipki-common</artifactId>
     <version>7.0.0-SNAPSHOT</version>
   </parent>
   <artifactId>pkix-asn1</artifactId>
