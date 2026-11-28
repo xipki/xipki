@@ -36,7 +36,12 @@ public class DatabaseMacAuditService extends MacAuditService {
   private static final String SQL_ADD_AUDIT = SqlUtil.buildInsertSql("AUDIT",
           "SHARD_ID,ID,TIME,LEVEL,EVENT_TYPE,PREVIOUS_ID,MESSAGE,TAG");
 
-  private static final String SQL_UPDATE_INTEGRITY = "UPDATE INTEGRITY SET TEXT=? WHERE ID=1";
+  // one row per shard, inserted with the first integrity text of the shard.
+  private static final String SQL_UPDATE_INTEGRITY =
+      "UPDATE INTEGRITY SET TEXT=? WHERE SHARD_ID=?";
+
+  private static final String SQL_ADD_INTEGRITY =
+      SqlUtil.buildInsertSql("INTEGRITY", "SHARD_ID,TEXT");
 
   private int maxMessageLength = 1000;
 
@@ -47,18 +52,35 @@ public class DatabaseMacAuditService extends MacAuditService {
 
   @Override
   protected void storeIntegrity(String integrityText) {
+    int updated = executeIntegritySql(false, integrityText);
+    if (updated == 0) {
+      // first integrity text of this shard
+      executeIntegritySql(true, integrityText);
+    }
+  }
+
+  private int executeIntegritySql(boolean insert, String integrityText) {
+    String sql = insert ? SQL_ADD_INTEGRITY : SQL_UPDATE_INTEGRITY;
     PreparedStatement ps = null;
     try {
-      ps = datasource.prepareStatement(SQL_UPDATE_INTEGRITY);
-      ps.setString(1, integrityText);
-      ps.executeUpdate();
+      ps = datasource.prepareStatement(sql);
+      ps.setString(insert ? 2 : 1, integrityText);
+      ps.setInt   (insert ? 1 : 2, shardId);
+      return ps.executeUpdate();
     } catch (SQLException ex) {
-      throw new IllegalStateException(datasource.translate(SQL_UPDATE_INTEGRITY, ex));
+      throw new IllegalStateException(datasource.translate(sql, ex));
     } catch (DataAccessException ex) {
       throw new IllegalStateException(ex);
     } finally {
       datasource.releaseResources(ps, null);
     }
+  }
+
+  @Override
+  protected String prepareMessage(String message) {
+    // shortened before the MAC is computed: the MAC covers the stored message
+    return message.length() <= maxMessageLength
+        ? message : message.substring(0, maxMessageLength - 4) + " ...";
   }
 
   @Override
@@ -72,9 +94,7 @@ public class DatabaseMacAuditService extends MacAuditService {
   @Override
   protected void storeLog(Instant date, long thisId, int eventType, String levelText,
                           long previousId, String message, String thisTag) {
-    String logMessage = message.length() <= maxMessageLength
-        ? message : message.substring(0, maxMessageLength - 4) + " ...";
-
+    // the message has been shortened in prepareMessage(), before the MAC is computed
     try {
       PreparedStatement ps = datasource.prepareStatement(SQL_ADD_AUDIT);
       try {
@@ -85,7 +105,7 @@ public class DatabaseMacAuditService extends MacAuditService {
         ps.setString(idx++, levelText);
         ps.setInt   (idx++, eventType);
         ps.setLong  (idx++, previousId);
-        ps.setString(idx++, logMessage);
+        ps.setString(idx++, message);
         ps.setString(idx, thisTag);
         ps.executeUpdate();
       } catch (SQLException ex) {
@@ -94,7 +114,8 @@ public class DatabaseMacAuditService extends MacAuditService {
         datasource.releaseResources(ps, null);
       }
     } catch (Exception ex) {
-      LogUtil.error(LOG, ex);
+      LogUtil.error(LOG, ex, "could not store the audit entry " + thisId);
+      throw new IllegalStateException("could not store the audit entry " + thisId, ex);
     }
   }
 
@@ -141,15 +162,9 @@ public class DatabaseMacAuditService extends MacAuditService {
         }
       }
 
-      String integrityText = datasource.getFirstStringValue(conn, "INTEGRITY", "TEXT", "ID=1");
-      if (integrityText == null) {
-        String sql = "INSERT INTO INTEGRITY (ID,TEXT) VALUES(1,'')";
-        try {
-          datasource.createStatement(conn).executeUpdate(sql);
-        } catch (SQLException ex) {
-          throw datasource.translate(sql, ex);
-        }
-      }
+      // null if the shard has no integrity text yet: then it must not have audit entries
+      String integrityText = datasource.getFirstStringValue(conn, "INTEGRITY", "TEXT",
+          "SHARD_ID=" + shardId);
 
       verify(id.get(), previousTag, integrityText, confPairs);
     } catch (IOException | DataAccessException ex) {
