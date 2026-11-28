@@ -16,9 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Tests for core shell command helpers.
@@ -56,28 +59,139 @@ public class PicocliShellBaseCommandTest {
   }
 
   @Test
-  public void testSaveVerboseCtrlCUsesTmpFile() throws Exception {
+  public void testSaveVerboseInterruptedSavesNothing() throws Exception {
     Path dir = Files.createTempDirectory("xipki-save-interrupt-");
     Path target = dir.resolve("a.txt");
     Files.write(target, "old".getBytes(StandardCharsets.UTF_8));
 
-    TestSaveCommand cmd = new TestSaveCommand("no");
+    // Ctrl-C at the question "replace?"
+    TestSaveCommand cmd = new TestSaveCommand();
     cmd.failAfterPrompts();
+    Set<String> tmpFilesBefore = tmpFilesInWorkingDir();
+    Assert.assertThrows(IOException.class, () -> cmd.saveVerbose("saved to file", target,
+        "new".getBytes(StandardCharsets.UTF_8)));
+
+    Assert.assertEquals("old", Files.readString(target));
+    Assert.assertFalse(cmd.output().contains("saved to file"));
+    Assert.assertEquals(tmpFilesBefore, tmpFilesInWorkingDir());
+  }
+
+  @Test
+  public void testSaveVerboseNoAnswerSavesNothing() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-eof-");
+    Path target = dir.resolve("a.txt");
+    Files.write(target, "old".getBytes(StandardCharsets.UTF_8));
+
+    // end of the input (e.g. a script): no answer to "replace?"
+    TestSaveCommand cmd = new TestSaveCommand();
+    cmd.endOfInputAfterPrompts();
+    Set<String> tmpFilesBefore = tmpFilesInWorkingDir();
+    IOException ex = Assert.assertThrows(IOException.class, () -> cmd.saveVerbose(
+        "saved to file", target, "new".getBytes(StandardCharsets.UTF_8)));
+    Assert.assertTrue(ex.getMessage(), ex.getMessage().contains("was not replaced"));
+
+    Assert.assertEquals("old", Files.readString(target));
+    Assert.assertEquals(tmpFilesBefore, tmpFilesInWorkingDir());
+  }
+
+  @Test
+  public void testSaveVerboseNoThenNoPathSavesNothing() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-no-eof-");
+    Path target = dir.resolve("a.txt");
+    Files.write(target, "old".getBytes(StandardCharsets.UTF_8));
+
+    // "no", then the end of the input instead of a new path: no endless loop
+    TestSaveCommand cmd = new TestSaveCommand("no");
+    cmd.endOfInputAfterPrompts();
+    Assert.assertThrows(IOException.class, () -> cmd.saveVerbose("saved to file", target,
+        "new".getBytes(StandardCharsets.UTF_8)));
+    Assert.assertEquals("old", Files.readString(target));
+  }
+
+  @Test
+  public void testSaveVerboseFailedSaveAsksForNewPath() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-fail-");
+    Path notADir = dir.resolve("file");
+    Files.write(notADir, "x".getBytes(StandardCharsets.UTF_8));
+    // the parent is a file: saving fails
+    Path target = notADir.resolve("a.txt");
+    Path alt = dir.resolve("b.txt");
+
+    TestSaveCommand cmd = new TestSaveCommand(alt.toString());
+    cmd.saveVerbose("saved to file", target, "new".getBytes(StandardCharsets.UTF_8));
+    Assert.assertEquals("new", Files.readString(alt));
+    Assert.assertTrue(cmd.output().contains("saved to file " + alt));
+
+    // no new path: fails, nothing saved elsewhere
+    TestSaveCommand cmd2 = new TestSaveCommand();
+    cmd2.endOfInputAfterPrompts();
+    Set<String> tmpFilesBefore = tmpFilesInWorkingDir();
+    Assert.assertThrows(IOException.class, () -> cmd2.saveVerbose("saved to file", target,
+        "new".getBytes(StandardCharsets.UTF_8)));
+    Assert.assertEquals(tmpFilesBefore, tmpFilesInWorkingDir());
+  }
+
+  @Test
+  public void testSaveVerboseGivesUpAfterThreeFailedSaves() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-retries-");
+    Path notADir = dir.resolve("file");
+    Files.write(notADir, "x".getBytes(StandardCharsets.UTF_8));
+    // the parent of all paths is a file: every save fails
+    Path target = notADir.resolve("a.txt");
+    Path alt1 = notADir.resolve("b.txt");
+    Path alt2 = notADir.resolve("c.txt");
+    Path alt3 = dir.resolve("d.txt");
+
+    // the 4th path would work, but it is never asked for
+    TestSaveCommand cmd = new TestSaveCommand(alt1.toString(), alt2.toString(), alt3.toString());
+    IOException ex = Assert.assertThrows(IOException.class, () -> cmd.saveVerbose(
+        "saved to file", target, "new".getBytes(StandardCharsets.UTF_8)));
+    Assert.assertTrue(ex.getMessage(), ex.getMessage().contains(alt2.toString()));
+    Assert.assertFalse(Files.exists(alt3));
+    Assert.assertEquals(2, cmd.prompts().stream()
+        .filter(p -> p.startsWith("Enter new path")).count());
+  }
+
+  @Test
+  public void testSaveVerboseFailedSaveThenExistingPathAsksToReplace() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-fail-exists-");
+    Path notADir = dir.resolve("file");
+    Files.write(notADir, "x".getBytes(StandardCharsets.UTF_8));
+    Path target = notADir.resolve("a.txt");
+    Path existing = dir.resolve("b.txt");
+    Files.write(existing, "old".getBytes(StandardCharsets.UTF_8));
+    Path alt = dir.resolve("c.txt");
+
+    // the new path exists: "no", then another path
+    TestSaveCommand cmd = new TestSaveCommand(existing.toString(), "no", alt.toString());
     cmd.saveVerbose("saved to file", target, "new".getBytes(StandardCharsets.UTF_8));
 
-    String output = cmd.output();
-    Assert.assertTrue(output.contains("saved to file tmp-"));
+    Assert.assertEquals("old", Files.readString(existing));
+    Assert.assertEquals("new", Files.readString(alt));
+    Assert.assertTrue(cmd.prompts().stream().anyMatch(
+        p -> p.startsWith("A file named '" + existing + "' already exists")));
+  }
 
-    // the fallback file is created in the working directory: remove it
-    String marker = "saved to file ";
-    int start = output.indexOf(marker) + marker.length();
-    int end = start;
-    while (end < output.length() && !Character.isWhitespace(output.charAt(end))) {
-      end++;
+  @Test
+  public void testSaveVerboseInvalidAnswerAsksAgain() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-save-invalid-");
+    Path target = dir.resolve("a.txt");
+    Files.write(target, "old".getBytes(StandardCharsets.UTF_8));
+
+    TestSaveCommand cmd = new TestSaveCommand("maybe", "y");
+    cmd.saveVerbose("saved to file", target, "new".getBytes(StandardCharsets.UTF_8));
+
+    Assert.assertEquals("new", Files.readString(target));
+    Assert.assertEquals("Please answer with Yes or No: ", cmd.prompts().get(1));
+    Assert.assertEquals(2, cmd.prompts().size());
+  }
+
+  /** The files tmp-* in the working directory (the former fallback of saveVerbose). */
+  private static Set<String> tmpFilesInWorkingDir() throws IOException {
+    try (Stream<Path> files = Files.list(Path.of(""))) {
+      return files.map(p -> p.getFileName().toString()).filter(n -> n.startsWith("tmp-"))
+          .collect(Collectors.toSet());
     }
-    Path tmpFile = Path.of(output.substring(start, end));
-    Assert.assertTrue("fallback file " + tmpFile + " must exist", Files.exists(tmpFile));
-    Files.delete(tmpFile);
   }
 
   @Test
@@ -431,7 +545,11 @@ public class PicocliShellBaseCommandTest {
 
     private final StringWriter output = new StringWriter();
 
+    private final List<String> prompts = new ArrayList<>();
+
     private boolean failAfterPrompts;
+
+    private boolean endOfInputAfterPrompts;
 
     TestSaveCommand(String... prompts) {
       for (String prompt : prompts) {
@@ -447,14 +565,26 @@ public class PicocliShellBaseCommandTest {
       this.failAfterPrompts = true;
     }
 
+    void endOfInputAfterPrompts() {
+      this.endOfInputAfterPrompts = true;
+    }
+
     String output() {
       return output.toString();
     }
 
+    List<String> prompts() {
+      return prompts;
+    }
+
     @Override
     protected String readPrompt(String prompt) throws IOException {
+      prompts.add(prompt);
       if (answers.isEmpty() && failAfterPrompts) {
         throw new IOException("interrupted");
+      }
+      if (answers.isEmpty() && endOfInputAfterPrompts) {
+        return null;
       }
 
       return answers.isEmpty() ? "" : answers.remove();

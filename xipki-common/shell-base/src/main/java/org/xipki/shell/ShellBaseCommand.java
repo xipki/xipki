@@ -24,7 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.security.SecureRandom;
+import java.security.GeneralSecurityException;
 
 /**
  * Shared base for concrete commands.
@@ -35,7 +35,10 @@ public abstract class ShellBaseCommand implements Runnable {
 
   private static final Logger LOG = LoggerFactory.getLogger(ShellBaseCommand.class);
 
-  private static final SecureRandom RANDOM = new SecureRandom();
+  /** The reader of {@link #stdinSource}, shared by all reads of the standard input. */
+  private static BufferedReader stdinReader;
+
+  private static InputStream stdinSource;
 
   @Spec
   protected CommandSpec spec;
@@ -60,8 +63,9 @@ public abstract class ShellBaseCommand implements Runnable {
   }
 
   /**
-   * Reads a secret (e.g. a password) from the console without echo, or from stdin if no console
-   * is available.
+   * Reads a secret (e.g. a password) from the console without echo, or a line from the standard
+   * input if no console is available. Several reads (e.g. the parts of a password) read
+   * consecutive lines.
    *
    * @param prompt the prompt, null for "Password"
    * @return the entered characters, null at the end of input
@@ -76,8 +80,86 @@ public abstract class ShellBaseCommand implements Runnable {
 
     out().print(effectivePrompt + ": ");
     out().flush();
-    String line = new BufferedReader(new InputStreamReader(System.in)).readLine();
+    String line = readStdinLine();
     return line == null ? null : line.toCharArray();
+  }
+
+  /**
+   * Reads a password with {@link #readSecret(String)} and resolves it with
+   * {@link #resolvePassword(String)}.
+   *
+   * @param prompt the prompt, null for "Password"
+   * @return the resolved password, the entered value if empty, null at the end of input
+   * @throws IOException if reading fails
+   * @throws GeneralSecurityException if the password could not be resolved
+   */
+  protected char[] readPassword(String prompt) throws IOException, GeneralSecurityException {
+    char[] password = readSecret(prompt);
+    if (password == null || password.length == 0) {
+      return password;
+    }
+    return resolvePassword(new String(password));
+  }
+
+  /**
+   * Resolves the password hint if given, otherwise reads the password.
+   *
+   * @param prompt the prompt used if no password hint is given, null for "Password"
+   * @param passwordHint the password hint, may be null
+   * @return the resolved password
+   * @throws IOException if reading fails
+   * @throws GeneralSecurityException if the password could not be resolved
+   */
+  protected char[] readPasswordIfNotSet(String prompt, String passwordHint)
+      throws IOException, GeneralSecurityException {
+    return passwordHint != null ? resolvePassword(passwordHint) : readPassword(prompt);
+  }
+
+  /**
+   * Resolves a password hint (e.g. an obfuscated or encrypted password) to the password.
+   * This implementation returns the hint unchanged; subclasses override it to resolve hints.
+   *
+   * @param passwordHint the password hint, not null
+   * @return the password
+   * @throws GeneralSecurityException if the password could not be resolved
+   */
+  protected char[] resolvePassword(String passwordHint) throws GeneralSecurityException {
+    return passwordHint.toCharArray();
+  }
+
+  /**
+   * Prints the prompt and reads a line: with the line reader of the interactive shell if
+   * active, otherwise from the standard input. Several reads read consecutive lines.
+   *
+   * @param prompt the prompt.
+   * @return the line, {@code null} at the end of the input.
+   * @throws IOException if reading fails.
+   */
+  protected String readLine(String prompt) throws IOException {
+    if (lineReader() != null) {
+      return readPrompt(prompt);
+    }
+
+    println(prompt);
+    return readStdinLine();
+  }
+
+  /**
+   * Reads a line from the standard input. One reader is shared by all reads: a reader per read
+   * would buffer the following lines of a piped input and lose them. A new reader is created
+   * if {@link System#in} has been replaced.
+   *
+   * @return the line, {@code null} at the end of the input.
+   * @throws IOException if reading fails.
+   */
+  protected static String readStdinLine() throws IOException {
+    synchronized (ShellBaseCommand.class) {
+      if (stdinReader == null || stdinSource != System.in) {
+        stdinSource = System.in;
+        stdinReader = new BufferedReader(new InputStreamReader(stdinSource));
+      }
+      return stdinReader.readLine();
+    }
   }
 
   protected boolean confirmAction(String prompt) throws IOException {
@@ -110,7 +192,7 @@ public abstract class ShellBaseCommand implements Runnable {
 
     out().print(tmpPrompt);
     out().flush();
-    return new BufferedReader(new InputStreamReader(System.in)).readLine();
+    return readStdinLine();
   }
 
   protected void saveVerbose(String promptPrefix, String file, byte[] content)
@@ -118,61 +200,30 @@ public abstract class ShellBaseCommand implements Runnable {
     saveVerbose(promptPrefix, Paths.get(file), content);
   }
 
+  /**
+   * Saves the content to the file. If the file exists, the user is asked whether to replace it
+   * or to give another path; if saving fails, the user is asked for another path (twice).
+   *
+   * @throws IOException if the content could not be saved, also if a question could not be
+   *         answered (e.g. the end of the input in a script): nothing is saved then.
+   */
   protected void saveVerbose(String promptPrefix, Path file, byte[] content) throws IOException {
     File saveTo = new File(ShellUtil.expandFilepath(file.toString()));
+    saveTo = confirmTarget(saveTo);
 
-    if (saveTo.exists()) {
-      try {
-        boolean bo = true;
-        while (saveTo.exists()) {
-          String answer;
-          if (bo) {
-            answer = readPrompt("A file named '" + saveTo.getPath()
-                + "' already exists. Do you want to replace it [Yes/No]? ");
-          } else {
-            answer = readPrompt("Please answer with Yer or No: ");
-          }
-
-          if (answer == null) {
-            throw new IOException("interrupted");
-          }
-
-          if (ShellUtil.orEqualsIgnoreCase(answer, "yes", "y")) {
-            break;
-          } else if (ShellUtil.orEqualsIgnoreCase(answer, "no", "n")) {
-            bo = true;
-            saveTo = promptSaveTarget();
-          } else {
-            bo = false;
-          }
-        }
-      } catch (IOException ex) {
-        ShellUtil.logError(LOG, ex, "could not save file");
-        saveTo = new File("tmp-" + randomHex(6));
-      }
-    }
-
-    int tries = 2;
+    int retries = 2;
     while (true) {
       try {
-        tries--;
         save(saveTo, content);
         break;
       } catch (IOException ex) {
-        println("ERROR: " + ex.getMessage());
-        if (tries > 0) {
-          try {
-            saveTo = promptSaveTarget();
-          } catch (IOException ex2) {
-            ShellUtil.logError(LOG, ex2, "could not save to file");
-            saveTo = new File("tmp-" + randomHex(6));
-          }
-        } else if (tries == 0) {
-          saveTo = new File("tmp-" + randomHex(6));
-        } else {
+        if (retries-- <= 0) {
           ShellUtil.logError(LOG, ex, "could not save to file");
-          throw new IOException("could not save to file", ex);
+          throw new IOException("could not save to file " + saveTo.getPath() + ": "
+              + ex.getMessage(), ex);
         }
+        println("ERROR: " + ex.getMessage());
+        saveTo = confirmTarget(promptSaveTarget());
       }
     }
 
@@ -180,9 +231,41 @@ public abstract class ShellBaseCommand implements Runnable {
     println(tmpPromptPrefix + " " + saveTo.getPath());
   }
 
+  /**
+   * Returns the file to save to: the given one if it does not exist or may be replaced,
+   * otherwise another one entered by the user.
+   */
+  private File confirmTarget(File file) throws IOException {
+    File saveTo = file;
+    boolean firstQuestion = true;
+    while (saveTo.exists()) {
+      String answer = readPrompt(firstQuestion
+          ? "A file named '" + saveTo.getPath() + "' already exists. Do you want to replace it "
+              + "[Yes/No]? "
+          : "Please answer with Yes or No: ");
+      if (answer == null) {
+        throw new IOException("file " + saveTo.getPath()
+            + " exists and was not replaced (no answer)");
+      }
+
+      if (ShellUtil.orEqualsIgnoreCase(answer, "yes", "y")) {
+        break;
+      } else if (ShellUtil.orEqualsIgnoreCase(answer, "no", "n")) {
+        firstQuestion = true;
+        saveTo = promptSaveTarget();
+      } else {
+        firstQuestion = false;
+      }
+    }
+    return saveTo;
+  }
+
   private File promptSaveTarget() throws IOException {
     while (true) {
       String newFn = readPrompt("Enter new path to save to ... ");
+      if (newFn == null) {
+        throw new IOException("no path to save to was entered (no answer)");
+      }
       if (ShellUtil.isNotBlank(newFn)) {
         return new File(newFn);
       }
@@ -211,16 +294,6 @@ public abstract class ShellBaseCommand implements Runnable {
       return new BigInteger(value.substring(2), 16);
     }
     return Boolean.TRUE.equals(hex) ? new BigInteger(value, 16) : new BigInteger(value);
-  }
-
-  private static String randomHex(int numOfBytes) {
-    byte[] bytes = new byte[numOfBytes];
-    RANDOM.nextBytes(bytes);
-    StringBuilder sb = new StringBuilder(2 * numOfBytes);
-    for (byte b : bytes) {
-      sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
-    }
-    return sb.toString();
   }
 
 }

@@ -13,9 +13,7 @@ import org.xipki.shell.completer.FilePathCompleter;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -297,7 +295,7 @@ class LessCommand implements Runnable {
 
     shell.out().print(tmpPrompt);
     shell.out().flush();
-    return new BufferedReader(new InputStreamReader(System.in)).readLine();
+    return ShellBaseCommand.readStdinLine();
   }
 
   private void clearTerminal() {
