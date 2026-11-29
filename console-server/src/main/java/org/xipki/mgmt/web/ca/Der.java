@@ -10,7 +10,7 @@ import java.util.*;
 /**
  * Definite-length DER only, bounded before allocation and without recursive ASN.1 decoding.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Der {
   public static final int LIMIT = 2 * 1024 * 1024;

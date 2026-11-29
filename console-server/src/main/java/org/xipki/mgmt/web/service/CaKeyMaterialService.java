@@ -19,7 +19,7 @@ import org.xipki.mgmt.web.dto.CaKeyRequest;
 /**
  * Creates canonical, in-memory signer configuration; never resolves client file references.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaKeyMaterialService {
   public static final int MATERIAL_LIMIT = 2 * 1024 * 1024;

@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
  * Generic DTO for entities with name/type/conf pattern: CertprofileEntry, PublisherEntry,
  * KeypairGenEntry, SignerEntry, RequestorEntry
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class NameTypeConfDto extends StrictRequest {
 

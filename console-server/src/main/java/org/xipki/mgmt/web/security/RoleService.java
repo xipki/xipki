@@ -10,7 +10,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * All grants and account mutations serialize on web_authorization_lock, across replicas.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class RoleService {
   private final Jdbc jdbc;

@@ -12,7 +12,7 @@ import javax.sql.DataSource;
 /**
  * The same bounded direct connections used by the original backend; no connection-pool framework.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class DatabaseSource implements DataSource {
   private final String url, user, password;

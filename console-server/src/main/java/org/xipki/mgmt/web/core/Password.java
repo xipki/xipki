@@ -13,7 +13,7 @@ import org.mindrot.jbcrypt.BCrypt;
 /**
  * New passwords use JDK PBKDF2; bounded BCrypt verification preserves existing accounts.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Password {
   private static final int ITERATIONS = 600_000;

@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * Explicit settings: supplied map (tests), or JVM properties followed by environment.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Config {
   private final Map<String, String> values;

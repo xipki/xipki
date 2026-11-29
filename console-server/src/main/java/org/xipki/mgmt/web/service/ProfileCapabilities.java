@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Public, non-secret capabilities needed before a profile can issue a CA certificate.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public record ProfileCapabilities(
     CertLevel level, Integer pathLenConstraint, Set<String> keyAlgorithms, String diagnostic) {

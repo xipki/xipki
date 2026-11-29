@@ -16,7 +16,7 @@ import org.xipki.mgmt.web.audit.AuditTargetCapture;
 /**
  * Small explicit route table; no reflection or annotation scanning.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Routes {
   @FunctionalInterface

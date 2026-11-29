@@ -20,7 +20,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Opaque bearer tokens are only sent to the browser; the database stores their SHA-256 digest.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class SessionManager {
   public static final String COOKIE = "LITE_SESSION",

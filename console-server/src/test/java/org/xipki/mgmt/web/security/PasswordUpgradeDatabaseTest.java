@@ -14,7 +14,7 @@ import org.xipki.mgmt.web.db.WebSchemaInitializer;
 /**
  * Uses only an explicitly supplied disposable local database; never resets existing users.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class PasswordUpgradeDatabaseTest {
   private static Jdbc jdbc;

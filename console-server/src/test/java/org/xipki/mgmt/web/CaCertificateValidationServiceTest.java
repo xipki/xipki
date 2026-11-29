@@ -21,7 +21,7 @@ import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpo
 /**
  * Real signatures and PKIX validation, ported from the original backend regression tests.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class CaCertificateValidationServiceTest {
   private static final Instant NOW = Instant.parse("2026-10-27T00:00:00Z");

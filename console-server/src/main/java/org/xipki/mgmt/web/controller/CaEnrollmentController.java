@@ -19,7 +19,7 @@ import org.xipki.mgmt.web.service.CaEnrollmentService;
 import org.xipki.mgmt.web.service.CaKeyMaterialService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaEnrollmentController {
   private final CaEnrollmentService service;

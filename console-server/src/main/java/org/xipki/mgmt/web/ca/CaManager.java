@@ -14,7 +14,7 @@ import org.xipki.mgmt.web.ca.Crypto.*;
 /**
  * Narrow XiPKI 7.0 management surface consumed by Console.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public interface CaManager {
   CaSystemStatus getCaSystemStatus() throws CaMgmtException;

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class PasswordTest {
   @Test

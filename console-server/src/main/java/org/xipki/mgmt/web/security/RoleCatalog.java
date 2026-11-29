@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * No process-local cache: committed database definitions are the source of authority.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class RoleCatalog {
   private final Jdbc jdbc;

@@ -24,7 +24,7 @@ import org.xipki.mgmt.web.security.*;
 /**
  * Real Tomcat, HTTP cookies/multipart, JDBC identities and audit; no production CA mutations.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class HttpIntegrationTest {
   @TempDir Path directory;

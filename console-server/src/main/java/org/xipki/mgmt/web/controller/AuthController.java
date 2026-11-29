@@ -21,7 +21,7 @@ import org.xipki.mgmt.web.security.*;
 import org.xipki.mgmt.web.security.WebPrincipal.Authority;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class AuthController {
   private final WebUserDetailsService users;

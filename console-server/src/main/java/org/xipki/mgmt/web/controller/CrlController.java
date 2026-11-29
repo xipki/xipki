@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.service.CaManagementService;
 /**
  * CRL management controller.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CrlController {
 

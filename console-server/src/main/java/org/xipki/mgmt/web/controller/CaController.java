@@ -29,7 +29,7 @@ import org.xipki.util.misc.PemEncoder.PemLabel;
 /**
  * CA management controller.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaController {
 

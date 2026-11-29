@@ -17,7 +17,7 @@ import org.xipki.mgmt.web.service.ProfileOperationLock;
 /**
  * Certificate profile management controller.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class ProfileController {
 

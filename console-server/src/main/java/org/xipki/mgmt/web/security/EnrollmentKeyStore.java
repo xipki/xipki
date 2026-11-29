@@ -18,7 +18,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Operation-bound encrypted secrets. Neither passwords nor private keys enter JDBC.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class EnrollmentKeyStore {
   private final String secretFile, directory;

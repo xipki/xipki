@@ -15,7 +15,7 @@ import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 /**
  * Resolves capabilities from the actual XiPKI profile entry, never from its name.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class ProfileCapabilitiesService {
   private final CaManager manager;

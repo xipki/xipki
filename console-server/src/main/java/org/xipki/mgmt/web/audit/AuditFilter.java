@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.security.ManagementApiPolicy;
 /**
  * Middleware helper: durable attempts precede mutations; completion storage failures propagate.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class AuditFilter {
   public static final String ACTOR = AuditFilter.class.getName() + ".actor",

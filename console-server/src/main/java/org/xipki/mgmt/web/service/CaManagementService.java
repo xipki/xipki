@@ -11,7 +11,7 @@ import org.xipki.mgmt.web.core.ApiException;
 /**
  * Service layer exposing the stable Console management interface to controllers.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaManagementService {
 

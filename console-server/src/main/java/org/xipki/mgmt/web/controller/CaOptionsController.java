@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 import org.xipki.mgmt.web.service.ProfileCapabilitiesService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaOptionsController {
   private final CaManagementService service;

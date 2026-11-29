@@ -12,7 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class IdentitySecurityTest {
   @Test

@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class PublisherController {
 

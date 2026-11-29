@@ -4,7 +4,7 @@
 package org.xipki.mgmt.web.core;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class AccessDeniedException extends ApiException {
   public AccessDeniedException(String message) {

@@ -18,7 +18,7 @@ import javax.security.auth.x500.X500Principal;
 /**
  * JCA/JCE providers own all cryptography. This adapter only handles bounded standard containers.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Crypto {
   private static final Map<String, String> SIG_OIDS =

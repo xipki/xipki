@@ -16,7 +16,7 @@ import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpo
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaConfigurationService {
   private final CaManagementService service;

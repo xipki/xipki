@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class AnonymousCsrfTest {
   private final DataSource source =

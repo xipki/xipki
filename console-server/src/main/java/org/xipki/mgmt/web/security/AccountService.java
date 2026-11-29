@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.core.*;
 import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class AccountService {
   private final Jdbc jdbc;

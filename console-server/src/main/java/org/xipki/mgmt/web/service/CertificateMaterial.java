@@ -23,7 +23,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Request-scoped conversion only: key material never leaves memory or enters logs.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class CertificateMaterial {
   private CertificateMaterial() {}

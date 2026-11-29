@@ -17,7 +17,7 @@ import org.xipki.mgmt.web.security.WebPrincipal;
 /**
  * XiPKI JSON codec with a narrow adapter for this application's DTOs and records.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Json {
   public static <T> T read(String text, Class<T> type) {

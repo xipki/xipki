@@ -8,7 +8,7 @@ import java.util.*;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public record RoleBinding(
     String role,

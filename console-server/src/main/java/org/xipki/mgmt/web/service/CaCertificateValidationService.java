@@ -16,7 +16,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Validates CA certificate material without network fetches or secret material.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaCertificateValidationService {
   public enum ValidationPurpose {

@@ -18,7 +18,7 @@ import org.xipki.mgmt.web.service.*;
 /**
  * Explicit domain bindings; authorization and audit are enforced before dispatch.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class CaRoutes {
   private CaRoutes() {}

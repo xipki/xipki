@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.core.*;
 import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CertificateOwnership {
   private static final int PAGE_SIZE = 5;

@@ -6,7 +6,7 @@ package org.xipki.mgmt.web.dto;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class ApiResponse<T> {
 

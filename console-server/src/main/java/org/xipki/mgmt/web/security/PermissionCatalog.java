@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Operations implemented by the server, not role grants. Grants live in MariaDB.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class PermissionCatalog {
   public record Permission(

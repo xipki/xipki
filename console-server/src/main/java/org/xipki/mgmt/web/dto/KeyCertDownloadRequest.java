@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Deliberately has no generated toString: the password must never be logged.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class KeyCertDownloadRequest extends StrictRequest {
   public String ca;

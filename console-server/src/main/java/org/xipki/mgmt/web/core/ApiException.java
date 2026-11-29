@@ -6,7 +6,7 @@ package org.xipki.mgmt.web.core;
 /**
  * An intentional HTTP rejection, with a public, non-secret message.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class ApiException extends RuntimeException {
   private final int status;

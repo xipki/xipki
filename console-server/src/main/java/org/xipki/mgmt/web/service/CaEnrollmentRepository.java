@@ -12,7 +12,7 @@ import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 /**
  * Stores public operation metadata only. CAS protects each remote mutation boundary.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaEnrollmentRepository {
   public enum Status {

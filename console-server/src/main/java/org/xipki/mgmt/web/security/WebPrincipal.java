@@ -8,7 +8,7 @@ import java.util.*;
 /**
  * Immutable database identity. No serialized framework authentication state is accepted.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class WebPrincipal {
   public record Authority(String authority) {

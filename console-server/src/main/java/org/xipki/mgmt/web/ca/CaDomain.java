@@ -14,7 +14,7 @@ import org.xipki.util.conf.Validity;
  * Console's stable management data model. Official XiPKI types are isolated in
  * OfficialCaMgmtClientAdapter so controllers do not depend on transport details.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class CaDomain {
   private CaDomain() {}

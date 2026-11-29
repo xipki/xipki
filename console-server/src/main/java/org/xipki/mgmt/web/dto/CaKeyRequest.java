@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Write-only signer materials. Never serialize this DTO in a response or log.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaKeyRequest extends StrictRequest {
   public String mode;

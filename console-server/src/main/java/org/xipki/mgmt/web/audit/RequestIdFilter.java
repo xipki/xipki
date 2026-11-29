@@ -8,7 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.UUID;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class RequestIdFilter {
   public static final String ATTRIBUTE = RequestIdFilter.class.getName() + ".requestId";

@@ -10,7 +10,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Explicit entry-point allowlist; object/profile/field checks remain at the business boundary.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class ManagementApiPolicy {
   public record Rule(

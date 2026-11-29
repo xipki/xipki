@@ -31,7 +31,7 @@ import org.xipki.util.misc.PemEncoder.PemLabel;
 /**
  * Certificate management controller.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CertController {
 

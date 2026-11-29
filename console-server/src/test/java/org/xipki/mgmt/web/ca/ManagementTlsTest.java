@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class ManagementTlsTest {
   @TempDir Path directory;

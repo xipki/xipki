@@ -16,7 +16,7 @@ import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class EnrollmentJsonCompatibilityTest {
   // Captured from the original backend's new ObjectMapper().writeValueAsString(Prepare),

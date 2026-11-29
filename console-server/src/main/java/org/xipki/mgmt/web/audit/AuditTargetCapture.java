@@ -14,7 +14,7 @@ import org.xipki.mgmt.web.security.CaFieldPermissions;
 /**
  * Explicit target allowlist; never captures CSRs, passwords, subjects or private keys.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class AuditTargetCapture {
   private static final String ATTRIBUTE = AuditTargetCapture.class.getName();

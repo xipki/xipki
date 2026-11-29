@@ -18,7 +18,7 @@ import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class SystemController {
 

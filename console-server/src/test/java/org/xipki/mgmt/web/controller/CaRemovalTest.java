@@ -14,7 +14,7 @@ import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class CaRemovalTest {
   @Test

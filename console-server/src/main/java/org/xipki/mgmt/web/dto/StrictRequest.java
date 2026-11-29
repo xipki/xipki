@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Typed management requests reject misspelled or unsupported fields.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public abstract class StrictRequest {
   public void unknown(String name, Object value) {

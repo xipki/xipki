@@ -7,7 +7,7 @@ import java.util.List;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class RoleRequests {
   public static class Fields extends StrictRequest {

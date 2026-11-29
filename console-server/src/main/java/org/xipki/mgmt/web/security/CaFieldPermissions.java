@@ -11,7 +11,7 @@ import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 /**
  * Explicit submitted-field policy shared by CA PUT aliases and audit classification.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class CaFieldPermissions {
   public static Set<String> actions(CaConfigurationRequest r) {

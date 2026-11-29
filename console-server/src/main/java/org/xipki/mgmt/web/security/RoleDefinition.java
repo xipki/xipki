@@ -8,7 +8,7 @@ import java.util.Set;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public record RoleDefinition(
     String name,

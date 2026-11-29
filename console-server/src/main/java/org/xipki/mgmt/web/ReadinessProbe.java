@@ -11,7 +11,7 @@ import java.util.function.LongSupplier;
 /**
  * Bounds dependency checks triggered by the public readiness endpoint.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 final class ReadinessProbe {
   private final BooleanSupplier database;

@@ -7,7 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class RecentAuthentication {
   public static final String ATTRIBUTE = "web.reauthenticatedAt";

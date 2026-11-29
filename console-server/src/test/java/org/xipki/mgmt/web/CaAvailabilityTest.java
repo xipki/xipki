@@ -22,7 +22,7 @@ import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class CaAvailabilityTest {
   @Test

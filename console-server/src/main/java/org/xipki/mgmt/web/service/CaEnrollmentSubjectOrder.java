@@ -24,7 +24,7 @@ import org.xipki.mgmt.web.core.ApiException;
 /**
  * Checks the RDN order XiPKI's profile will use before an irreversible issuance.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class CaEnrollmentSubjectOrder {
   private static final List<String> DEFAULT_ORDER =

@@ -13,7 +13,7 @@ import org.xipki.mgmt.web.security.ManagementApiPolicy;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class RoutesCoverageTest {
   @Test

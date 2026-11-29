@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Installation/migration defaults only. Runtime editable grants are read by RoleCatalog.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class BuiltinRoles {
   public static final Set<String> PLATFORM_ROLES = Set.of("SUPER_ADMIN", "USER_ADMIN", "AUDITOR");

@@ -10,7 +10,7 @@ import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class DbSchemaController {
 

@@ -15,7 +15,7 @@ import org.xipki.mgmt.web.security.*;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class UserController {
   private final AccountService accounts;

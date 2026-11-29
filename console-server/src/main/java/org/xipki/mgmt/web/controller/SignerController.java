@@ -12,7 +12,7 @@ import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.service.CaManagementService;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class SignerController {
 

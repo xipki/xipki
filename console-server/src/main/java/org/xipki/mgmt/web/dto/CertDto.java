@@ -13,7 +13,7 @@ import org.xipki.util.misc.PemEncoder.PemLabel;
 /**
  * Certificate response DTO.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CertDto {
 

@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.ca.CaDomain.*;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class ProfileAssociationRequest extends StrictRequest {
   public List<String> aliases = List.of();

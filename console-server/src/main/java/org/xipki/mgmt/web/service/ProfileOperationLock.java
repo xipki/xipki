@@ -10,7 +10,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Coordinates profile checks and engine writes within the single Web deployment.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class ProfileOperationLock implements AutoCloseable {
   private static final ReentrantReadWriteLock LOCK = new ReentrantReadWriteLock(true);

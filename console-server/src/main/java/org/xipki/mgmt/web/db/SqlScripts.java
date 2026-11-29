@@ -9,7 +9,7 @@ import java.sql.Connection;
 /**
  * Runs only the bundled, reviewed schema scripts (no user SQL input).
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 final class SqlScripts {
   static void populate(Connection connection, String resource) throws Exception {

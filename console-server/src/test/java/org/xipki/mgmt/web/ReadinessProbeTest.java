@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class ReadinessProbeTest {
   @Test

@@ -12,7 +12,7 @@ import org.xipki.mgmt.web.core.*;
 import org.xipki.mgmt.web.dto.ApiResponse;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class AuditController {
   private final AuditService auditService;

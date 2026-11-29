@@ -10,7 +10,7 @@ import org.xipki.codec.json.JsonParser;
 /**
  * Guards strict HTTP JSON syntax before XiPKI decoding; retains member names lost for nulls.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 final class JsonSyntax {
   record Shape(Map<String, Shape> fields, List<Shape> items) {}

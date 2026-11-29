@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class ControlValidationTest {
   @Test

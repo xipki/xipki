@@ -15,7 +15,7 @@ import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.security.ManagementApiPolicy;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class AuditService {
   private final Jdbc jdbcTemplate;

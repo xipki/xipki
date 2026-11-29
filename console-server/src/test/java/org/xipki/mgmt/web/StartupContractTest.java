@@ -18,7 +18,7 @@ import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class StartupContractTest {
   @TempDir Path directory;

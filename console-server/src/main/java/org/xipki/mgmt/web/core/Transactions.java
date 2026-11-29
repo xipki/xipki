@@ -11,7 +11,7 @@ import org.xipki.mgmt.web.core.Jdbc.Transaction;
 /**
  * One transaction per thread; nested operations participate and cannot hide a rollback.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Transactions {
   private final Jdbc jdbc;

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class ProfileOperationLockTest {
   @Test

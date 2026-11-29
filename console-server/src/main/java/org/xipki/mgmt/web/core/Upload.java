@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public interface Upload {
   byte[] getBytes() throws IOException;

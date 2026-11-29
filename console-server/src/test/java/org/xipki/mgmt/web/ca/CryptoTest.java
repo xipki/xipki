@@ -19,7 +19,7 @@ import org.xipki.mgmt.web.core.Upload;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class CryptoTest {
   private static KeyPair key(String algorithm) throws Exception {

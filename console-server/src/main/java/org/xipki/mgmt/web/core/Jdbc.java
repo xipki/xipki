@@ -11,7 +11,7 @@ import javax.sql.DataSource;
 /**
  * Parameterized JDBC operations; connections join the current local transaction.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Jdbc {
   @FunctionalInterface

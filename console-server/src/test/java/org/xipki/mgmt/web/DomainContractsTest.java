@@ -24,7 +24,7 @@ import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 /**
  * Domain contract tests.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class DomainContractsTest {
   @Test

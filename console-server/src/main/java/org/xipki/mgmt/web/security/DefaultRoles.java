@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * v4 installation templates only. Runtime grants are always loaded from MariaDB.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class DefaultRoles {
   public static final Set<String> PLATFORM_ROLES =

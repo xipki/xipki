@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Whole-configuration replacement: never merge a stale secret read back into a write.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class EntityConfiguration {
   private EntityConfiguration() {}

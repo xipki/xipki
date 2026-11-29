@@ -17,7 +17,7 @@ import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
 /**
  * Opt-in, non-destructive verification against an explicitly dedicated disposable database.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 class IdentityDatabaseTest {
   private static final String ADMIN = "lite-bootstrap", PASSWORD = "lite bootstrap test password";

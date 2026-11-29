@@ -35,7 +35,7 @@ import org.xipki.mgmt.web.service.*;
 /**
  * Lightweight entry point: one Servlet, explicit routes, no framework lifecycle.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class Main {
   private static final Logger LOG = LoggerFactory.getLogger(Main.class);

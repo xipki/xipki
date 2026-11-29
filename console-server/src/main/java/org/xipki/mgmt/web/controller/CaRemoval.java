@@ -10,7 +10,7 @@ import org.xipki.mgmt.web.ca.CaManager;
 /**
  * Coordinates a remote CA deletion with local authorization cleanup.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 final class CaRemoval {
   static void remove(CaManager manager, String name, Runnable cleanup) throws CaMgmtException {

@@ -16,7 +16,7 @@ import org.xipki.util.conf.Validity;
 /**
  * Explicit whitelist mapping; no generic JSON-to-engine configuration pass-through.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaConfigurationMapper {
   public ChangeCaEntry change(String name, CaConfigurationRequest r) {

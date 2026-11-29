@@ -7,7 +7,7 @@ import java.util.List;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class IdentityRequests {
   public static class Create extends StrictRequest {

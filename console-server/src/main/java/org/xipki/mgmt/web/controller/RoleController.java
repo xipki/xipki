@@ -12,7 +12,7 @@ import org.xipki.mgmt.web.security.*;
 import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class RoleController {
   private final RoleService service;

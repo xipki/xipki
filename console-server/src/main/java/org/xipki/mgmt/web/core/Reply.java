@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * A controller result; HTTP writing is centralized in the servlet.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public record Reply<T>(int status, Map<String, String> headers, T body) {
   public Reply {

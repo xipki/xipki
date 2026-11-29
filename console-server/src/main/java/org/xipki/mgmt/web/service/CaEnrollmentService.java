@@ -27,7 +27,7 @@ import org.xipki.mgmt.web.service.CaKeyMaterialService.Material;
 /**
  * Durable, explicitly resumed CA enrollment; no automatic replay of remote writes.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaEnrollmentService {
   private final CaEnrollmentRepository repository;

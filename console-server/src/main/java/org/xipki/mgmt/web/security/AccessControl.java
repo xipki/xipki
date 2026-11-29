@@ -18,7 +18,7 @@ import org.xipki.mgmt.web.service.ProfileCapabilitiesService;
 /**
  * One authorization boundary shared by all CA/certificate entry points.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class AccessControl {
   private final CaManagementService service;

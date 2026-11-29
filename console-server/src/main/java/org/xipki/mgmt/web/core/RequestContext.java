@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.security.WebPrincipal;
 /**
  * Request identity is scoped to a single HTTP dispatch, never inherited by worker threads.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class RequestContext {
   private record State(HttpServletRequest request, WebPrincipal principal) {}

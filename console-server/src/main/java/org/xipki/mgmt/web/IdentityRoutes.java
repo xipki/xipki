@@ -20,7 +20,7 @@ import org.xipki.mgmt.web.security.SessionManager;
 /**
  * Auditable, explicit identity routes. All API paths also pass ManagementApiPolicy.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class IdentityRoutes {
   private final AuthController auth;

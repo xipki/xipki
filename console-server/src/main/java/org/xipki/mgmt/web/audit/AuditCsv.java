@@ -7,7 +7,7 @@ import java.util.*;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public final class AuditCsv {
   private static final List<String> COLUMNS =

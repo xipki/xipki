@@ -14,7 +14,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Bounded account and source attempts, shared across replicas; no unbounded in-memory key map.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class LoginThrottle {
   private final Jdbc jdbc;

@@ -9,7 +9,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Null means unchanged; destructive material replacement requires explicit consent.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class CaConfigurationRequest extends StrictRequest {
   public String status;

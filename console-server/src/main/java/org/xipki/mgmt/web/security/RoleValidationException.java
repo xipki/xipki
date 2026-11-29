@@ -8,7 +8,7 @@ import org.xipki.mgmt.web.core.*;
 /**
  * Safe catalog/role validation feedback; never contains credentials or submitted material.
  *
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public class RoleValidationException extends IllegalArgumentException {
   public RoleValidationException(String message) {

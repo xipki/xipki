@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import org.xipki.mgmt.web.core.*;
 
 /**
- * @author palos
+ * @author palos.chen@trustasia.com
  */
 public record WebDatabaseProperties(String url, String username, String password) {
   /** Loads and validates the supported MariaDB or PostgreSQL connection settings. */
