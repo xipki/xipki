@@ -1,3 +1,6 @@
+-- Copyright (c) 2026 xipki. All rights reserved.
+-- License Apache License 2.0
+
 CREATE TABLE IF NOT EXISTS web_schema_version (
   version INT NOT NULL PRIMARY KEY,
   applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP

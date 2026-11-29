@@ -1,3 +1,6 @@
+// Copyright (c) 2026 xipki. All rights reserved.
+// License Apache License 2.0
+
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 

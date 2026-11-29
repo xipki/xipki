@@ -1,5 +1,5 @@
+// Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
-
 
 export type CaResource = string | { name: string; certificateFingerprint?: string }
 export interface Binding {

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 xipki. All rights reserved.
+# License Apache License 2.0
+
 claude/*
 
 .gemini/**
@@ -66,6 +69,9 @@ temp/**/*
 *.swp
 *~.nib
 local.properties
+/console-ui/dist/
+/console-ui/node_modules/
+/console-server/target/
 .classpath
 .settings/
 .loadpath

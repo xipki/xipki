@@ -1,5 +1,5 @@
+// Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
-
 
 import type { QuickStartStatus } from '../types/api'
 

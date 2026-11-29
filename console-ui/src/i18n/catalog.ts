@@ -1,5 +1,5 @@
+// Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
-
 
 import { createInstance, type Resource } from 'i18next'
 import { initReactI18next } from 'react-i18next'
