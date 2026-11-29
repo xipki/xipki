@@ -3,9 +3,10 @@
 
 package org.xipki.mgmt.web.dto;
 
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
-import org.xipki.mgmt.web.ca.CaDomain.Permissions;
+import org.xipki.util.misc.NameId;
 
 import java.util.List;
 
@@ -51,12 +52,12 @@ public class RequestorAssociationRequest extends StrictRequest {
     }
     try {
       Permissions parsed = new Permissions(permissions);
-      int allowed = new Permissions(List.of("all")).getValue();
-      if ((parsed.getValue() & ~allowed) != 0) {
+      int allowed = new Permissions(List.of("all")).value();
+      if ((parsed.value() & ~allowed) != 0) {
         throw new IllegalArgumentException("Unsupported permission bits");
       }
       return new CaHasRequestorEntry(new NameId(null, name), parsed, profiles);
-    } catch (IllegalArgumentException ex) {
+    } catch (IllegalArgumentException | InvalidConfException ex) {
       throw new IllegalArgumentException("Invalid permissions");
     }
   }

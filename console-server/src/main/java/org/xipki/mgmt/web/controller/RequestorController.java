@@ -3,9 +3,8 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
@@ -16,6 +15,7 @@ import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.dto.RequestorAssociationRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.util.misc.NameId;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,7 +58,7 @@ public class RequestorController {
 
   private static NameTypeConfDto toDto(RequestorEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().getName());
+    dto.setName(entry.getIdent().name());
     dto.setType(entry.getType());
     EntityConfiguration.read(dto, entry.getConf(), "cert".equalsIgnoreCase(entry.getType()));
     dto.setFaulty(entry.faulty());
@@ -66,9 +66,8 @@ public class RequestorController {
   }
 
   public ApiResponse<Void> addRequestor(NameTypeConfDto request) throws CaMgmtException {
-    RequestorEntry entry =
-        new RequestorEntry(
-            new NameId(null, request.getName()), request.getType(), request.getConf());
+    RequestorEntry entry = new RequestorEntry(
+        new NameId(null, request.getName()), request.getType(), request.getConf());
     service.getCaManager().addRequestor(entry);
     return ApiResponse.ok();
   }
@@ -116,7 +115,7 @@ public class RequestorController {
     List<Map<String, Object>> result = new ArrayList<>();
     for (CaHasRequestorEntry entry : entries) {
       Map<String, Object> item = new LinkedHashMap<>();
-      item.put("requestorName", entry.getRequestorIdent().getName());
+      item.put("requestorName", entry.getRequestorIdent().name());
       if (showAccess) {
         item.put("permissions", entry.getPermissions().toPermissionTexts());
         item.put("profiles", entry.getProfiles());
@@ -144,29 +143,26 @@ public class RequestorController {
     }
     CaHasRequestorEntry replacement = request.entry(name);
     CaManager manager = service.getCaManager();
-    boolean exists =
-        manager.getRequestorsForCa(ca).stream()
-            .anyMatch(entry -> entry.getRequestorIdent().getName().equalsIgnoreCase(name));
+    boolean exists = manager.getRequestorsForCa(ca).stream()
+        .anyMatch(entry -> entry.getRequestorIdent().name().equalsIgnoreCase(name));
     if (!exists) {
       return Reply.status(404).body(ApiResponse.error("Requestor association not found"));
     }
     try {
       manager.removeRequestorFromCa(name, ca);
     } catch (CaMgmtException ex) {
-      return Reply.status(409)
-          .body(
-              ApiResponse.error(
-                  "Association removal failed; its state may have changed. Refresh and verify"
-                      + " before trying again."));
+      return Reply.status(409).body(
+          ApiResponse.error(
+              "Association removal failed; its state may have changed. Refresh and verify"
+                  + " before trying again."));
     }
     try {
       manager.addRequestorToCa(replacement, ca);
     } catch (CaMgmtException ex) {
-      return Reply.status(409)
-          .body(
-              ApiResponse.error(
-                  "Previous association removed; replacement failed or its result is unknown."
-                      + " Refresh and verify before rebinding. No rollback was attempted."));
+      return Reply.status(409).body(
+          ApiResponse.error(
+              "Previous association removed; replacement failed or its result is unknown."
+                  + " Refresh and verify before rebinding. No rollback was attempted."));
     }
     return Reply.ok(ApiResponse.ok());
   }

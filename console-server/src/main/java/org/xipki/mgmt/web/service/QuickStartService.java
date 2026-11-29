@@ -3,12 +3,11 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
 import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
@@ -20,6 +19,7 @@ import org.xipki.mgmt.web.dto.QuickStartRequest;
 import org.xipki.mgmt.web.dto.QuickStartStatus;
 import org.xipki.mgmt.web.dto.QuickStartStatus.State;
 import org.xipki.mgmt.web.dto.QuickStartStatus.Step;
+import org.xipki.util.misc.NameId;
 
 import javax.naming.ldap.Rdn;
 import java.io.InputStream;

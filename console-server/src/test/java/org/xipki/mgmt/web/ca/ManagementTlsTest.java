@@ -9,8 +9,8 @@ import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaSystemStatus;
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaSystemStatus;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;

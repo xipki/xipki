@@ -3,10 +3,9 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
 import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
@@ -15,6 +14,7 @@ import org.xipki.mgmt.web.dto.ProfileAssociationRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
+import org.xipki.util.misc.NameId;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,7 +59,7 @@ public class ProfileController {
 
   private NameTypeConfDto toDto(CertprofileEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().getName());
+    dto.setName(entry.getIdent().name());
     dto.setType(entry.getType());
     dto.setConf(access.has("PROFILE_CONFIG_READ") ? entry.getConf() : null);
     dto.setFaulty(entry.isFaulty());
@@ -68,9 +68,8 @@ public class ProfileController {
 
   public ApiResponse<Void> addProfile(NameTypeConfDto request) throws CaMgmtException {
     try (var guard = ProfileOperationLock.mutation()) {
-      CertprofileEntry entry =
-          new CertprofileEntry(
-              new NameId(null, request.getName()), request.getType(), request.getConf());
+      CertprofileEntry entry = new CertprofileEntry(
+          new NameId(null, request.getName()), request.getType(), request.getConf());
       service.getCaManager().addCertprofile(entry);
       return ApiResponse.ok();
     }

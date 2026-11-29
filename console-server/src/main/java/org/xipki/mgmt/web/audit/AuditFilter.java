@@ -72,8 +72,7 @@ public final class AuditFilter {
     if (who == null) {
       who = (String) request.getAttribute(ACTOR);
     }
-    String failure =
-        error != null
+    String failure = error != null
             ? "REQUEST_EXCEPTION"
             : status >= 400 ? "HTTP_" + status : (String) request.getAttribute(BUSINESS_FAILURE);
     if (body instanceof ApiResponse<?> api && !api.isSuccess()) {
@@ -86,8 +85,8 @@ public final class AuditFilter {
     try {
       audit.record(event);
     } catch (RuntimeException ex) {
-      throw new ApiException(
-          503, "Audit storage temporarily unavailable; verify operation result before retry");
+      throw new ApiException(503,
+          "Audit storage temporarily unavailable; verify operation result before retry");
     }
   }
 
@@ -99,8 +98,8 @@ public final class AuditFilter {
   public static AuditEvent event(
       HttpServletRequest request, String actor, String result, String failure, long start) {
     var rule = ManagementApiPolicy.match(request.getMethod(), request.getRequestURI());
-    String action =
-        request.getMethod() + " " + (rule == null ? request.getRequestURI() : rule.path());
+    String action = request.getMethod() + " " +
+                    (rule == null ? request.getRequestURI() : rule.path());
     String[] parts = request.getRequestURI().split("/");
     String type = parts.length > 2 ? parts[2] : "api";
     var identifiers = new TreeMap<String, String>();
@@ -108,6 +107,7 @@ public final class AuditFilter {
     if (!type.equals("auth") && parts.length > 3) {
       identifiers.put("target", String.join("/", Arrays.copyOfRange(parts, 3, parts.length)));
     }
+
     identifiers.putAll(AuditTargetCapture.identifiers(request));
     if (Set.of("profile", "publisher", "requestor").contains(type)
         && request.getRequestURI().matches("/api/[^/]+/(?:[^/]+/)?ca/[^/]+(?:/associations)?")) {
@@ -117,23 +117,14 @@ public final class AuditFilter {
     } else if (type.equals("roles")) {
       type = "role";
     }
-    String id =
-        identifiers.entrySet().stream()
+
+    String id = identifiers.entrySet().stream()
             .map(e -> e.getKey() + "=" + e.getValue())
             .collect(Collectors.joining(","));
-    return new AuditEvent(
-        actor,
-        null,
-        request.getRemoteAddr(),
+    return new AuditEvent(actor, null, request.getRemoteAddr(),
         (String) request.getAttribute(RequestIdFilter.ATTRIBUTE),
-        request.getMethod(),
-        request.getRequestURI(),
-        action,
-        result,
-        failure,
-        (System.nanoTime() - start) / 1_000_000,
-        type,
-        id,
+        request.getMethod(), request.getRequestURI(), action, result, failure,
+        (System.nanoTime() - start) / 1_000_000, type, id,
         ManagementApiPolicy.permissionCodes(request));
   }
 }

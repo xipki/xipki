@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
 
 import java.io.IOException;

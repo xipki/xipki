@@ -3,8 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.PublisherEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
@@ -12,6 +11,7 @@ import org.xipki.mgmt.web.dto.EntityConfiguration;
 import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.util.misc.NameId;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,7 +52,7 @@ public class PublisherController {
 
   private static NameTypeConfDto toDto(PublisherEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().getName());
+    dto.setName(entry.getIdent().name());
     dto.setType(entry.getType());
     EntityConfiguration.read(dto, entry.getConf(), false);
     dto.setFaulty(entry.faulty());
@@ -60,9 +60,8 @@ public class PublisherController {
   }
 
   public ApiResponse<Void> addPublisher(NameTypeConfDto request) throws CaMgmtException {
-    PublisherEntry entry =
-        new PublisherEntry(
-            new NameId(null, request.getName()), request.getType(), request.getConf());
+    PublisherEntry entry = new PublisherEntry(
+        new NameId(null, request.getName()), request.getType(), request.getConf());
     service.getCaManager().addPublisher(entry);
     return ApiResponse.ok();
   }

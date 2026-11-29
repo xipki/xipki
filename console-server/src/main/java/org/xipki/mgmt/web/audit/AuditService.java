@@ -21,6 +21,7 @@ import java.util.Map;
  * @author palos.chen@trustasia.com
  */
 public class AuditService {
+
   private final Jdbc jdbcTemplate;
 
   public AuditService(Jdbc jdbcTemplate) {
@@ -85,17 +86,12 @@ public class AuditService {
           resource_type,resource_id,action,result,details_json,permission_codes)
         VALUES (?,?,?,?,?,?,?,?,?,'SUCCESS',?,?)
         """,
-        actor.id(),
-        actor.getUsername(),
+        actor.id(), actor.getUsername(),
         http == null ? null : http.getRemoteAddr(),
         http == null ? null : http.getAttribute(RequestIdFilter.ATTRIBUTE),
         http == null ? null : http.getMethod(),
         http == null ? null : http.getRequestURI(),
-        resourceType,
-        resourceId,
-        action,
-        json,
-        permissions);
+        resourceType, resourceId, action, json, permissions);
   }
 
   public List<Map<String, Object>> query(
@@ -165,11 +161,8 @@ public class AuditService {
             """,
             (long) page * 200);
     return Map.of(
-        "items",
-        rows.subList(0, Math.min(200, rows.size())),
-        "hasMore",
-        rows.size() > 200,
-        "page",
-        page);
+        "items", rows.subList(0, Math.min(200, rows.size())),
+        "hasMore", rows.size() > 200,
+        "page", page);
   }
 }

@@ -3,9 +3,9 @@
 
 package org.xipki.mgmt.web.dto;
 
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.util.misc.PemEncoder;
@@ -54,7 +54,7 @@ public class CaDto {
 
   public static CaDto fromEntry(CaEntry entry) {
     CaDto dto = new CaDto();
-    dto.name = entry.getIdent().getName();
+    dto.name = entry.getIdent().name();
 
     BaseCaInfo base = entry.getBase();
     if (base != null) {
@@ -68,10 +68,10 @@ public class CaDto {
       var rev = base.getRevocationInfo();
       if (rev != null) {
         dto.revocationInfo = new LinkedHashMap<>();
-        dto.revocationInfo.put("reason", rev.getReason().getDescription());
-        dto.revocationInfo.put("revocationTime", rev.getRevocationTime().toString());
-        if (rev.getInvalidityTime() != null) {
-          dto.revocationInfo.put("invalidityTime", rev.getInvalidityTime().toString());
+        dto.revocationInfo.put("reason", rev.reason().description());
+        dto.revocationInfo.put("revocationTime", rev.revocationTime().toString());
+        if (rev.invalidityTime() != null) {
+          dto.revocationInfo.put("invalidityTime", rev.invalidityTime().toString());
         }
       }
       if (base.getPermissions() != null) {

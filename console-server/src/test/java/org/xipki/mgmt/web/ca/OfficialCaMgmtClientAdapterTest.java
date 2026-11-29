@@ -4,8 +4,18 @@
 package org.xipki.mgmt.web.ca;
 
 import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.CertListOrderBy;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
+import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.CertListOrderBy;
+import org.xipki.ca.api.mgmt.CrlControl;
+import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.PermissionConstants;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
+import org.xipki.pkix.ca.CaUris;
+import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CrlReason;
+import org.xipki.util.misc.NameId;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -21,6 +31,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Contract tests for the boundary between Console and XiPKI's official management client. */
 class OfficialCaMgmtClientAdapterTest {
@@ -94,7 +105,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals(100, client.limit);
     assertEquals(BigInteger.valueOf(42), result.get(0).getSerialNumber());
     assertEquals("CN=Issued", result.get(0).getSubject());
-    assertEquals(CrlReason.KEY_COMPROMISE, result.get(0).getRevocationInfo().getReason());
+    assertEquals(CrlReason.KEY_COMPROMISE, result.get(0).getRevocationInfo().reason());
   }
 
   @Test
@@ -114,7 +125,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     assertEquals("tls-server", result.getCertprofile());
     assertEquals(certificate.getSerialNumber(), result.getCert().getCert().getSerialNumber());
-    assertEquals(CrlReason.KEY_COMPROMISE, result.getRevInfo().getReason());
+    assertEquals(CrlReason.KEY_COMPROMISE, result.getRevInfo().reason());
     assertEquals(
         List.of(
             "revoke:business-ca:2a:KEY_COMPROMISE:2026-06-01T00:00:00Z",
@@ -233,7 +244,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals(9, result.getBase().getNextCrlNo());
     assertEquals(
         List.of("https://ca.example.test/ca.crt"),
-        result.getBase().getCaUris().getCacertUris());
+        result.getBase().getCaUris().cacertUris());
   }
 
   @Test
@@ -330,11 +341,10 @@ class OfficialCaMgmtClientAdapterTest {
 
   @Test
   void caCreationUsesTheOfficialClientWithoutLosingConfiguration() throws Exception {
-    var base =
-        new CaDomain.BaseCaInfo("PKCS12", new CaDomain.Permissions(List.of("enroll_cert")));
-    base.setStatus(CaDomain.CaStatus.inactive);
+    var base = new CaDomain.BaseCaInfo("PKCS12", new Permissions(PermissionConstants.ENROLL_CERT));
+    base.setStatus(CaStatus.inactive);
     base.setMaxValidity(org.xipki.util.conf.Validity.getInstance("730d"));
-    base.setValidityMode(CaDomain.ValidityMode.CUTOFF);
+    base.setValidityMode(ValidityMode.CUTOFF);
     base.setNextCrlNo(12);
     base.setSnSize(16);
     base.setNumCrls(24);
@@ -345,21 +355,18 @@ class OfficialCaMgmtClientAdapterTest {
     base.setKeypairGenNames(List.of("software-generator"));
     base.setCrlSignerName("crl-signer");
     base.setCaUris(
-        new CaDomain.CaUris(
+        new CaUris(
             List.of("https://ca.example.test/ca.crt"),
             List.of("https://ocsp.example.test"),
             List.of("https://ca.example.test/ca.crl"),
             null));
-    base.setCrlControl(new CaDomain.CrlControl("interval.hours=24"));
-    base.setCtlogControl(
-        new CaDomain.CtlogControl("enabled=false,servers=https://ct.example.test"));
-    base.setRevokeSuspendedControl(
-        new CaDomain.RevokeSuspendedControl("enabled=true,unchangedSince=7d"));
+    base.setCrlControl(new CrlControl("interval.hours=24"));
+    base.setCtlogControl(new CtlogControl("enabled=false,servers=https://ct.example.test"));
+    base.setRevokeSuspendedControl(new RevokeSuspendedControl("enabled=true,unchangedSince=7d"));
     base.setExtraControl(new org.xipki.codec.util.ConfPairs("mode=strict"));
     var entry =
-        new CaDomain.CaEntry(
-            base,
-            new CaDomain.NameId(null, "business-ca"),
+        new CaDomain.CaEntry(base,
+            new NameId(null, "business-ca"),
             "keystore=file:ca.p12,password=secret");
     var certificate =
         Crypto.X509Util.parseCert(Base64.getDecoder().decode(CaMutationClient.CA_CERTIFICATE));
@@ -382,8 +389,8 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals(24, result.base().numCrls());
     assertEquals(30, result.base().expirationPeriod());
     assertEquals(90, result.base().keepExpiredCertDays());
-    assertEquals(true, result.base().isSaveCert());
-    assertEquals(true, result.base().isSaveKeypair());
+    assertTrue(result.base().isSaveCert());
+    assertTrue(result.base().isSaveKeypair());
     assertEquals(1, result.base().permissions().value());
     assertEquals(List.of("software-generator"), result.base().keypairGenNames());
     assertEquals("crl-signer", result.base().crlSignerName());
@@ -402,10 +409,10 @@ class OfficialCaMgmtClientAdapterTest {
 
   @Test
   void caChangesUseTheOfficialClientWithoutChangingNullSemantics() throws Exception {
-    var change = new CaDomain.ChangeCaEntry(new CaDomain.NameId(null, "business-ca"));
-    change.setStatus(CaDomain.CaStatus.active);
+    var change = new CaDomain.ChangeCaEntry(new NameId(null, "business-ca"));
+    change.setStatus(CaStatus.active);
     change.setMaxValidity(org.xipki.util.conf.Validity.getInstance("365d"));
-    change.setValidityMode(CaDomain.ValidityMode.BY_CA);
+    change.setValidityMode(ValidityMode.BY_CA);
     change.setPermissions(List.of("enroll_cert", "revoke_cert"));
     change.setSerialNoLen(18);
     change.setNumCrls(12);
@@ -420,7 +427,7 @@ class OfficialCaMgmtClientAdapterTest {
     change.setRevokeSuspendedControl("NULL");
     change.setExtraControl("NULL");
     change.setCaUris(
-        new CaDomain.CaUris(
+        new CaUris(
             List.of("https://ca.example.test/ca.crt"), null, null, null));
     change.setSignerType("PKCS12");
     change.setSignerConf("keystore=file:replacement.p12,password=secret");
@@ -455,9 +462,8 @@ class OfficialCaMgmtClientAdapterTest {
     Instant revokedAt = Instant.parse("2026-11-05T01:02:03Z");
     Instant invalidAt = Instant.parse("2026-11-04T01:02:03Z");
 
-    adapter.revokeCa(
-        "business-ca",
-        new CaDomain.CertRevocationInfo(CrlReason.KEY_COMPROMISE, revokedAt, invalidAt));
+    adapter.revokeCa("business-ca",
+        new CertRevocationInfo(CrlReason.KEY_COMPROMISE, revokedAt, invalidAt));
     adapter.unrevokeCa("business-ca");
     adapter.removeCa("retired-ca");
 
@@ -493,12 +499,10 @@ class OfficialCaMgmtClientAdapterTest {
     var client = new RootCaClient(encodedCertificate);
     var adapter = new OfficialCaMgmtClientAdapter(client);
     var base =
-        new CaDomain.BaseCaInfo("PKCS12", new CaDomain.Permissions(List.of("enroll_cert")));
+        new CaDomain.BaseCaInfo("PKCS12", new Permissions(PermissionConstants.ENROLL_CERT));
     base.setMaxValidity(org.xipki.util.conf.Validity.getInstance("3650d"));
     var entry =
-        new CaDomain.CaEntry(
-            base,
-            new CaDomain.NameId(null, "root-ca"),
+        new CaDomain.CaEntry(base, new NameId(null, "root-ca"),
             "keystore=file:root-ca.p12,password=secret");
     Instant notBefore = Instant.parse("2026-11-05T00:00:00Z");
     Instant notAfter = Instant.parse("2036-11-05T00:00:00Z");
@@ -524,7 +528,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     adapter.addCertprofile(
         new CaDomain.CertprofileEntry(
-            new CaDomain.NameId(null, "tls-server"), "xijson", "profile-conf-one"));
+            new NameId(null, "tls-server"), "xijson", "profile-conf-one"));
     adapter.changeCertprofile("tls-server", "xijson", "profile-conf-two");
     adapter.removeCertprofile("tls-server");
 
@@ -541,9 +545,8 @@ class OfficialCaMgmtClientAdapterTest {
     var client = new ResourceMutationClient();
     var adapter = new OfficialCaMgmtClientAdapter(client);
 
-    adapter.addPublisher(
-        new CaDomain.PublisherEntry(
-            new CaDomain.NameId(null, "ocsp-publisher"), "ocsp", "publisher-conf-one"));
+    adapter.addPublisher(new CaDomain.PublisherEntry(
+        new NameId(null, "ocsp-publisher"), "ocsp", "publisher-conf-one"));
     adapter.changePublisher("ocsp-publisher", "ocsp", "publisher-conf-two");
     adapter.removePublisher("ocsp-publisher");
 
@@ -562,7 +565,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     adapter.addRequestor(
         new CaDomain.RequestorEntry(
-            new CaDomain.NameId(null, "gateway-requestor"), "cert", "requestor-conf-one"));
+            new NameId(null, "gateway-requestor"), "cert", "requestor-conf-one"));
     adapter.changeRequestor("gateway-requestor", "cert", "requestor-conf-two");
     adapter.removeRequestor("gateway-requestor");
 
@@ -636,8 +639,8 @@ class OfficialCaMgmtClientAdapterTest {
     var result = adapter.getRequestorsForCa("business-ca");
     adapter.addRequestorToCa(
         new CaDomain.CaHasRequestorEntry(
-            new CaDomain.NameId(null, "gateway-requestor"),
-            new CaDomain.Permissions(5),
+            new NameId(null, "gateway-requestor"),
+            new Permissions(5),
             List.of("tls-server", "code-signing")),
         "business-ca");
     adapter.removeRequestorFromCa("gateway-requestor", "business-ca");
@@ -646,7 +649,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals("business-ca", client.requestedRequestorCa);
     assertEquals(41, authorization.getRequestorIdent().id());
     assertEquals("gateway-requestor", authorization.getRequestorIdent().name());
-    assertEquals(3, authorization.getPermissions().getValue());
+    assertEquals(3, authorization.getPermissions().value());
     assertEquals(Set.of("tls-server", "code-signing"), authorization.getProfiles());
     assertEquals(
         List.of(

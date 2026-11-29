@@ -3,11 +3,10 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.Crypto;
 import org.xipki.mgmt.web.ca.Crypto.Csr;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
@@ -23,6 +22,7 @@ import org.xipki.mgmt.web.security.EnrollmentKeyStore;
 import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.CaKeyMaterialService.Material;
+import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;
@@ -483,11 +483,10 @@ public class CaEnrollmentService {
     if ("PKCS12".equals(d.keyType)) {
       material = materials.complete(material, cert, chain).conf();
     }
-    var entry =
-        new CaEntry(
-            new CaConfigurationMapper().create(d.keyType, d.config, null),
-            new NameId(null, d.name),
-            material);
+    var entry = new CaEntry(
+        new CaConfigurationMapper().create(d.keyType, d.config, null),
+        new NameId(null, d.name),
+        material);
     entry.setCert(cert);
     entry.setCertchain(chain);
     if (engine.getCaManager().getCaNames().contains(d.name)) {

@@ -3,12 +3,21 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.CrlControl;
+import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.PermissionConstants;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest.CaUrisRequest;
+import org.xipki.pkix.ca.CaUris;
+import org.xipki.pkix.ca.ValidityMode;
 import org.xipki.util.conf.Validity;
+import org.xipki.util.misc.NameId;
 
 import java.util.List;
 import java.util.Locale;
@@ -35,7 +44,7 @@ public class CaConfigurationMapper {
         c.setValidityMode(ValidityMode.forName(r.validityMode));
       }
       if (r.permissions != null) {
-        int bits = new Permissions(r.permissions).getValue();
+        int bits = new Permissions(r.permissions).value();
         if ((bits & ~PermissionConstants.ALL) != 0) {
           throw new IllegalArgumentException("Unsupported permission bits");
         }
@@ -77,8 +86,7 @@ public class CaConfigurationMapper {
       c.setRevokeSuspendedControl(r.revokeSuspendedControl);
       c.setExtraControl(r.extraControl);
       if (r.caUris != null) {
-        c.setCaUris(
-            new CaUris(
+        c.setCaUris(new CaUris(
                 r.caUris.cacertUris, r.caUris.ocspUris, r.caUris.crlUris, r.caUris.deltaCrlUris));
       }
       if (r.signerType != null || r.signerConf != null || r.key != null) {
@@ -200,10 +208,10 @@ public class CaConfigurationMapper {
     r.extraControl = b.getExtraControl() == null ? null : b.getExtraControl().getEncoded();
     if (b.getCaUris() != null) {
       r.caUris = new CaUrisRequest();
-      r.caUris.cacertUris = b.getCaUris().getCacertUris();
-      r.caUris.ocspUris = b.getCaUris().getOcspUris();
-      r.caUris.crlUris = b.getCaUris().getCrlUris();
-      r.caUris.deltaCrlUris = b.getCaUris().getDeltaCrlUris();
+      r.caUris.cacertUris = b.getCaUris().cacertUris();
+      r.caUris.ocspUris = b.getCaUris().ocspUris();
+      r.caUris.crlUris = b.getCaUris().crlUris();
+      r.caUris.deltaCrlUris = b.getCaUris().deltaCrlUris();
     }
     return r;
   }

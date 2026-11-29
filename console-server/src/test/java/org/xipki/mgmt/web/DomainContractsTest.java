@@ -4,12 +4,11 @@
 package org.xipki.mgmt.web;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
 import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
@@ -20,6 +19,7 @@ import org.xipki.mgmt.web.service.CaKeyMaterialService;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 import org.xipki.mgmt.web.service.ProfileCapabilitiesService;
+import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;

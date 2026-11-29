@@ -4,7 +4,7 @@
 package org.xipki.mgmt.web.controller;
 
 import jakarta.servlet.http.HttpServletResponse;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.core.Reply;
 import org.xipki.mgmt.web.core.Upload;
 import org.xipki.mgmt.web.dto.ApiResponse;

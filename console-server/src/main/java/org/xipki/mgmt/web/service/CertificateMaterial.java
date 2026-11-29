@@ -3,8 +3,8 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.ca.Crypto;

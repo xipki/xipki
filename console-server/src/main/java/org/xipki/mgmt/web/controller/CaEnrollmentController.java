@@ -100,9 +100,7 @@ public class CaEnrollmentController {
     var op = service.get(id);
     AuditTargetCapture.identify(request, "parentFingerprint", op.data().parentFingerprint);
     if (op.data().certificate != null) {
-      AuditTargetCapture.identify(
-          request,
-          "certificateFingerprint",
+      AuditTargetCapture.identify(request, "certificateFingerprint",
           CaCertificateValidationService.fingerprint(
               CaKeyMaterialService.certificate(op.data().certificate)));
     }
@@ -114,9 +112,7 @@ public class CaEnrollmentController {
     AuditTargetCapture.identify(request, "parentFingerprint", op.data().parentFingerprint);
     if (op.data().certificate != null) {
       try {
-        AuditTargetCapture.identify(
-            request,
-            "certificateFingerprint",
+        AuditTargetCapture.identify(request, "certificateFingerprint",
             CaCertificateValidationService.fingerprint(
                 CaKeyMaterialService.certificate(op.data().certificate)));
       } catch (Exception ignored) {

@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.SignerEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
@@ -57,9 +57,8 @@ public class SignerController {
   }
 
   public ApiResponse<Void> addSigner(NameTypeConfDto request) throws CaMgmtException {
-    SignerEntry entry =
-        new SignerEntry(
-            request.getName(), request.getType(), request.getConf(), request.getBase64Cert());
+    SignerEntry entry = new SignerEntry(
+        request.getName(), request.getType(), request.getConf(), request.getBase64Cert());
     service.getCaManager().addSigner(entry);
     return ApiResponse.ok();
   }

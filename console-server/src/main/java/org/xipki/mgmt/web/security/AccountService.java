@@ -161,14 +161,10 @@ public class AccountService {
             size + 1,
             (long) page * size);
     return Map.of(
-        "items",
-        ids.stream().limit(size).map(this::view).toList(),
-        "hasMore",
-        ids.size() > size,
-        "page",
-        page,
-        "size",
-        size);
+        "items", ids.stream().limit(size).map(this::view).toList(),
+        "hasMore", ids.size() > size,
+        "page", page,
+        "size", size);
   }
 
   public Map<String, Object> create(String username, String displayName) {

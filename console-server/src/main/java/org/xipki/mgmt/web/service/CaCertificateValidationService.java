@@ -3,8 +3,8 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 
@@ -267,9 +267,8 @@ public class CaCertificateValidationService {
       if (i + 1 < chain.size()) {
         var issuer = local.get(fingerprint(chain.get(i + 1)));
         var record =
-            issuer == null
-                ? null
-                : manager.getCert(issuer.getIdent().getName(), certificate.getSerialNumber());
+            issuer == null ? null
+                : manager.getCert(issuer.getIdent().name(), certificate.getSerialNumber());
         if (record != null && record.isRevoked()) {
           throw new IllegalArgumentException(
               "Certificate chain contains a known revoked certificate");
@@ -288,7 +287,7 @@ public class CaCertificateValidationService {
           } catch (Exception ignored) {
             continue;
           }
-          var record = manager.getCert(issuer.getIdent().getName(), certificate.getSerialNumber());
+          var record = manager.getCert(issuer.getIdent().name(), certificate.getSerialNumber());
           if (record != null && record.isRevoked()) {
             throw new IllegalArgumentException(
                 "Certificate chain contains a known revoked certificate");

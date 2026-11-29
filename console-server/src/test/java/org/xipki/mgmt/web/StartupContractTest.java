@@ -5,8 +5,8 @@ package org.xipki.mgmt.web;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.Main.LiteServlet;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
 

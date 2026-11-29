@@ -159,11 +159,8 @@ public final class Routes {
     private final AuditTargetCapture capture;
     private byte[] body;
 
-    Request(
-        HttpServletRequest request,
-        HttpServletResponse response,
-        Map<String, String> paths,
-        AuditTargetCapture capture) {
+    Request(HttpServletRequest request, HttpServletResponse response,
+            Map<String, String> paths, AuditTargetCapture capture) {
       this.request = request;
       this.response = response;
       this.paths = paths;

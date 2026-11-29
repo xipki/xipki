@@ -52,12 +52,7 @@ public final class AuthController {
   public AuthController(
       WebUserDetailsService users, Password passwords, SessionManager sessions,
       AccountService accounts, LoginThrottle throttle) {
-    this(
-        users,
-        passwords,
-        sessions,
-        accounts,
-        throttle,
+    this(users, passwords, sessions, accounts, throttle,
         new Config(Map.of("WEB_AUTH_MODE", "password")));
   }
 
@@ -80,10 +75,9 @@ public final class AuthController {
     passwordLogin = !mode.equals("certificate");
     certificateLogin = !mode.equals("password");
     adminCertificateUsername = config.getProperty("WEB_ADMIN_CLIENT_USERNAME", "admin");
-    adminCertificateFingerprint =
-        certificateLogin
-            ? certificateFingerprint(config.getProperty("WEB_ADMIN_CLIENT_CERT_FILE"))
-            : new byte[0];
+    adminCertificateFingerprint = certificateLogin
+        ? certificateFingerprint(config.getProperty("WEB_ADMIN_CLIENT_CERT_FILE"))
+        : new byte[0];
     // Unknown usernames still incur one password verification.
     dummyHash = passwords.encode(UUID.randomUUID().toString());
   }
@@ -96,10 +90,8 @@ public final class AuthController {
     String username = credentials.get("username"), password = credentials.get("password");
     request.setAttribute(AuditFilter.ACTOR, username);
     response.setHeader("Cache-Control", "no-store");
-    if (username == null
-        || username.length() > 128
-        || password == null
-        || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+    if (username == null || username.length() > 128
+        || password == null || password.getBytes(StandardCharsets.UTF_8).length > 72) {
       return invalid();
     }
     throttle.reserve(username, request.getRemoteAddr());
@@ -220,8 +212,7 @@ public final class AuthController {
     data.put("displayName", user.displayName());
     data.put("passwordChangeRequired", user.passwordChangeRequired());
     data.put("bindings", user.bindings());
-    data.put(
-        "roles",
+    data.put("roles",
         user.getAuthorities().stream()
             .map(Authority::getAuthority)
             .filter(a -> a.startsWith("ROLE_"))
@@ -229,8 +220,7 @@ public final class AuthController {
             .distinct()
             .sorted()
             .toList());
-    data.put(
-        "permissions",
+    data.put("permissions",
         user.getAuthorities().stream()
             .map(Authority::getAuthority)
             .filter(a -> a.startsWith("PERM_"))
@@ -240,8 +230,7 @@ public final class AuthController {
             .toList());
     var rolePermissions = new LinkedHashMap<String, Set<String>>();
     for (var binding : user.bindings()) {
-      rolePermissions.put(
-          binding.role(),
+      rolePermissions.put(binding.role(),
           binding.definition().active() ? binding.definition().permissions() : Set.of());
     }
     data.put("rolePermissions", rolePermissions);

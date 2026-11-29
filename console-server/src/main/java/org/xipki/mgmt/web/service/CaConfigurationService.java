@@ -3,10 +3,9 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
@@ -15,6 +14,7 @@ import org.xipki.mgmt.web.dto.CreateRootCaRequest;
 import org.xipki.mgmt.web.dto.ImportCaRequest;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
+import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
 import java.time.DateTimeException;
@@ -80,13 +80,10 @@ public class CaConfigurationService {
     // Validate all public configuration before expensive key generation or the first write.
     mapper.create("PKCS12", r.config, r.nextCrlNo);
     var key = materials.prepare(r.key, null, true);
-    var entry =
-        new CaEntry(
-            mapper.create(key.type(), r.config, r.nextCrlNo), new NameId(null, name), key.conf());
-    X509Cert cert =
-        service
-            .getCaManager()
-            .generateRootCa(entry, profile, r.subject, r.serialNumber, before, after);
+    var entry = new CaEntry(
+        mapper.create(key.type(), r.config, r.nextCrlNo), new NameId(null, name), key.conf());
+    X509Cert cert = service.getCaManager()
+        .generateRootCa(entry, profile, r.subject, r.serialNumber, before, after);
     entry.setCert(cert);
     return describe(entry);
   }
@@ -97,9 +94,8 @@ public class CaConfigurationService {
     X509Cert cert = CaKeyMaterialService.certificate(r.certificate);
     CaKeyMaterialService.requireCa(cert);
     List<X509Cert> chain = CaKeyMaterialService.certificates(r.certificateChain);
-    var validation =
-        certificates.validate(
-            cert, chain, Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
+    var validation = certificates.validate(
+        cert, chain, Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
     if (!validation.valid()) {
       throw new IllegalArgumentException(validation.diagnostic());
     }
@@ -145,10 +141,8 @@ public class CaConfigurationService {
                   service.getCaManager(), result.chain())
               ? "local-evidence"
               : "unknown");
-    } catch (IllegalArgumentException revoked) {
+    } catch (IllegalArgumentException | CaMgmtException revoked) {
       dto.setRevocationCheck("known-revoked");
-    } catch (CaMgmtException unavailable) {
-      dto.setRevocationCheck("unknown");
     }
     if (result.valid() && result.chain().size() > 1) {
       dto.setParentCertificateFingerprint(

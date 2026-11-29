@@ -4,7 +4,13 @@
 package org.xipki.mgmt.web.service;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.PermissionConstants;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.mgmt.web.ca.CaDomain;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
@@ -14,6 +20,7 @@ import org.xipki.mgmt.web.dto.CaDto;
 import org.xipki.mgmt.web.dto.CreateRootCaRequest;
 import org.xipki.mgmt.web.dto.QuickStartRequest;
 import org.xipki.mgmt.web.dto.QuickStartStatus;
+import org.xipki.util.misc.NameId;
 
 import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
@@ -147,7 +154,7 @@ class QuickStartServiceTest {
         PermissionConstants.ENROLL_CERT
             | PermissionConstants.REVOKE_CERT
             | PermissionConstants.UNSUSPEND_CERT,
-        association.getPermissions().getValue());
+        association.getPermissions().value());
     assertEquals(
         Set.of("quickstart-tls-server", "quickstart-tls-client"), association.getProfiles());
   }
@@ -219,7 +226,7 @@ class QuickStartServiceTest {
     public CaDto root(CreateRootCaRequest request) {
       created = request;
       creates++;
-      var base = new BaseCaInfo("PKCS12", new Permissions(List.of("all")));
+      BaseCaInfo base = new BaseCaInfo("PKCS12", new Permissions(PermissionConstants.ALL));
       base.setStatus(CaStatus.inactive);
       base.setExtraControl(new ConfPairs(request.config.extraControl));
       engine.cas.put(request.name, new CaEntry(base, new NameId(null, request.name), "generated"));
@@ -277,7 +284,7 @@ class QuickStartServiceTest {
         case "getCertprofile" -> required(profiles, args[0], "Certprofile");
         case "addCertprofile" -> {
           var entry = (CertprofileEntry) args[0];
-          profiles.put(entry.getIdent().getName(), entry);
+          profiles.put(entry.getIdent().name(), entry);
           profileCreates++;
           yield null;
         }
@@ -316,7 +323,7 @@ class QuickStartServiceTest {
         case "getRequestor" -> required(requestors, args[0], "Requestor");
         case "addRequestor" -> {
           var entry = (RequestorEntry) args[0];
-          requestors.put(entry.getIdent().getName(), entry);
+          requestors.put(entry.getIdent().name(), entry);
           requestorCreates++;
           yield null;
         }

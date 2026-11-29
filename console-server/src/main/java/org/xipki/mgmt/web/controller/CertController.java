@@ -5,12 +5,11 @@ package org.xipki.mgmt.web.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CertListOrderBy;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertListOrderBy;
 import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
 import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.ca.Crypto.X509Util;
@@ -26,6 +25,7 @@ import org.xipki.mgmt.web.security.CertificateOwnership;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
+import org.xipki.pkix.cert.CrlReason;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
@@ -246,10 +246,8 @@ public class CertController {
     dto.setSerialNumber(cert.getSerialNumber().toString(16));
     dto.setNotBefore(cert.getNotBefore().toString());
     dto.setNotAfter(cert.getNotAfter().toString());
-    dto.setCertPem(
-        new String(
-            PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE),
-            StandardCharsets.UTF_8));
+    dto.setCertPem(new String(
+        PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE), StandardCharsets.UTF_8));
     return dto;
   }
 

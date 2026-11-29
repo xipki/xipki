@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.security.AccessControl;
@@ -29,11 +29,10 @@ public class DashboardController {
     CaManager mgr = service.getCaManager();
     Map<String, Object> data = new LinkedHashMap<>();
     var visible = access.visibleCaNames();
-    data.put(
-        "systemStatus", access.has("SYSTEM_READ") ? mgr.getCaSystemStatus().name() : "SCOPED_VIEW");
+    data.put("systemStatus",
+        access.has("SYSTEM_READ") ? mgr.getCaSystemStatus().name() : "SCOPED_VIEW");
     data.put("caNames", visible);
-    data.put(
-        "successfulCaNames",
+    data.put("successfulCaNames",
         mgr.getSuccessfulCaNames().stream().filter(visible::contains).toList());
     data.put("failedCaNames", mgr.getFailedCaNames().stream().filter(visible::contains).toList());
     data.put(

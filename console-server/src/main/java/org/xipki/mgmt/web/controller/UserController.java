@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.core.Reply;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.IdentityRequests.Bindings;
@@ -78,11 +78,8 @@ public class UserController {
       var identity = access.identity(name);
       var profiles = ca.getCaManager().getCertprofilesForCa(identity.name());
       result.add(
-          Map.of(
-              "name",
-              identity.name(),
-              "fingerprint",
-              identity.fingerprint(),
+          Map.of("name", identity.name(),
+              "fingerprint", identity.fingerprint(),
               "profiles",
               profiles == null
                   ? List.of()
@@ -111,14 +108,8 @@ public class UserController {
       } else if (item.caName != null || item.caFingerprint != null) {
         throw new IllegalArgumentException("Unexpected CA");
       }
-      bindings.add(
-          accounts.resolveBinding(
-              item.role,
-              item.scope,
-              name,
-              fingerprint,
-              Boolean.TRUE.equals(item.allProfiles),
-              item.profiles));
+      bindings.add(accounts.resolveBinding(item.role, item.scope, name, fingerprint,
+          Boolean.TRUE.equals(item.allProfiles), item.profiles));
     }
     accounts.replaceBindings(id, bindings);
     return ApiResponse.ok();

@@ -4,9 +4,9 @@
 package org.xipki.mgmt.web.dto;
 
 import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertRevocationInfo;
 import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
@@ -72,9 +72,9 @@ public class CertDto {
       return;
     }
     revoked = true;
-    revocationTime = rev.getRevocationTime() == null ? null : rev.getRevocationTime().toString();
-    revocationReason = rev.getReason() == null ? null : rev.getReason().getDescription();
-    invalidityTime = rev.getInvalidityTime() == null ? null : rev.getInvalidityTime().toString();
+    revocationTime = rev.revocationTime() == null ? null : rev.revocationTime().toString();
+    revocationReason = rev.reason() == null ? null : rev.reason().description();
+    invalidityTime = rev.invalidityTime() == null ? null : rev.invalidityTime().toString();
   }
 
   // Getters and setters

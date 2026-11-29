@@ -3,15 +3,15 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.PermissionConstants;
+import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
-import org.xipki.mgmt.web.ca.CaDomain.PermissionConstants;
-import org.xipki.mgmt.web.ca.CaDomain.Permissions;
 import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
+import org.xipki.util.misc.NameId;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -94,7 +94,7 @@ final class GatewayRequestorProvisioner {
       return State.MISSING;
     }
     for (CaHasRequestorEntry association : manager.getRequestorsForCa(caName)) {
-      if (association.getRequestorIdent().getName().equalsIgnoreCase(existingName)) {
+      if (association.getRequestorIdent().name().equalsIgnoreCase(existingName)) {
         return exact(association) ? State.READY : State.CONFLICT;
       }
     }
@@ -124,7 +124,7 @@ final class GatewayRequestorProvisioner {
     }
     String requestorName = existingName;
     boolean associated = manager.getRequestorsForCa(caName).stream()
-        .anyMatch(e -> e.getRequestorIdent().getName().equalsIgnoreCase(requestorName));
+        .anyMatch(e -> e.getRequestorIdent().name().equalsIgnoreCase(requestorName));
     if (!associated) {
       manager.addRequestorToCa(
           new CaHasRequestorEntry(
@@ -150,7 +150,7 @@ final class GatewayRequestorProvisioner {
   /** Requires the exact permissions and profiles promised by the Quick Start security contract. */
   private boolean exact(CaHasRequestorEntry association) {
     return association.getPermissions() != null
-        && association.getPermissions().getValue() == PERMISSIONS
+        && association.getPermissions().value() == PERMISSIONS
         && association.getProfiles() != null
         && new TreeSet<>(association.getProfiles()).equals(new TreeSet<>(PROFILES));
   }

@@ -4,9 +4,10 @@
 package org.xipki.mgmt.web.ca;
 
 import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.CrlControl;
-import org.xipki.mgmt.web.ca.CaDomain.CtlogControl;
-import org.xipki.mgmt.web.ca.CaDomain.RevokeSuspendedControl;
+import org.xipki.ca.api.mgmt.CrlControl;
+import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
+import org.xipki.codec.exception.InvalidConfException;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,7 +28,7 @@ class ControlValidationTest {
           "exclude.reason=yes",
           "invalidity.date=unrecognized"
         }) {
-      assertThrows(IllegalArgumentException.class, () -> new CrlControl(c), c);
+      assertThrows(InvalidConfException.class, () -> new CrlControl(c), c);
     }
     assertDoesNotThrow(
         () -> new CrlControl("interval.hours=6,fullcrl.intervals=4,deltacrl.intervals=1"));
@@ -35,7 +36,7 @@ class ControlValidationTest {
 
   @Test
   void preservesCtAndSuspensionValidation() {
-    assertThrows(IllegalArgumentException.class, () -> new CtlogControl("enabled=true"));
+    assertThrows(InvalidConfException.class, () -> new CtlogControl("enabled=true"));
     assertThrows(
         IllegalArgumentException.class,
         () -> new CtlogControl("enabled=yes,servers=https://ct.example"));

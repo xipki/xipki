@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.controller;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.security.AccessControl;
@@ -79,10 +79,7 @@ public class CaOptionsController {
   public ApiResponse<Map<String, Object>> crypto(String name) throws CaMgmtException {
     access.require("CA_CRYPTO_CONFIG_UPDATE", name, null);
     return ApiResponse.ok(
-        Map.of(
-            "signers",
-            new TreeSet<>(service.getCaManager().getSignerNames()),
-            "keypairgens",
-            new TreeSet<>(service.getCaManager().getKeypairGenNames())));
+        Map.of("signers", new TreeSet<>(service.getCaManager().getSignerNames()),
+            "keypairgens", new TreeSet<>(service.getCaManager().getKeypairGenNames())));
   }
 }

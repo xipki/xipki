@@ -34,15 +34,10 @@ public class AuditController {
         auditService.query(
             safePage, safeSize, actor, action, result, from, to, resourceType, resourceId);
     return ApiResponse.ok(
-        Map.of(
-            "items",
-            rows.subList(0, Math.min(safeSize, rows.size())),
-            "page",
-            safePage,
-            "size",
-            safeSize,
-            "hasMore",
-            rows.size() > safeSize));
+        Map.of("items", rows.subList(0, Math.min(safeSize, rows.size())),
+            "page", safePage,
+            "size", safeSize,
+            "hasMore", rows.size() > safeSize));
   }
 
   public Reply<byte[]> export(

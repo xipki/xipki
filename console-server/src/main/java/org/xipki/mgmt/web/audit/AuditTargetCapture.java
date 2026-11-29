@@ -4,7 +4,6 @@
 package org.xipki.mgmt.web.audit;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
@@ -15,6 +14,7 @@ import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.dto.QuickStartRequest;
 import org.xipki.mgmt.web.dto.RepublishRequest;
 import org.xipki.mgmt.web.security.CaFieldPermissions;
+import org.xipki.pkix.cert.CrlReason;
 
 import java.util.List;
 import java.util.Map;
@@ -88,8 +88,8 @@ public final class AuditTargetCapture {
     } else if (body instanceof Map<?, ?> values) {
       if (req.getRequestURI().matches("/api/cert/[^/]+/[^/]+/revoke")) {
         try {
-          var reason =
-              CrlReason.forNameOrText(values.get("reason") instanceof String s ? s : "unspecified");
+          var reason = CrlReason.forNameOrText(
+              values.get("reason") instanceof String s ? s : "unspecified");
           req.setAttribute(
               "web.permissionCodes",
               Set.of(reason == CrlReason.CERTIFICATE_HOLD ? "CERT_SUSPEND" : "CERT_REVOKE"));

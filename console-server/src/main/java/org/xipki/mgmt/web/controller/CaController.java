@@ -3,11 +3,9 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertRevocationInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Reply;
@@ -28,6 +26,8 @@ import org.xipki.mgmt.web.service.CaConfigurationService;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository;
 import org.xipki.mgmt.web.service.CaKeyMaterialService;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CrlReason;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
@@ -92,10 +92,9 @@ public class CaController {
       throw new ApiException(404, "CA not found");
     }
     CaDto dto = configuration.describe(entry);
-    dto.setRuntimeState(
-        mgr.getFailedCaNames().contains(name)
-            ? "failed"
-            : mgr.getSuccessfulCaNames().contains(name) ? "started" : "inactive");
+    dto.setRuntimeState(mgr.getFailedCaNames().contains(name)
+        ? "failed"
+        : mgr.getSuccessfulCaNames().contains(name) ? "started" : "inactive");
     dto.setAliases(new ArrayList<>(mgr.getAliasesForCa(name)));
 
     Set<CaProfileEntry> profiles =
@@ -105,10 +104,8 @@ public class CaController {
           profiles.stream().map(CaProfileEntry::getProfileName).collect(Collectors.toList()));
     }
 
-    Set<String> publishers =
-        access.allows("CA_PUBLISHER_READ", identity, null)
-            ? mgr.getPublisherNamesForCa(name)
-            : null;
+    Set<String> publishers = access.allows("CA_PUBLISHER_READ", identity, null)
+        ? mgr.getPublisherNamesForCa(name) : null;
     if (publishers != null) {
       dto.setPublishers(new ArrayList<>(publishers));
     }
@@ -125,14 +122,9 @@ public class CaController {
       throws CaMgmtException {
     access.requireGlobal("CA_IMPORT");
     var cert = CaKeyMaterialService.certificate(request.certificate);
-    var check =
-        new CaCertificateValidationService()
-            .validate(
-                cert,
-                CaKeyMaterialService.certificates(request.certificateChain),
-                Optional.empty(),
-                Instant.now(),
-                ValidationPurpose.IMPORT);
+    var check = new CaCertificateValidationService().validate(
+        cert, CaKeyMaterialService.certificates(request.certificateChain),
+        Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
     var result = new LinkedHashMap<String, Object>();
     result.put("valid", check.valid());
     result.put("diagnostic", check.diagnostic());
@@ -141,15 +133,13 @@ public class CaController {
     result.put("selfSigned", check.selfSigned());
     result.put("certificateFingerprint", check.certificateFingerprint());
     result.put("pathLength", check.pathLength());
-    result.put(
-        "chainFingerprints",
+    result.put("chainFingerprints",
         check.chain().stream().map(CaCertificateValidationService::fingerprint).toList());
     result.put("notBefore", cert.getNotBefore().toString());
     result.put("notAfter", cert.getNotAfter().toString());
     if (check.valid()) {
       try {
-        result.put(
-            "revocationCheck",
+        result.put("revocationCheck",
             configuration.requireNotKnownRevoked(check.chain()) ? "local-evidence" : "unknown");
       } catch (IllegalArgumentException ex) {
         result.put("valid", false);
@@ -213,9 +203,7 @@ public class CaController {
       throw new IllegalArgumentException("CA name confirmation required");
     }
     String caName = name;
-    CaRemoval.remove(
-        service.getCaManager(),
-        caName,
+    CaRemoval.remove(service.getCaManager(), caName,
         () -> accounts.revokeCaBindings(caName, identity.fingerprint()));
     return ApiResponse.ok();
   }
@@ -300,24 +288,16 @@ public class CaController {
       }
     }
     return ApiResponse.ok(
-        Map.of(
-            "name",
-            name,
-            "namedGrantCount",
-            accounts.caBindingCount(name, identity.fingerprint()),
+        Map.of("name", name,
+            "namedGrantCount", accounts.caBindingCount(name, identity.fingerprint()),
             "profiles",
             manager.getCertprofilesForCa(name).stream()
                 .map(CaProfileEntry::getProfileName)
                 .toList(),
-            "publishers",
-            manager.getPublisherNamesForCa(name),
-            "aliases",
-            manager.getAliasesForCa(name),
-            "visibleChildCas",
-            children,
-            "visibleChainReferences",
-            references,
-            "pendingEnrollmentCount",
-            enrollments.pendingForParent(identity.fingerprint())));
+            "publishers", manager.getPublisherNamesForCa(name),
+            "aliases", manager.getAliasesForCa(name),
+            "visibleChildCas", children,
+            "visibleChainReferences", references,
+            "pendingEnrollmentCount", enrollments.pendingForParent(identity.fingerprint())));
   }
 }

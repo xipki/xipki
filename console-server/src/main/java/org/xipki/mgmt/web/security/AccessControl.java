@@ -3,8 +3,8 @@
 
 package org.xipki.mgmt.web.security;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.dto.CaDto;
@@ -83,7 +83,7 @@ public class AccessControl {
     if (entry == null || entry.getCert() == null) {
       throw denied();
     }
-    return new CaIdentity(entry.getIdent().getName(), fingerprint(entry.getCert().getEncoded()));
+    return new CaIdentity(entry.getIdent().name(), fingerprint(entry.getCert().getEncoded()));
   }
 
   public boolean allowed(String permission, String ca, String profile) throws CaMgmtException {

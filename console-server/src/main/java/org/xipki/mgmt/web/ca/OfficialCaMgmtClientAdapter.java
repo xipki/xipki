@@ -3,11 +3,24 @@
 
 package org.xipki.mgmt.web.ca;
 
+import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.CaSystemStatus;
+import org.xipki.ca.api.mgmt.CertListOrderBy;
+import org.xipki.ca.api.mgmt.CrlControl;
+import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.pkix.ca.CaUris;
+import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CrlReason;
 import org.xipki.util.conf.Validity;
+import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
 import java.io.IOException;
@@ -142,8 +155,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
 
   /** Revokes one CA without dropping its recorded revocation or invalidity time. */
   @Override
-  public void revokeCa(String caName, CertRevocationInfo revocationInfo)
-      throws CaMgmtException {
+  public void revokeCa(String caName, CertRevocationInfo revocationInfo) throws CaMgmtException {
     var officialRevocation =
         new org.xipki.pkix.cert.CertRevocationInfo(
             org.xipki.pkix.cert.CrlReason.valueOf(revocationInfo.reason().name()),
@@ -202,10 +214,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   public CertprofileEntry getCertprofile(String profileName) throws CaMgmtException {
     try {
       var value = official.getCertprofile(profileName);
-      return value == null
-          ? null
-          : new CertprofileEntry(
-              nameId(value.ident()), value.type(), value.conf());
+      return value == null ? null
+          : new CertprofileEntry(value.ident(), value.type(), value.conf());
     } catch (org.xipki.ca.api.mgmt.CaMgmtException ex) {
       throw translate(ex);
     }
@@ -247,8 +257,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   public KeypairGenEntry getKeypairGen(String name) throws CaMgmtException {
     try {
       var value = official.getKeypairGen(name);
-      return value == null
-          ? null
+      return value == null ? null
           : new KeypairGenEntry(value.name(), value.type(), value.conf());
     } catch (org.xipki.ca.api.mgmt.CaMgmtException ex) {
       throw translate(ex);
@@ -293,7 +302,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
       var value = official.getPublisher(publisherName);
       return value == null
           ? null
-          : new PublisherEntry(nameId(value.ident()), value.type(), value.conf());
+          : new PublisherEntry(value.ident(), value.type(), value.conf());
     } catch (org.xipki.ca.api.mgmt.CaMgmtException ex) {
       throw translate(ex);
     }
@@ -339,8 +348,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
       for (var entry : source) {
         result.add(
             new CaHasRequestorEntry(
-                nameId(entry.requestorIdent()),
-                new CaDomain.Permissions(entry.permissions().value()),
+                entry.requestorIdent(),
+                new Permissions(entry.permissions().value()),
                 entry.profiles()));
       }
       return result;
@@ -360,7 +369,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     var officialRequestor =
         new org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry(
             officialNameId(requestor.getRequestorIdent()),
-            new org.xipki.ca.api.mgmt.Permissions(requestor.getPermissions().getValue()),
+            new org.xipki.ca.api.mgmt.Permissions(requestor.getPermissions().value()),
             profiles);
     mutate(() -> official.addRequestorToCa(officialRequestor, caName));
   }
@@ -377,9 +386,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   public RequestorEntry getRequestor(String requestorName) throws CaMgmtException {
     try {
       var value = official.getRequestor(requestorName);
-      return value == null
-          ? null
-          : new RequestorEntry(nameId(value.ident()), value.type(), value.conf());
+      return value == null ? null
+          : new RequestorEntry(value.ident(), value.type(), value.conf());
     } catch (org.xipki.ca.api.mgmt.CaMgmtException ex) {
       throw translate(ex);
     }
@@ -966,13 +974,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
             value.invalidityTime());
   }
 
-  /** Converts the official resource identity without exposing SDK types to controllers. */
-  private static CaDomain.NameId nameId(org.xipki.util.misc.NameId value) {
-    return new CaDomain.NameId(value.id(), value.name());
-  }
-
   /** Converts a Console resource identity for official mutation requests. */
-  private static org.xipki.util.misc.NameId officialNameId(CaDomain.NameId value) {
+  private static org.xipki.util.misc.NameId officialNameId(NameId value) {
     return new org.xipki.util.misc.NameId(value.id(), value.name());
   }
 
@@ -980,35 +983,23 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   private static org.xipki.ca.api.mgmt.entry.CaEntry officialCaEntry(CaEntry value)
       throws Exception {
     var source = value.getBase();
-    var base =
-        new org.xipki.ca.api.mgmt.entry.BaseCaInfo(
+    var base = new org.xipki.ca.api.mgmt.entry.BaseCaInfo(
             source.getSignerType(),
-            new org.xipki.ca.api.mgmt.Permissions(source.getPermissions().getValue()));
+            new org.xipki.ca.api.mgmt.Permissions(source.getPermissions().value()));
     if (source.getCaUris() != null) {
-      var uris = source.getCaUris();
-      base.setCaUris(
-          new org.xipki.pkix.ca.CaUris(
-              uris.getCacertUris(),
-              uris.getOcspUris(),
-              uris.getCrlUris(),
-              uris.getDeltaCrlUris()));
+      base.setCaUris(source.getCaUris());
     }
     if (source.getCrlControl() != null) {
-      base.setCrlControl(
-          new org.xipki.ca.api.mgmt.CrlControl(source.getCrlControl().getConf()));
+      base.setCrlControl(source.getCrlControl());
     }
     if (source.getCtlogControl() != null) {
-      base.setCtlogControl(
-          new org.xipki.ca.api.mgmt.CtlogControl(source.getCtlogControl().getConf()));
+      base.setCtlogControl(source.getCtlogControl());
     }
     if (source.getRevokeSuspendedControl() != null) {
-      base.setRevokeSuspendedControl(
-          new org.xipki.ca.api.mgmt.RevokeSuspendedControl(
-              source.getRevokeSuspendedControl().getConf()));
+      base.setRevokeSuspendedControl(source.getRevokeSuspendedControl());
     }
     if (source.getExtraControl() != null) {
-      base.setExtraControl(
-          new org.xipki.codec.util.ConfPairs(source.getExtraControl().getEncoded()));
+      base.setExtraControl(source.getExtraControl());
     }
     base.setCrlSignerName(source.getCrlSignerName());
     base.setExpirationPeriod(source.getExpirationPeriod());
@@ -1020,23 +1011,17 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     base.setSaveCert(source.isSaveCert());
     base.setSaveKeypair(source.isSaveKeypair());
     base.setSnSize(source.getSnSize());
-    base.setStatus(org.xipki.ca.api.mgmt.CaStatus.valueOf(source.getStatus().name()));
-    base.setValidityMode(
-        org.xipki.pkix.ca.ValidityMode.valueOf(source.getValidityMode().name()));
+    base.setStatus(source.getStatus());
+    base.setValidityMode(source.getValidityMode());
     if (source.getRevocationInfo() != null) {
-      var revocation = source.getRevocationInfo();
-      base.setRevocationInfo(
-          new org.xipki.pkix.cert.CertRevocationInfo(
-              org.xipki.pkix.cert.CrlReason.valueOf(revocation.reason().name()),
-              revocation.revocationTime(),
-              revocation.invalidityTime()));
+      base.setRevocationInfo(source.getRevocationInfo());
     }
 
     var result =
-        new org.xipki.ca.api.mgmt.entry.CaEntry(
-            base, officialNameId(value.getIdent()), value.getSignerConf());
+        new org.xipki.ca.api.mgmt.entry.CaEntry(base, value.getIdent(), value.getSignerConf());
     if (value.getCert() != null) {
       result.setCert(
+          // TODO: do not convert
           org.xipki.pkix.cert.CertVariant.ofX509(
               org.xipki.pkix.util.X509Util.parseCert(value.getCert().getEncoded())));
     }
@@ -1080,13 +1065,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     result.setRevokeSuspendedControl(value.getRevokeSuspendedControl());
     result.setExtraControl(value.getExtraControl());
     if (value.getCaUris() != null) {
-      var uris = value.getCaUris();
-      result.setCaUris(
-          new org.xipki.pkix.ca.CaUris(
-              uris.getCacertUris(),
-              uris.getOcspUris(),
-              uris.getCrlUris(),
-              uris.getDeltaCrlUris()));
+      result.setCaUris(value.getCaUris());
     }
     result.setSignerType(value.getSignerType());
     result.setSignerConf(value.getSignerConf());
