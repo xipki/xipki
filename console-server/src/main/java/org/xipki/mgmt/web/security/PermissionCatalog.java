@@ -201,14 +201,8 @@ public final class PermissionCatalog {
   }
 
   private static void add(
-      Map<String, Permission> map,
-      String code,
-      String scope,
-      String group,
-      boolean readOnly,
-      boolean privileged,
-      boolean highRisk,
-      String... dependencies) {
+      Map<String, Permission> map, String code, String scope, String group, boolean readOnly,
+      boolean privileged, boolean highRisk, String... dependencies) {
     map.put(
         code,
         new Permission(

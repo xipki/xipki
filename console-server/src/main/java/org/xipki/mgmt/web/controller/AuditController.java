@@ -22,15 +22,8 @@ public class AuditController {
   }
 
   public ApiResponse<Map<String, Object>> list(
-      int page,
-      int size,
-      String actor,
-      String action,
-      String result,
-      Instant from,
-      Instant to,
-      String resourceType,
-      String resourceId) {
+      int page, int size, String actor, String action, String result, Instant from, Instant to,
+      String resourceType, String resourceId) {
     int safePage = Math.max(0, page);
     int safeSize = Math.min(200, Math.max(1, size));
     if (from != null && to != null && from.isAfter(to)) {
@@ -52,12 +45,7 @@ public class AuditController {
   }
 
   public Reply<byte[]> export(
-      String actor,
-      String action,
-      String result,
-      Instant from,
-      Instant to,
-      String resourceType,
+      String actor, String action, String result, Instant from, Instant to, String resourceType,
       String resourceId) {
     if (from != null && to != null && from.isAfter(to)) {
       throw new IllegalArgumentException("Invalid time range");

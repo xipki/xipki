@@ -47,16 +47,8 @@ public class CertController {
   }
 
   public ApiResponse<List<CertDto>> listCerts(
-      HttpServletResponse response,
-      String ca,
-      String subject,
-      String validFrom,
-      String validTo,
-      String orderBy,
-      int limit,
-      boolean paged,
-      String cursor)
-      throws CaMgmtException {
+      HttpServletResponse response, String ca, String subject, String validFrom, String validTo,
+      String orderBy, int limit, boolean paged, String cursor) throws CaMgmtException {
 
     CertificateMaterial.required(ca);
     if (limit < 1 || limit > 1000) {
@@ -184,13 +176,8 @@ public class CertController {
   }
 
   public ApiResponse<CertDto> enrollCert(
-      HttpServletRequest request,
-      String ca,
-      String profile,
-      Upload csrFile,
-      String notBefore,
-      String notAfter)
-      throws Exception {
+      HttpServletRequest request, String ca, String profile, Upload csrFile, String notBefore,
+      String notAfter) throws Exception {
 
     CertificateMaterial.checkRequestSize(request.getContentLengthLong());
     try (var guard = ProfileOperationLock.issuance()) {
@@ -212,14 +199,8 @@ public class CertController {
   }
 
   public ApiResponse<CertDto> enrollCross(
-      HttpServletRequest request,
-      String ca,
-      String profile,
-      Upload csr,
-      Upload targetCert,
-      String notBefore,
-      String notAfter)
-      throws Exception {
+      HttpServletRequest request, String ca, String profile, Upload csr, Upload targetCert,
+      String notBefore, String notAfter) throws Exception {
     try (var guard = ProfileOperationLock.issuance()) {
       CertificateMaterial.checkRequestSize(request.getContentLengthLong());
       CertificateMaterial.required(ca);
@@ -294,14 +275,8 @@ public class CertController {
   }
 
   public ApiResponse<Map<String, String>> enrollKeyCert(
-      HttpServletRequest request,
-      HttpServletResponse response,
-      String ca,
-      String profile,
-      String subject,
-      String notBefore,
-      String notAfter)
-      throws Exception {
+      HttpServletRequest request, HttpServletResponse response, String ca, String profile,
+      String subject, String notBefore, String notAfter) throws Exception {
 
     try (var guard = ProfileOperationLock.issuance()) {
       response.setHeader("Cache-Control", "no-store");

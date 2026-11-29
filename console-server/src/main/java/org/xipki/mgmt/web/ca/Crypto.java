@@ -369,8 +369,8 @@ public final class Crypto {
   }
 
   public static byte[] csr(
-      X500Principal subject, PublicKey key, PrivateKey privateKey, String algorithm)
-      throws GeneralSecurityException {
+      X500Principal subject, PublicKey key, PrivateKey privateKey,
+      String algorithm) throws GeneralSecurityException {
     byte[] info =
         Der.sequence(
             Der.integer(BigInteger.ZERO),
@@ -423,15 +423,8 @@ public final class Crypto {
   }
 
   public static X509Cert issue(
-      PublicKey publicKey,
-      PrivateKey issuerKey,
-      String subject,
-      String issuer,
-      BigInteger serial,
-      Instant from,
-      Instant to,
-      List<byte[]> extensions)
-      throws GeneralSecurityException {
+      PublicKey publicKey, PrivateKey issuerKey, String subject, String issuer, BigInteger serial,
+      Instant from, Instant to, List<byte[]> extensions) throws GeneralSecurityException {
     String algorithm = signatureAlgorithm(issuerKey);
     var fields = new ArrayList<byte[]>();
     fields.add(Der.tagged(160, Der.integer(BigInteger.TWO)));

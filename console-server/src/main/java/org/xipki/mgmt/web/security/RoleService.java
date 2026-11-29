@@ -70,14 +70,8 @@ public class RoleService {
 
   /** Creates or updates a role atomically and invalidates users affected by changed grants. */
   public RoleDefinition save(
-      String name,
-      Long revision,
-      String displayName,
-      String description,
-      String scope,
-      boolean enabled,
-      List<String> permissionList,
-      boolean confirmed) {
+      String name, Long revision, String displayName, String description, String scope,
+      boolean enabled, List<String> permissionList, boolean confirmed) {
     RecentAuthentication.require();
     if (name == null || !name.matches("[A-Z][A-Z0-9_]{1,63}") || "SUPER_ADMIN".equals(name)) {
       throw new RoleValidationException("Reserved or invalid role code");

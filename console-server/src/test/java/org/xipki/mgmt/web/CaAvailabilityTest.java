@@ -205,13 +205,8 @@ class CaAvailabilityTest {
     }
 
     public List<CertListInfo> listCertificates(
-        String ca,
-        X500Principal subject,
-        Instant from,
-        Instant to,
-        CertListOrderBy order,
-        int limit)
-        throws CaMgmtException {
+        String ca, X500Principal subject, Instant from, Instant to, CertListOrderBy order,
+        int limit) throws CaMgmtException {
       queries++;
       if (!ca.equals("running")) {
         throw new CaMgmtException("unknown CA " + ca);

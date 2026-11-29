@@ -54,10 +54,7 @@ public class CaCertificateValidationService {
   public CaCertificateValidationService() {}
 
   public CertificateValidationResult validate(
-      X509Cert leaf,
-      List<X509Cert> suppliedChain,
-      Optional<X509Cert> expectedParent,
-      Instant at,
+      X509Cert leaf, List<X509Cert> suppliedChain, Optional<X509Cert> expectedParent, Instant at,
       ValidationPurpose purpose) {
     if (leaf == null) {
       return CertificateValidationResult.invalid("Certificate is required", null);
@@ -222,11 +219,7 @@ public class CaCertificateValidationService {
   }
 
   private static CertificateValidationResult result(
-      boolean valid,
-      String diagnostic,
-      X509Cert leaf,
-      List<X509Cert> chain,
-      boolean future,
+      boolean valid, String diagnostic, X509Cert leaf, List<X509Cert> chain, boolean future,
       boolean expired) {
     return new CertificateValidationResult(
         valid,

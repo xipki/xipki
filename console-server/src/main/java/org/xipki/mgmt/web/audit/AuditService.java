@@ -101,15 +101,8 @@ public class AuditService {
   }
 
   public List<Map<String, Object>> query(
-      int page,
-      int size,
-      String actor,
-      String action,
-      String result,
-      Instant from,
-      Instant to,
-      String resourceType,
-      String resourceId) {
+      int page, int size, String actor, String action, String result, Instant from, Instant to,
+      String resourceType, String resourceId) {
     StringBuilder sql =
         new StringBuilder(
             "SELECT"

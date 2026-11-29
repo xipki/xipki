@@ -602,13 +602,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   /** Generates a self-signed root CA through the official client and preserves its DER result. */
   @Override
   public Crypto.X509Cert generateRootCa(
-      CaEntry caEntry,
-      String certprofileName,
-      String subject,
-      String serialNumber,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException {
+      CaEntry caEntry, String certprofileName, String subject, String serialNumber,
+      Instant notBefore, Instant notAfter) throws CaMgmtException {
     try {
       var certificate =
           official.generateRootCa(
@@ -682,13 +677,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
    */
   @Override
   public List<CertListInfo> listCertificates(
-      String caName,
-      X500Principal subjectPattern,
-      Instant validFrom,
-      Instant validTo,
-      CertListOrderBy orderBy,
-      int numEntries)
-      throws CaMgmtException {
+      String caName, X500Principal subjectPattern, Instant validFrom, Instant validTo,
+      CertListOrderBy orderBy, int numEntries) throws CaMgmtException {
     try {
       byte[] encodedSubject =
           subjectPattern == null ? new X500Principal("").getEncoded() : subjectPattern.getEncoded();
@@ -737,8 +727,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   /** Revokes one certificate through the official XiPKI client without automatic retry. */
   @Override
   public void revokeCertificate(
-      String caName, BigInteger serialNumber, CrlReason reason, Instant invalidityTime)
-      throws CaMgmtException {
+      String caName, BigInteger serialNumber, CrlReason reason,
+      Instant invalidityTime) throws CaMgmtException {
     var officialReason = org.xipki.pkix.cert.CrlReason.valueOf(reason.name());
     mutate(
         () ->
@@ -762,12 +752,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   /** Issues a certificate from a CSR through the official client without changing DER bytes. */
   @Override
   public Crypto.X509Cert generateCertificate(
-      String caName,
-      String profileName,
-      byte[] encodedCsr,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException {
+      String caName, String profileName, byte[] encodedCsr, Instant notBefore,
+      Instant notAfter) throws CaMgmtException {
     try {
       var certificate =
           official.generateCertificate(caName, profileName, encodedCsr, notBefore, notAfter);
@@ -784,12 +770,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   /** Generates a private key and certificate through the official client without re-encoding. */
   @Override
   public CaDomain.KeyCertBytesPair generateKeyCert(
-      String caName,
-      String profileName,
-      String subject,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException {
+      String caName, String profileName, String subject, Instant notBefore,
+      Instant notAfter) throws CaMgmtException {
     try {
       var pair = official.generateKeyCert(caName, profileName, subject, notBefore, notAfter);
       return pair == null ? null : new CaDomain.KeyCertBytesPair(pair.key(), pair.cert());
@@ -801,13 +783,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
   /** Issues a cross certificate through the official client without changing binary inputs. */
   @Override
   public Crypto.X509Cert generateCrossCertificate(
-      String caName,
-      String profileName,
-      byte[] encodedCsr,
-      byte[] encodedTargetCert,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException {
+      String caName, String profileName, byte[] encodedCsr, byte[] encodedTargetCert,
+      Instant notBefore, Instant notAfter) throws CaMgmtException {
     try {
       var certificate =
           official.generateCrossCertificate(
@@ -995,7 +972,9 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
         value.getInstant("invalidityTime"));
   }
 
-  /** Preserves the official error as the cause while exposing the Console's stable exception type. */
+  /**
+   * Preserves the official error as the cause while exposing the Console's stable exception type.
+   */
   private static CaMgmtException translate(org.xipki.ca.api.mgmt.CaMgmtException ex) {
     return new CaMgmtException(ex.getMessage(), ex);
   }
@@ -1052,7 +1031,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
               source.getRevokeSuspendedControl().getConf()));
     }
     if (source.getExtraControl() != null) {
-      base.setExtraControl(new org.xipki.codec.util.ConfPairs(source.getExtraControl().getEncoded()));
+      base.setExtraControl(
+          new org.xipki.codec.util.ConfPairs(source.getExtraControl().getEncoded()));
     }
     base.setCrlSignerName(source.getCrlSignerName());
     base.setExpirationPeriod(source.getExpirationPeriod());

@@ -832,12 +832,8 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public List<org.xipki.ca.api.mgmt.CertListInfo> listCertificates(
-        String caName,
-        org.xipki.pkix.cert.NameVariant subject,
-        Instant validFrom,
-        Instant validTo,
-        org.xipki.ca.api.mgmt.CertListOrderBy orderBy,
-        int limit) {
+        String caName, org.xipki.pkix.cert.NameVariant subject, Instant validFrom, Instant validTo,
+        org.xipki.ca.api.mgmt.CertListOrderBy orderBy, int limit) {
       this.caName = caName;
       this.subject = subject;
       this.orderBy = orderBy;
@@ -876,9 +872,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public void revokeCertificate(
-        String caName,
-        BigInteger serialNumber,
-        org.xipki.pkix.cert.CrlReason reason,
+        String caName, BigInteger serialNumber, org.xipki.pkix.cert.CrlReason reason,
         Instant invalidityTime) {
       actions.add(
           "revoke:"
@@ -927,11 +921,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public org.xipki.pkix.cert.CertVariant generateCertificate(
-        String caName,
-        String profileName,
-        byte[] encodedCsr,
-        Instant notBefore,
-        Instant notAfter) {
+        String caName, String profileName, byte[] encodedCsr, Instant notBefore, Instant notAfter) {
       this.caName = caName;
       this.profileName = profileName;
       this.encodedCsr = encodedCsr;
@@ -942,11 +932,7 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public org.xipki.pkix.cert.KeyCertBytesPair generateKeyCert(
-        String caName,
-        String profileName,
-        String subject,
-        Instant notBefore,
-        Instant notAfter) {
+        String caName, String profileName, String subject, Instant notBefore, Instant notAfter) {
       this.caName = caName;
       this.profileName = profileName;
       this.subject = subject;
@@ -957,12 +943,8 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public org.xipki.pkix.cert.CertVariant generateCrossCertificate(
-        String caName,
-        String profileName,
-        byte[] encodedCsr,
-        byte[] encodedTargetCert,
-        Instant notBefore,
-        Instant notAfter) {
+        String caName, String profileName, byte[] encodedCsr, byte[] encodedTargetCert,
+        Instant notBefore, Instant notAfter) {
       this.caName = caName;
       this.profileName = profileName;
       this.encodedCsr = encodedCsr;
@@ -1284,8 +1266,7 @@ class OfficialCaMgmtClientAdapterTest {
     }
 
     @Override
-    public void revokeCa(
-        String caName, org.xipki.pkix.cert.CertRevocationInfo revocationInfo) {
+    public void revokeCa(String caName, org.xipki.pkix.cert.CertRevocationInfo revocationInfo) {
       actions.add(
           "revoke:"
               + caName
@@ -1341,12 +1322,8 @@ class OfficialCaMgmtClientAdapterTest {
 
     @Override
     public org.xipki.pkix.cert.CertVariant generateRootCa(
-        org.xipki.ca.api.mgmt.entry.CaEntry caEntry,
-        String certprofileName,
-        String subject,
-        String serialNumber,
-        Instant notBefore,
-        Instant notAfter) {
+        org.xipki.ca.api.mgmt.entry.CaEntry caEntry, String certprofileName, String subject,
+        String serialNumber, Instant notBefore, Instant notAfter) {
       this.caEntry = caEntry;
       this.profile = certprofileName;
       this.subject = subject;

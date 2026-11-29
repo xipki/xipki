@@ -62,7 +62,8 @@ public final class WebDatabaseHealth {
                   + "public_json,created_at,updated_at"),
           Map.entry(
               "lite_session",
-              "token_hash,user_id,auth_version,csrf_token,created_ms,last_access_ms,recent_auth_ms"));
+              "token_hash,user_id,auth_version,csrf_token,created_ms,last_access_ms,"
+                  + "recent_auth_ms"));
 
   private final Jdbc jdbcTemplate;
 

@@ -23,18 +23,9 @@ public record AuditEvent(
     String resourceId,
     String permissionCodes) {
   public AuditEvent(
-      String actorUsername,
-      Long actorUserId,
-      String sourceIp,
-      String requestId,
-      String httpMethod,
-      String requestPath,
-      String action,
-      String result,
-      String failureCategory,
-      long durationMs,
-      String resourceType,
-      String resourceId) {
+      String actorUsername, Long actorUserId, String sourceIp, String requestId, String httpMethod,
+      String requestPath, String action, String result, String failureCategory, long durationMs,
+      String resourceType, String resourceId) {
     this(
         actorUsername,
         actorUserId,
@@ -52,16 +43,8 @@ public record AuditEvent(
   }
 
   public AuditEvent(
-      String actorUsername,
-      Long actorUserId,
-      String sourceIp,
-      String requestId,
-      String httpMethod,
-      String requestPath,
-      String action,
-      String result,
-      String failureCategory,
-      long durationMs) {
+      String actorUsername, Long actorUserId, String sourceIp, String requestId, String httpMethod,
+      String requestPath, String action, String result, String failureCategory, long durationMs) {
     this(
         actorUsername,
         actorUserId,

@@ -30,10 +30,7 @@ public final class IdentityRoutes {
   private final SessionManager sessions;
 
   public IdentityRoutes(
-      AuthController auth,
-      UserController users,
-      RoleController roles,
-      AuditController audit,
+      AuthController auth, UserController users, RoleController roles, AuditController audit,
       SessionManager sessions) {
     this.auth = auth;
     this.users = users;

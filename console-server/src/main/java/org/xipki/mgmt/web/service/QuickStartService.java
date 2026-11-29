@@ -33,8 +33,7 @@ public class QuickStartService {
   private final List<Profile> profiles;
 
   /** Creates the orchestrator around the authenticated official management adapter. */
-  public QuickStartService(
-      CaManagementService management, CaConfigurationService configuration) {
+  public QuickStartService(CaManagementService management, CaConfigurationService configuration) {
     this(management, configuration, GatewayRequestorProvisioner.disabled());
   }
 

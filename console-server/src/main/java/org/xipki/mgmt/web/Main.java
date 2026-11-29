@@ -66,7 +66,8 @@ public final class Main {
     AccountService accounts = new AccountService(jdbc, passwords, users, audit, transactions);
     RoleService roleService = new RoleService(jdbc, transactions, audit);
     RoleCatalog roleCatalog = new RoleCatalog(jdbc);
-    AuthController auth = new AuthController(users, passwords, sessions, accounts, throttle, config);
+    AuthController auth =
+        new AuthController(users, passwords, sessions, accounts, throttle, config);
     CaManager client = caClient(config);
     CaManagementService ca = new CaManagementService(client);
     AccessControl access = new AccessControl(ca);

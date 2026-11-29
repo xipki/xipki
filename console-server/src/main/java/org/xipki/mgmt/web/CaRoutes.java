@@ -25,16 +25,10 @@ public final class CaRoutes {
 
   /** Registers every CA-domain handler against the matching fail-closed permission policy. */
   public static void register(
-      Routes routes,
-      CaManagementService service,
-      CaConfigurationService configuration,
-      QuickStartService quickStartService,
-      AccessControl access,
-      AccountService accounts,
-      CaEnrollmentRepository repository,
-      CaEnrollmentService enrollment,
-      CertificateOwnership ownership,
-      AuditTargetCapture audit) {
+      Routes routes, CaManagementService service, CaConfigurationService configuration,
+      QuickStartService quickStartService, AccessControl access, AccountService accounts,
+      CaEnrollmentRepository repository, CaEnrollmentService enrollment,
+      CertificateOwnership ownership, AuditTargetCapture audit) {
     var quickStart = new QuickStartController(quickStartService, access);
     routes.add("GET", "/api/quick-start", r -> quickStart.status());
     routes.add(

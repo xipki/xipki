@@ -84,8 +84,8 @@ public final class CaEnrollmentSubjectOrder {
   }
 
   public static void requireMatch(
-      CaManager manager, String profile, X500Principal subject, List<String> caOrder)
-      throws CaMgmtException {
+      CaManager manager, String profile, X500Principal subject,
+      List<String> caOrder) throws CaMgmtException {
     CertprofileEntry entry = manager.getCertprofile(profile);
     if (entry == null || entry.isFaulty() || !"xijson".equalsIgnoreCase(entry.getType())) {
       throw new ApiException(400, "Cannot validate certificate profile subject order");

@@ -36,11 +36,8 @@ public final class AuthController {
   private final String adminCertificateUsername;
 
   public AuthController(
-      WebUserDetailsService users,
-      Password passwords,
-      SessionManager sessions,
-      AccountService accounts,
-      LoginThrottle throttle) {
+      WebUserDetailsService users, Password passwords, SessionManager sessions,
+      AccountService accounts, LoginThrottle throttle) {
     this(
         users,
         passwords,
@@ -55,12 +52,8 @@ public final class AuthController {
    * mode. Certificate mode pins the bootstrap certificate instead of trusting its subject text.
    */
   public AuthController(
-      WebUserDetailsService users,
-      Password passwords,
-      SessionManager sessions,
-      AccountService accounts,
-      LoginThrottle throttle,
-      Config config) {
+      WebUserDetailsService users, Password passwords, SessionManager sessions,
+      AccountService accounts, LoginThrottle throttle, Config config) {
     this.users = users;
     this.passwords = passwords;
     this.sessions = sessions;
@@ -116,7 +109,9 @@ public final class AuthController {
     return Reply.ok(ApiResponse.ok(userData(user)));
   }
 
-  /** Authenticates the pinned bootstrap user from the certificate validated by the TLS connector. */
+  /**
+   * Authenticates the pinned bootstrap user from the certificate validated by the TLS connector.
+   */
   public Reply<ApiResponse<Map<String, Object>>> certificate(
       HttpServletRequest request, HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");

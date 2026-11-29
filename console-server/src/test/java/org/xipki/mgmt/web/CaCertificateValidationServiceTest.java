@@ -156,25 +156,13 @@ class CaCertificateValidationServiceTest {
   }
 
   private static X509Cert ca(
-      KeyPair subjectKey,
-      KeyPair issuerKey,
-      String issuer,
-      String subject,
-      int serial,
-      long before,
-      long after,
-      int pathLen)
-      throws Exception {
+      KeyPair subjectKey, KeyPair issuerKey, String issuer, String subject, int serial, long before,
+      long after, int pathLen) throws Exception {
     return sign(builder(subjectKey, issuer, subject, serial, before, after, pathLen), issuerKey);
   }
 
   private static Builder builder(
-      KeyPair key,
-      String issuer,
-      String subject,
-      int serial,
-      long before,
-      long after,
+      KeyPair key, String issuer, String subject, int serial, long before, long after,
       int pathLen) {
     var builder = new Builder(key, issuer, subject, serial, before, after);
     builder.extension(

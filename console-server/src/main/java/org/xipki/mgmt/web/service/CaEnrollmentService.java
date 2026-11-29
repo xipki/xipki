@@ -40,14 +40,9 @@ public class CaEnrollmentService {
   private final List<String> caRdnOrder;
 
   public CaEnrollmentService(
-      CaEnrollmentRepository repository,
-      EnrollmentKeyStore keys,
-      CaManagementService engine,
-      AccessControl access,
-      CaConfigurationService configuration,
-      CaKeyMaterialService materials,
-      CaCertificateValidationService certificates,
-      List<String> caRdnOrder) {
+      CaEnrollmentRepository repository, EnrollmentKeyStore keys, CaManagementService engine,
+      AccessControl access, CaConfigurationService configuration, CaKeyMaterialService materials,
+      CaCertificateValidationService certificates, List<String> caRdnOrder) {
     this.repository = repository;
     this.keys = keys;
     this.engine = engine;
@@ -402,8 +397,8 @@ public class CaEnrollmentService {
   }
 
   private void accept(
-      Data d, X509Cert cert, List<X509Cert> chain, Optional<X509Cert> expectedParent)
-      throws Exception {
+      Data d, X509Cert cert, List<X509Cert> chain,
+      Optional<X509Cert> expectedParent) throws Exception {
     var request = csr(d.csr);
     if (!Arrays.equals(
             request.getSubjectPublicKeyInfo().getEncoded(),

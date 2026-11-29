@@ -24,10 +24,7 @@ public class AccountService {
   private final SecureRandom random = new SecureRandom();
 
   public AccountService(
-      Jdbc jdbc,
-      Password encoder,
-      WebUserDetailsService users,
-      AuditService audit,
+      Jdbc jdbc, Password encoder, WebUserDetailsService users, AuditService audit,
       Transactions manager) {
     this.jdbc = jdbc;
     this.encoder = encoder;
@@ -45,11 +42,7 @@ public class AccountService {
   }
 
   public RoleBinding resolveBinding(
-      String role,
-      String scope,
-      String ca,
-      String fingerprint,
-      boolean allProfiles,
+      String role, String scope, String ca, String fingerprint, boolean allProfiles,
       List<String> profiles) {
     return new RoleBinding(
         role, scope, ca, fingerprint, allProfiles, profiles, new RoleCatalog(jdbc).find(role));

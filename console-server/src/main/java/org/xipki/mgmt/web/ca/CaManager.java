@@ -138,38 +138,28 @@ public interface CaManager {
   void unrevokeCa(String caName) throws CaMgmtException;
 
   void revokeCertificate(
-      String caName, BigInteger serialNumber, CrlReason reason, Instant invalidityTime)
-      throws CaMgmtException;
+      String caName, BigInteger serialNumber, CrlReason reason,
+      Instant invalidityTime) throws CaMgmtException;
 
   void unsuspendCertificate(String caName, BigInteger serialNumber) throws CaMgmtException;
 
   void removeCertificate(String caName, BigInteger serialNumber) throws CaMgmtException;
 
   X509Cert generateCertificate(
-      String caName, String profileName, byte[] encodedCsr, Instant notBefore, Instant notAfter)
-      throws CaMgmtException;
+      String caName, String profileName, byte[] encodedCsr, Instant notBefore,
+      Instant notAfter) throws CaMgmtException;
 
   KeyCertBytesPair generateKeyCert(
-      String caName, String profileName, String subject, Instant notBefore, Instant notAfter)
-      throws CaMgmtException;
+      String caName, String profileName, String subject, Instant notBefore,
+      Instant notAfter) throws CaMgmtException;
 
   X509Cert generateCrossCertificate(
-      String caName,
-      String profileName,
-      byte[] encodedCsr,
-      byte[] encodedTargetCert,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException;
+      String caName, String profileName, byte[] encodedCsr, byte[] encodedTargetCert,
+      Instant notBefore, Instant notAfter) throws CaMgmtException;
 
   X509Cert generateRootCa(
-      CaEntry caEntry,
-      String certprofileName,
-      String subject,
-      String serialNumber,
-      Instant notBefore,
-      Instant notAfter)
-      throws CaMgmtException;
+      CaEntry caEntry, String certprofileName, String subject, String serialNumber,
+      Instant notBefore, Instant notAfter) throws CaMgmtException;
 
   X509Crl generateCrlOnDemand(String caName) throws CaMgmtException;
 
@@ -186,13 +176,8 @@ public interface CaManager {
   InputStream exportConf(List<String> caNames) throws CaMgmtException, IOException;
 
   List<CertListInfo> listCertificates(
-      String caName,
-      X500Principal subjectPattern,
-      Instant validFrom,
-      Instant validTo,
-      CertListOrderBy orderBy,
-      int numEntries)
-      throws CaMgmtException;
+      String caName, X500Principal subjectPattern, Instant validFrom, Instant validTo,
+      CertListOrderBy orderBy, int numEntries) throws CaMgmtException;
 
   Set<String> getSupportedSignerTypes() throws CaMgmtException;
 

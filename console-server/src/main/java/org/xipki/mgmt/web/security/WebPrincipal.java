@@ -24,14 +24,8 @@ public final class WebPrincipal {
   private final Set<Authority> authorities;
 
   public WebPrincipal(
-      long id,
-      String username,
-      String password,
-      boolean enabled,
-      String displayName,
-      long authVersion,
-      boolean passwordChangeRequired,
-      List<RoleBinding> bindings) {
+      long id, String username, String password, boolean enabled, String displayName,
+      long authVersion, boolean passwordChangeRequired, List<RoleBinding> bindings) {
     this.id = id;
     this.username = username;
     this.password = password;

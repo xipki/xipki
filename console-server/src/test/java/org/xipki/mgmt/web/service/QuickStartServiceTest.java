@@ -50,7 +50,9 @@ class QuickStartServiceTest {
         Json.read(engine.profiles.get("quickstart-root").getConf(), Map.class).get("validity"));
     assertEquals(
         "397d",
-        Json.read(engine.profiles.get("quickstart-tls-server").getConf(), Map.class).get("validity"));
+        Json.read(
+                engine.profiles.get("quickstart-tls-server").getConf(), Map.class)
+            .get("validity"));
     assertEquals(
         Boolean.FALSE,
         extension(engine, "quickstart-tls-server", "AuthorityInfoAccess").get("required"));
@@ -85,7 +87,9 @@ class QuickStartServiceTest {
     assertTrue(engine.cas.isEmpty());
   }
 
-  /** A failed remote step can be retried without duplicating resources created before the failure. */
+  /**
+   * A failed remote step can be retried without duplicating resources created before the failure.
+   */
   @Test
   void partialInitializationResumesFromObservedState() throws Exception {
     var engine = new Engine();
@@ -167,7 +171,9 @@ class QuickStartServiceTest {
     return request;
   }
 
-  /** Returns one generated profile extension so Quick Start-specific safety changes are testable. */
+  /**
+   * Returns one generated profile extension so Quick Start-specific safety changes are testable.
+   */
   @SuppressWarnings("unchecked")
   private Map<String, Object> extension(Engine engine, String profile, String type)
       throws Exception {
@@ -289,7 +295,9 @@ class QuickStartServiceTest {
             throw new CaMgmtException("simulated transient failure");
           }
           var profile = CaProfileEntry.decode((String) args[0]).profileName();
-          associations.computeIfAbsent((String) args[1], ignored -> new LinkedHashSet<>()).add(profile);
+          associations
+              .computeIfAbsent((String) args[1], ignored -> new LinkedHashSet<>())
+              .add(profile);
           associationCreates++;
           yield null;
         }

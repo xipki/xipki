@@ -40,11 +40,8 @@ public class CaController {
   private final CaEnrollmentRepository enrollments;
 
   public CaController(
-      CaManagementService service,
-      CaConfigurationService configuration,
-      AccessControl access,
-      AccountService accounts,
-      CaEnrollmentRepository enrollments) {
+      CaManagementService service, CaConfigurationService configuration, AccessControl access,
+      AccountService accounts, CaEnrollmentRepository enrollments) {
     this.service = service;
     this.configuration = configuration;
     this.access = access;

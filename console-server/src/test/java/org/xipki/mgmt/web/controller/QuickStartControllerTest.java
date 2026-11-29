@@ -39,7 +39,8 @@ class QuickStartControllerTest {
     var controller = new QuickStartController(null, new AccessControl(null));
 
     AccessDeniedException error =
-        assertThrows(AccessDeniedException.class, () -> controller.execute(new QuickStartRequest()));
+        assertThrows(
+            AccessDeniedException.class, () -> controller.execute(new QuickStartRequest()));
 
     assertEquals(403, error.status());
     assertEquals("Reauthentication required", error.getMessage());
