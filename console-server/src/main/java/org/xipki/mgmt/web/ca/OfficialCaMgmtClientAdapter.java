@@ -692,7 +692,8 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
       byte[] encodedSubject =
           subjectPattern == null ? new X500Principal("").getEncoded() : subjectPattern.getEncoded();
       var officialSubject =
-          org.xipki.asn1.x500.X500Name.fromEncoded(encodedSubject);
+          org.xipki.pkix.cert.NameVariant.ofX509(
+              org.xipki.asn1.x500.X500Name.fromEncoded(encodedSubject));
       var officialOrder =
           org.xipki.ca.api.mgmt.CertListOrderBy.valueOf(orderBy.name());
       var source =
@@ -1030,7 +1031,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     if (source.getCaUris() != null) {
       var uris = source.getCaUris();
       base.setCaUris(
-          new org.xipki.ca.api.mgmt.CaUris(
+          new org.xipki.pkix.ca.CaUris(
               uris.getCacertUris(),
               uris.getOcspUris(),
               uris.getCrlUris(),
@@ -1064,7 +1065,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     base.setSnSize(source.getSnSize());
     base.setStatus(org.xipki.ca.api.mgmt.CaStatus.valueOf(source.getStatus().name()));
     base.setValidityMode(
-        org.xipki.ca.api.profile.ctrl.ValidityMode.valueOf(source.getValidityMode().name()));
+        org.xipki.pkix.ca.ValidityMode.valueOf(source.getValidityMode().name()));
     if (source.getRevocationInfo() != null) {
       var revocation = source.getRevocationInfo();
       base.setRevocationInfo(
@@ -1078,12 +1079,17 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
         new org.xipki.ca.api.mgmt.entry.CaEntry(
             base, officialNameId(value.getIdent()), value.getSignerConf());
     if (value.getCert() != null) {
-      result.setCert(org.xipki.pkix.util.X509Util.parseCert(value.getCert().getEncoded()));
+      result.setCert(
+          org.xipki.pkix.cert.CertVariant.ofX509(
+              org.xipki.pkix.util.X509Util.parseCert(value.getCert().getEncoded())));
     }
     if (value.getCertchain() != null) {
-      var chain = new ArrayList<org.xipki.pkix.cert.X509Cert>(value.getCertchain().size());
+      var chain =
+          new ArrayList<org.xipki.pkix.cert.CertVariant>(value.getCertchain().size());
       for (var certificate : value.getCertchain()) {
-        chain.add(org.xipki.pkix.util.X509Util.parseCert(certificate.getEncoded()));
+        chain.add(
+            org.xipki.pkix.cert.CertVariant.ofX509(
+                org.xipki.pkix.util.X509Util.parseCert(certificate.getEncoded())));
       }
       result.setCertchain(chain);
     }
@@ -1101,8 +1107,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     result.setMaxValidity(value.getMaxValidity());
     if (value.getValidityMode() != null) {
       result.setValidityMode(
-          org.xipki.ca.api.profile.ctrl.ValidityMode.valueOf(
-              value.getValidityMode().name()));
+          org.xipki.pkix.ca.ValidityMode.valueOf(value.getValidityMode().name()));
     }
     result.setPermissions(value.getPermissions());
     result.setSerialNoLen(value.getSerialNoLen());
@@ -1120,7 +1125,7 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     if (value.getCaUris() != null) {
       var uris = value.getCaUris();
       result.setCaUris(
-          new org.xipki.ca.api.mgmt.CaUris(
+          new org.xipki.pkix.ca.CaUris(
               uris.getCacertUris(),
               uris.getOcspUris(),
               uris.getCrlUris(),
@@ -1133,11 +1138,14 @@ public final class OfficialCaMgmtClientAdapter implements CaManager {
     return result;
   }
 
-  /** Converts a CRL by its canonical DER bytes so controllers remain independent of SDK types. */
-  private static Crypto.X509Crl crl(org.xipki.pkix.cert.X509Crl value)
+  /** Converts an official CRL variant while keeping the Console contract limited to X.509 CRLs. */
+  private static Crypto.X509Crl crl(org.xipki.pkix.cert.CrlVariant value)
       throws CaMgmtException {
     if (value == null) {
       return null;
+    }
+    if (!value.hasX509()) {
+      throw new CaMgmtException("Console does not support C509 CRLs");
     }
     try {
       return new Crypto.X509Crl(value.getEncoded());

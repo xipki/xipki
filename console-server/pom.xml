@@ -18,12 +18,12 @@
   </properties>
   <dependencies>
     <dependency><groupId>org.xipki.common</groupId><artifactId>ca-mgmt</artifactId><version>${xipki-common.version}</version></dependency>
-    <dependency><groupId>org.xipki.util</groupId><artifactId>util</artifactId><version>${xiutil.version}</version>
+    <dependency><groupId>org.xipki.common</groupId><artifactId>util</artifactId><version>${xipki-common.version}</version>
       <exclusions><exclusion><groupId>com.zaxxer</groupId><artifactId>HikariCP</artifactId></exclusion></exclusions>
     </dependency>
     <dependency><groupId>org.xipki.crypto</groupId><artifactId>codec</artifactId><version>${xicrypto.version}</version></dependency>
     <dependency><groupId>org.xipki.crypto</groupId><artifactId>crypto-be-jdk</artifactId><version>${xicrypto.version}</version></dependency>
-    <dependency><groupId>org.xipki.util</groupId><artifactId>pkix</artifactId><version>${xiutil.version}</version></dependency>
+    <dependency><groupId>org.xipki.common</groupId><artifactId>pkix</artifactId><version>${xipki-common.version}</version></dependency>
     <dependency><groupId>org.mindrot</groupId><artifactId>jbcrypt</artifactId><version>0.4</version></dependency>
     <dependency><groupId>org.apache.tomcat.embed</groupId><artifactId>tomcat-embed-core</artifactId><version>10.1.61</version>
       <exclusions><exclusion><groupId>org.apache.tomcat</groupId><artifactId>tomcat-annotations-api</artifactId></exclusion></exclusions>

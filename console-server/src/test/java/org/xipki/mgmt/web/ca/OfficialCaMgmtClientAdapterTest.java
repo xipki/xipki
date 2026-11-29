@@ -84,7 +84,10 @@ class OfficialCaMgmtClientAdapterTest {
             "business-ca", null, from, to, CertListOrderBy.NOT_BEFORE_DESC, 100);
 
     assertEquals("business-ca", client.caName);
-    assertEquals(0, client.subject.size(), "An empty DN preserves XiPKI 7 match-all behavior");
+    assertEquals(
+        0,
+        client.subject.x509Name().size(),
+        "An empty DN preserves XiPKI 7 match-all behavior");
     assertEquals(org.xipki.ca.api.mgmt.CertListOrderBy.NOT_BEFORE_DESC, client.orderBy);
     assertEquals(100, client.limit);
     assertEquals(BigInteger.valueOf(42), result.get(0).getSerialNumber());
@@ -371,7 +374,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals("730d", result.base().maxValidity().toString());
     assertEquals(org.xipki.ca.api.mgmt.CaStatus.inactive, result.base().status());
     assertEquals(
-        org.xipki.ca.api.profile.ctrl.ValidityMode.CUTOFF, result.base().validityMode());
+        org.xipki.pkix.ca.ValidityMode.CUTOFF, result.base().validityMode());
     assertEquals(12, result.base().nextCrlNo());
     assertEquals(16, result.base().snSize());
     assertEquals(24, result.base().numCrls());
@@ -382,7 +385,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals(1, result.base().permissions().value());
     assertEquals(List.of("software-generator"), result.base().keypairGenNames());
     assertEquals("crl-signer", result.base().crlSignerName());
-    assertEquals(base.getCrlControl().getConf(), result.base().crlControl().getConf());
+    assertEquals(24, result.base().crlControl().intervalHours());
     assertEquals(base.getCtlogControl().getConf(), result.base().ctlogControl().getConf());
     assertEquals(
         base.getRevokeSuspendedControl().getConf(),
@@ -430,7 +433,7 @@ class OfficialCaMgmtClientAdapterTest {
     assertEquals("business-ca", result.ident().name());
     assertEquals(org.xipki.ca.api.mgmt.CaStatus.active, result.status());
     assertEquals("365d", result.maxValidity().toString());
-    assertEquals(org.xipki.ca.api.profile.ctrl.ValidityMode.BY_CA, result.validityMode());
+    assertEquals(org.xipki.pkix.ca.ValidityMode.BY_CA, result.validityMode());
     assertEquals(List.of("enroll_cert", "revoke_cert"), result.permissions());
     assertEquals(18, result.serialNoLen());
     assertEquals(12, result.numCrls());
@@ -822,14 +825,14 @@ class OfficialCaMgmtClientAdapterTest {
   private static final class CertificateListClient
       extends org.xipki.ca.mgmt.client.CaMgmtClient {
     private String caName;
-    private org.xipki.asn1.x500.X500Name subject;
+    private org.xipki.pkix.cert.NameVariant subject;
     private org.xipki.ca.api.mgmt.CertListOrderBy orderBy;
     private int limit;
 
     @Override
     public List<org.xipki.ca.api.mgmt.CertListInfo> listCertificates(
         String caName,
-        org.xipki.asn1.x500.X500Name subject,
+        org.xipki.pkix.cert.NameVariant subject,
         Instant validFrom,
         Instant validTo,
         org.xipki.ca.api.mgmt.CertListOrderBy orderBy,
@@ -856,7 +859,7 @@ class OfficialCaMgmtClientAdapterTest {
     CertificateLifecycleClient(byte[] encodedCertificate) throws Exception {
       var cert = org.xipki.pkix.util.X509Util.parseCert(encodedCertificate);
       certificate = new org.xipki.ca.api.mgmt.CertWithRevocationInfo();
-      certificate.setCert(new org.xipki.ca.api.CertWithDbId(cert));
+      certificate.setCert(new org.xipki.pkix.ca.CertWithDbId(cert));
       certificate.setCertprofile("tls-server");
       certificate.setRevInfo(
           new org.xipki.pkix.cert.CertRevocationInfo(
@@ -922,7 +925,7 @@ class OfficialCaMgmtClientAdapterTest {
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Cert generateCertificate(
+    public org.xipki.pkix.cert.CertVariant generateCertificate(
         String caName,
         String profileName,
         byte[] encodedCsr,
@@ -933,7 +936,7 @@ class OfficialCaMgmtClientAdapterTest {
       this.encodedCsr = encodedCsr;
       this.notBefore = notBefore;
       this.notAfter = notAfter;
-      return certificate;
+      return org.xipki.pkix.cert.CertVariant.ofX509(certificate);
     }
 
     @Override
@@ -952,7 +955,7 @@ class OfficialCaMgmtClientAdapterTest {
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Cert generateCrossCertificate(
+    public org.xipki.pkix.cert.CertVariant generateCrossCertificate(
         String caName,
         String profileName,
         byte[] encodedCsr,
@@ -965,7 +968,7 @@ class OfficialCaMgmtClientAdapterTest {
       this.encodedTargetCertificate = encodedTargetCert;
       this.notBefore = notBefore;
       this.notAfter = notAfter;
-      return certificate;
+      return org.xipki.pkix.cert.CertVariant.ofX509(certificate);
     }
   }
 
@@ -986,21 +989,21 @@ class OfficialCaMgmtClientAdapterTest {
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Crl generateCrlOnDemand(String caName) {
+    public org.xipki.pkix.cert.CrlVariant generateCrlOnDemand(String caName) {
       actions.add("generate:" + caName);
-      return crl;
+      return org.xipki.pkix.cert.CrlVariant.ofX509(crl);
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Crl getCrl(String caName, long crlNumber) {
+    public org.xipki.pkix.cert.CrlVariant getCrl(String caName, long crlNumber) {
       actions.add("get:" + caName + ":" + crlNumber);
-      return crl;
+      return org.xipki.pkix.cert.CrlVariant.ofX509(crl);
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Crl getCurrentCrl(String caName) {
+    public org.xipki.pkix.cert.CrlVariant getCurrentCrl(String caName) {
       actions.add("current:" + caName);
-      return crl;
+      return org.xipki.pkix.cert.CrlVariant.ofX509(crl);
     }
   }
 
@@ -1015,7 +1018,7 @@ class OfficialCaMgmtClientAdapterTest {
       base.setMaxValidity(org.xipki.util.conf.Validity.getInstance("365d"));
       base.setNextCrlNo(9);
       base.setCaUris(
-          new org.xipki.ca.api.mgmt.CaUris(
+          new org.xipki.pkix.ca.CaUris(
               List.of("https://ca.example.test/ca.crt"), null, null, null));
       ca =
           new org.xipki.ca.api.mgmt.entry.CaEntry(
@@ -1065,7 +1068,7 @@ class OfficialCaMgmtClientAdapterTest {
       var signer =
           new org.xipki.ca.api.mgmt.entry.SignerEntry(
               signerName, "PKCS12", "signer-conf", null);
-      signer.setCertificate(signerCertificate);
+      signer.setCertificate(org.xipki.pkix.cert.CertVariant.ofX509(signerCertificate));
       return signer;
     }
 
@@ -1306,16 +1309,17 @@ class OfficialCaMgmtClientAdapterTest {
 
   private static final class CaCertificateClient
       extends org.xipki.ca.mgmt.client.CaMgmtClient {
-    private final List<org.xipki.pkix.cert.X509Cert> certificates;
+    private final List<org.xipki.pkix.cert.CertVariant> certificates;
     private String requestedCa;
 
     CaCertificateClient(byte[] encodedCertificate) throws Exception {
       var certificate = org.xipki.pkix.util.X509Util.parseCert(encodedCertificate);
-      certificates = List.of(certificate, certificate);
+      var variant = org.xipki.pkix.cert.CertVariant.ofX509(certificate);
+      certificates = List.of(variant, variant);
     }
 
     @Override
-    public List<org.xipki.pkix.cert.X509Cert> getCaCerts(String caName) {
+    public List<org.xipki.pkix.cert.CertVariant> getCaCerts(String caName) {
       requestedCa = caName;
       return certificates;
     }
@@ -1335,7 +1339,7 @@ class OfficialCaMgmtClientAdapterTest {
     }
 
     @Override
-    public org.xipki.pkix.cert.X509Cert generateRootCa(
+    public org.xipki.pkix.cert.CertVariant generateRootCa(
         org.xipki.ca.api.mgmt.entry.CaEntry caEntry,
         String certprofileName,
         String subject,
@@ -1348,7 +1352,7 @@ class OfficialCaMgmtClientAdapterTest {
       this.serialNumber = serialNumber;
       this.notBefore = notBefore;
       this.notAfter = notAfter;
-      return certificate;
+      return org.xipki.pkix.cert.CertVariant.ofX509(certificate);
     }
   }
 }
