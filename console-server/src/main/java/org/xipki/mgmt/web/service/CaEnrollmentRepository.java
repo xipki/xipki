@@ -3,11 +3,15 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Jdbc;
+import org.xipki.mgmt.web.core.Json;
+import org.xipki.mgmt.web.dto.CaConfigurationRequest;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.*;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.CaConfigurationRequest;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Stores public operation metadata only. CAS protects each remote mutation boundary.

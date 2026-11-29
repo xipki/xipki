@@ -3,15 +3,16 @@
 
 package org.xipki.mgmt.web.audit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.Test;
+
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author palos.chen@trustasia.com

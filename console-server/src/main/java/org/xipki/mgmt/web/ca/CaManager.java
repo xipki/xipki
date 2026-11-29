@@ -3,13 +3,18 @@
 
 package org.xipki.mgmt.web.ca;
 
-import java.io.*;
+import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.mgmt.web.ca.Crypto.X509Crl;
+
+import javax.security.auth.x500.X500Principal;
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigInteger;
 import java.time.Instant;
-import java.util.*;
-import javax.security.auth.x500.X500Principal;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.Crypto.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Narrow XiPKI 7.0 management surface consumed by Console.

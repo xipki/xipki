@@ -3,12 +3,14 @@
 
 package org.xipki.mgmt.web.dto;
 
-import java.nio.charset.StandardCharsets;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.Crypto.*;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
+import org.xipki.mgmt.web.ca.CaDomain.CertRevocationInfo;
+import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * Certificate response DTO.

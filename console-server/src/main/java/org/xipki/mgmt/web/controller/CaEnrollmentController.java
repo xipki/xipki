@@ -4,11 +4,10 @@
 package org.xipki.mgmt.web.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.*;
 import org.xipki.mgmt.web.audit.AuditFilter;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.core.Reply;
+import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Action;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Certificate;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
@@ -17,6 +16,11 @@ import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Operation;
 import org.xipki.mgmt.web.service.CaEnrollmentService;
 import org.xipki.mgmt.web.service.CaKeyMaterialService;
+
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * @author palos.chen@trustasia.com

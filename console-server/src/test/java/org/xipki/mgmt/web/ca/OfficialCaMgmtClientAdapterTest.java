@@ -3,8 +3,9 @@
 
 package org.xipki.mgmt.web.ca;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
+import org.xipki.mgmt.web.ca.CaDomain.CertListOrderBy;
+import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -17,9 +18,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.CertListOrderBy;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Contract tests for the boundary between Console and XiPKI's official management client. */
 class OfficialCaMgmtClientAdapterTest {

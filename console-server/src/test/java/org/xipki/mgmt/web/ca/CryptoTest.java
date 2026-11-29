@@ -3,20 +3,30 @@
 
 package org.xipki.mgmt.web.ca;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.io.*;
-import java.math.BigInteger;
-import java.security.*;
-import java.security.interfaces.ECPublicKey;
-import java.security.spec.*;
-import java.util.*;
-import javax.security.auth.x500.X500Principal;
 import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
 import org.xipki.mgmt.web.ca.Crypto.EncodedKey;
 import org.xipki.mgmt.web.core.Upload;
 import org.xipki.mgmt.web.service.CertificateMaterial;
+
+import javax.security.auth.x500.X500Principal;
+import java.io.ByteArrayInputStream;
+import java.math.BigInteger;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPoint;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * @author palos.chen@trustasia.com

@@ -3,17 +3,28 @@
 
 package org.xipki.mgmt.web.service;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.lang.reflect.Proxy;
-import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Json;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.dto.CaConfigurationRequest;
+import org.xipki.mgmt.web.dto.CaDto;
+import org.xipki.mgmt.web.dto.CreateRootCaRequest;
+import org.xipki.mgmt.web.dto.QuickStartRequest;
+import org.xipki.mgmt.web.dto.QuickStartStatus;
+
+import java.lang.reflect.Proxy;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Verifies the deployment-wide Quick Start orchestration interface. */
 class QuickStartServiceTest {

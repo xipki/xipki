@@ -6,16 +6,26 @@ package org.xipki.mgmt.web.security;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.xipki.mgmt.web.audit.AuditEvent;
+import org.xipki.mgmt.web.audit.AuditService;
+import org.xipki.mgmt.web.core.AccessDeniedException;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Config;
+import org.xipki.mgmt.web.core.Jdbc;
+import org.xipki.mgmt.web.core.RequestContext;
+import org.xipki.mgmt.web.core.Transactions;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.util.*;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import org.xipki.mgmt.web.audit.*;
-import org.xipki.mgmt.web.core.*;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Opaque bearer tokens are only sent to the browser; the database stores their SHA-256 digest.

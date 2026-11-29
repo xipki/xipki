@@ -3,18 +3,31 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.mgmt.web.ca.Crypto;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.mgmt.web.ca.Crypto.X509Util;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.dto.CaKeyRequest;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.KeyStoreException;
+import java.security.PrivateKey;
+import java.security.SecureRandom;
+import java.security.Signature;
 import java.security.cert.Certificate;
 import java.security.spec.ECGenParameterSpec;
-import java.util.*;
-import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.*;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.CaKeyRequest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Creates canonical, in-memory signer configuration; never resolves client file references.

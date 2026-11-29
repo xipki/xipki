@@ -4,7 +4,6 @@
 package org.xipki.mgmt.web.dto;
 
 import java.util.List;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * Null means unchanged; destructive material replacement requires explicit consent.

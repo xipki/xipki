@@ -3,17 +3,24 @@
 
 package org.xipki.mgmt.web;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.core.Json;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Action;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Certificate;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
+import org.xipki.mgmt.web.dto.CaKeyRequest;
+import org.xipki.mgmt.web.dto.ProfileAssociationRequest;
+import org.xipki.mgmt.web.dto.RequestorAssociationRequest;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author palos.chen@trustasia.com

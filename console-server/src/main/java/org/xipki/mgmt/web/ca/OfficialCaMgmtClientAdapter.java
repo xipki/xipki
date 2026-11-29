@@ -3,6 +3,13 @@
 
 package org.xipki.mgmt.web.ca;
 
+import org.xipki.codec.json.JsonList;
+import org.xipki.codec.json.JsonMap;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.util.conf.Validity;
+
+import javax.security.auth.x500.X500Principal;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
@@ -16,37 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import javax.security.auth.x500.X500Principal;
-import org.xipki.codec.json.JsonList;
-import org.xipki.codec.json.JsonMap;
-import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
-import org.xipki.mgmt.web.ca.CaDomain.CaUris;
-import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaSystemStatus;
-import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertListOrderBy;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertRevocationInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithDbId;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
-import org.xipki.mgmt.web.ca.CaDomain.ChangeCaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CrlControl;
-import org.xipki.mgmt.web.ca.CaDomain.CrlReason;
-import org.xipki.mgmt.web.ca.CaDomain.CtlogControl;
-import org.xipki.mgmt.web.ca.CaDomain.KeypairGenEntry;
-import org.xipki.mgmt.web.ca.CaDomain.NameId;
-import org.xipki.mgmt.web.ca.CaDomain.Permissions;
-import org.xipki.mgmt.web.ca.CaDomain.PublisherEntry;
-import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.RevokeSuspendedControl;
-import org.xipki.mgmt.web.ca.CaDomain.SignerEntry;
-import org.xipki.mgmt.web.ca.CaDomain.ValidityMode;
-import org.xipki.util.conf.Validity;
 
 /**
  * Bridge from the Console management boundary to XiPKI's official client.

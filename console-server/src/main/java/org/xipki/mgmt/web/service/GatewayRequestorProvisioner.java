@@ -3,14 +3,23 @@
 
 package org.xipki.mgmt.web.service;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.cert.CertificateFactory;
-import java.util.*;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
+import org.xipki.mgmt.web.ca.CaDomain.PermissionConstants;
+import org.xipki.mgmt.web.ca.CaDomain.Permissions;
+import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
 import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.cert.CertificateFactory;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Owns the narrow authorization that lets the deployment-generated Gateway RA identity use a

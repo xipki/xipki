@@ -3,8 +3,6 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.core.*;
-
 /**
  * Write-only signer materials. Never serialize this DTO in a response or log.
  *

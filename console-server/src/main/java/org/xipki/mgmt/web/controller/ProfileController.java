@@ -3,16 +3,23 @@
 
 package org.xipki.mgmt.web.controller;
 
-import java.util.*;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.dto.ProfileAssociationRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Certificate profile management controller.

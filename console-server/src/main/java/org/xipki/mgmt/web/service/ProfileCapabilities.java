@@ -4,7 +4,6 @@
 package org.xipki.mgmt.web.service;
 
 import java.util.Set;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * Public, non-secret capabilities needed before a profile can issue a CA certificate.

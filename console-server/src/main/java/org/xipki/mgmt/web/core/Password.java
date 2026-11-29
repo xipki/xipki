@@ -3,12 +3,16 @@
 
 package org.xipki.mgmt.web.core;
 
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.util.*;
+import org.mindrot.jbcrypt.BCrypt;
+
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
-import org.mindrot.jbcrypt.BCrypt;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
 
 /**
  * New passwords use JDK PBKDF2; bounded BCrypt verification preserves existing accounts.

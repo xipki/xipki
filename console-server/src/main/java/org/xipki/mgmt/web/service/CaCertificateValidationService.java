@@ -3,15 +3,25 @@
 
 package org.xipki.mgmt.web.service;
 
-import java.security.MessageDigest;
-import java.security.cert.*;
-import java.time.Instant;
-import java.util.*;
 import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
 import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.ca.Crypto.*;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+
+import java.security.MessageDigest;
+import java.security.cert.CertPathValidator;
+import java.security.cert.CertificateFactory;
+import java.security.cert.PKIXParameters;
+import java.security.cert.TrustAnchor;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * Validates CA certificate material without network fetches or secret material.

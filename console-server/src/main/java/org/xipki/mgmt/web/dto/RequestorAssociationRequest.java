@@ -3,9 +3,11 @@
 
 package org.xipki.mgmt.web.dto;
 
+import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
+import org.xipki.mgmt.web.ca.CaDomain.Permissions;
+
 import java.util.List;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * @author palos.chen@trustasia.com

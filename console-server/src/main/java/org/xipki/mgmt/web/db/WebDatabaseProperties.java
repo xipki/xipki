@@ -3,10 +3,11 @@
 
 package org.xipki.mgmt.web.db;
 
+import org.xipki.mgmt.web.core.Config;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * @author palos.chen@trustasia.com

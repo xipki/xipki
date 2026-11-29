@@ -3,13 +3,18 @@
 
 package org.xipki.mgmt.web.security;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.Test;
+
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author palos.chen@trustasia.com

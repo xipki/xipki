@@ -3,8 +3,6 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.core.*;
-
 /**
  * Typed management requests reject misspelled or unsupported fields.
  *

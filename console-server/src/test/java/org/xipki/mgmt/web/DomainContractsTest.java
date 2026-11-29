@@ -3,23 +3,41 @@
 
 package org.xipki.mgmt.web;
 
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
+import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
+import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
+import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.dto.CaConfigurationRequest;
+import org.xipki.mgmt.web.dto.CaKeyRequest;
+import org.xipki.mgmt.web.service.CaConfigurationMapper;
+import org.xipki.mgmt.web.service.CaEnrollmentSubjectOrder;
+import org.xipki.mgmt.web.service.CaKeyMaterialService;
+import org.xipki.mgmt.web.service.CertificateMaterial;
+import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
+import org.xipki.mgmt.web.service.ProfileCapabilitiesService;
 
+import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.KeyStore;
 import java.time.Instant;
-import java.util.*;
-import javax.security.auth.x500.X500Principal;
-import org.junit.jupiter.api.Test;
-import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.core.ApiException;
-import org.xipki.mgmt.web.dto.*;
-import org.xipki.mgmt.web.service.*;
-import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Domain contract tests.

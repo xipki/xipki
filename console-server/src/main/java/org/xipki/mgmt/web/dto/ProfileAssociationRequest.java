@@ -3,9 +3,9 @@
 
 package org.xipki.mgmt.web.dto;
 
+import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
+
 import java.util.List;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * @author palos.chen@trustasia.com

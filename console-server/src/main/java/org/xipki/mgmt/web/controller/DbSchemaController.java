@@ -3,11 +3,11 @@
 
 package org.xipki.mgmt.web.controller;
 
-import java.util.Map;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.service.CaManagementService;
+
+import java.util.Map;
 
 /**
  * @author palos.chen@trustasia.com

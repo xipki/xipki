@@ -3,19 +3,25 @@
 
 package org.xipki.mgmt.web;
 
-import java.time.DateTimeException;
-import java.time.Instant;
-import java.util.*;
-import org.xipki.mgmt.web.controller.*;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.controller.AuditController;
+import org.xipki.mgmt.web.controller.AuthController;
+import org.xipki.mgmt.web.controller.RoleController;
+import org.xipki.mgmt.web.controller.UserController;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Routes;
 import org.xipki.mgmt.web.dto.IdentityRequests.Bindings;
 import org.xipki.mgmt.web.dto.IdentityRequests.Create;
 import org.xipki.mgmt.web.dto.IdentityRequests.Password;
 import org.xipki.mgmt.web.dto.IdentityRequests.Reauth;
 import org.xipki.mgmt.web.dto.IdentityRequests.Status;
 import org.xipki.mgmt.web.dto.IdentityRequests.Update;
+import org.xipki.mgmt.web.dto.RoleRequests;
 import org.xipki.mgmt.web.security.SessionManager;
+
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Auditable, explicit identity routes. All API paths also pass ManagementApiPolicy.

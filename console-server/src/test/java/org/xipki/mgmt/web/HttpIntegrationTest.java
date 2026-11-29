@@ -3,23 +3,47 @@
 
 package org.xipki.mgmt.web;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.net.*;
-import java.net.http.*;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.concurrent.atomic.*;
 import org.apache.catalina.startup.Tomcat;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.xipki.mgmt.web.Main.LiteServlet;
-import org.xipki.mgmt.web.audit.*;
-import org.xipki.mgmt.web.controller.*;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.db.*;
+import org.xipki.mgmt.web.audit.AuditEvent;
+import org.xipki.mgmt.web.audit.AuditService;
+import org.xipki.mgmt.web.audit.AuditTargetCapture;
+import org.xipki.mgmt.web.controller.AuthController;
+import org.xipki.mgmt.web.core.Config;
+import org.xipki.mgmt.web.core.DatabaseSource;
+import org.xipki.mgmt.web.core.Jdbc;
+import org.xipki.mgmt.web.core.Json;
+import org.xipki.mgmt.web.core.Password;
+import org.xipki.mgmt.web.core.RequestContext;
+import org.xipki.mgmt.web.core.Routes;
+import org.xipki.mgmt.web.core.Transactions;
+import org.xipki.mgmt.web.db.WebSchemaInitializer;
 import org.xipki.mgmt.web.dto.ApiResponse;
-import org.xipki.mgmt.web.security.*;
+import org.xipki.mgmt.web.security.AccountService;
+import org.xipki.mgmt.web.security.LoginThrottle;
+import org.xipki.mgmt.web.security.SessionManager;
+import org.xipki.mgmt.web.security.WebUserDetailsService;
+
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Real Tomcat, HTTP cookies/multipart, JDBC identities and audit; no production CA mutations.

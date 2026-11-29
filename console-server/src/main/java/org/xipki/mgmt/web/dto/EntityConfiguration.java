@@ -3,8 +3,6 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.core.*;
-
 /**
  * Whole-configuration replacement: never merge a stale secret read back into a write.
  *

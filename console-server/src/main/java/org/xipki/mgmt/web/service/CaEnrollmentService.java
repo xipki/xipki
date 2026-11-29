@@ -3,26 +3,39 @@
 
 package org.xipki.mgmt.web.service;
 
-import static org.xipki.mgmt.web.service.CaEnrollmentRepository.*;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.time.Instant;
-import java.util.*;
-import javax.security.auth.x500.X500Principal;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.*;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.ca.Crypto.Csr;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.core.Jdbc.DuplicateKeyException;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.core.Json;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Certificate;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
-import org.xipki.mgmt.web.security.*;
+import org.xipki.mgmt.web.dto.CaKeyRequest;
+import org.xipki.mgmt.web.security.AccessControl;
+import org.xipki.mgmt.web.security.AccountService;
+import org.xipki.mgmt.web.security.EnrollmentKeyStore;
+import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.CaKeyMaterialService.Material;
+
+import javax.security.auth.x500.X500Principal;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.time.Instant;
+import java.util.*;
+
+import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
+import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Operation;
+import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Status;
+import static org.xipki.mgmt.web.service.CaEnrollmentRepository.conflict;
 
 /**
  * Durable, explicitly resumed CA enrollment; no automatic replay of remote writes.

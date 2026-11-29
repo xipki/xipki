@@ -3,15 +3,15 @@
 
 package org.xipki.mgmt.web.service;
 
-import java.util.List;
-import java.util.Locale;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.CaDomain.*;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
-import org.xipki.mgmt.web.core.*;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest.CaUrisRequest;
 import org.xipki.util.conf.Validity;
+
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Explicit whitelist mapping; no generic JSON-to-engine configuration pass-through.

@@ -3,8 +3,6 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.core.*;
-
 /**
  * Generic DTO for entities with name/type/conf pattern: CertprofileEntry, PublisherEntry,
  * KeypairGenEntry, SignerEntry, RequestorEntry

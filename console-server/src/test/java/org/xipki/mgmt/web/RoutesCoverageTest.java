@@ -3,14 +3,19 @@
 
 package org.xipki.mgmt.web;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.core.Routes;
 import org.xipki.mgmt.web.core.Routes.Endpoint;
 import org.xipki.mgmt.web.security.ManagementApiPolicy;
 import org.xipki.mgmt.web.service.CaManagementService;
+
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author palos.chen@trustasia.com

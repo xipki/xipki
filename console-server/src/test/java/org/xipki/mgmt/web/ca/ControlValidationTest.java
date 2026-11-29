@@ -3,10 +3,13 @@
 
 package org.xipki.mgmt.web.ca;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CrlControl;
+import org.xipki.mgmt.web.ca.CaDomain.CtlogControl;
+import org.xipki.mgmt.web.ca.CaDomain.RevokeSuspendedControl;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * @author palos.chen@trustasia.com

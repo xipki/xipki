@@ -5,7 +5,6 @@ package org.xipki.mgmt.web.security;
 
 import java.io.Serializable;
 import java.util.Set;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * @author palos.chen@trustasia.com

@@ -3,12 +3,20 @@
 
 package org.xipki.mgmt.web.ca;
 
-import java.math.BigInteger;
-import java.time.Instant;
-import java.util.*;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.util.conf.Validity;
+
+import java.math.BigInteger;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Console's stable management data model. Official XiPKI types are isolated in

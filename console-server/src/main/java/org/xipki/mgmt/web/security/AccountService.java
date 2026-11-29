@@ -3,14 +3,27 @@
 
 package org.xipki.mgmt.web.security;
 
+import org.xipki.mgmt.web.audit.AuditService;
+import org.xipki.mgmt.web.core.AccessDeniedException;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Jdbc;
+import org.xipki.mgmt.web.core.Password;
+import org.xipki.mgmt.web.core.RequestContext;
+import org.xipki.mgmt.web.core.Transactions;
+import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
+
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.*;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import org.xipki.mgmt.web.audit.AuditService;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
 
 /**
  * @author palos.chen@trustasia.com

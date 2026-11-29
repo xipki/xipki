@@ -4,8 +4,13 @@
 package org.xipki.mgmt.web.security;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.*;
-import org.xipki.mgmt.web.core.*;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Explicit entry-point allowlist; object/profile/field checks remain at the business boundary.

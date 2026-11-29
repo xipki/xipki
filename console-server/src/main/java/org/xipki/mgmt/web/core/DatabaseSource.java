@@ -3,11 +3,13 @@
 
 package org.xipki.mgmt.web.core;
 
+import javax.sql.DataSource;
 import java.io.PrintWriter;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Properties;
 import java.util.logging.Logger;
-import javax.sql.DataSource;
 
 /**
  * The same bounded direct connections used by the original backend; no connection-pool framework.

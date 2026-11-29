@@ -3,10 +3,13 @@
 
 package org.xipki.mgmt.web.core;
 
-import java.sql.*;
-import java.util.function.*;
 import org.xipki.mgmt.web.core.Jdbc.DataAccessException;
 import org.xipki.mgmt.web.core.Jdbc.Transaction;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * One transaction per thread; nested operations participate and cannot hide a rollback.

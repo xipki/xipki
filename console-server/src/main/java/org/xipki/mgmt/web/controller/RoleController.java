@@ -3,13 +3,19 @@
 
 package org.xipki.mgmt.web.controller;
 
-import java.util.*;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.RoleRequests.Create;
 import org.xipki.mgmt.web.dto.RoleRequests.Update;
-import org.xipki.mgmt.web.security.*;
+import org.xipki.mgmt.web.security.PermissionCatalog;
 import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
+import org.xipki.mgmt.web.security.RoleCatalog;
+import org.xipki.mgmt.web.security.RoleDefinition;
+import org.xipki.mgmt.web.security.RoleService;
+import org.xipki.mgmt.web.security.RoleValidationException;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 
 /**
  * @author palos.chen@trustasia.com

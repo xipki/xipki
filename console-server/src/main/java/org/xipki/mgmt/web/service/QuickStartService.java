@@ -3,16 +3,34 @@
 
 package org.xipki.mgmt.web.service;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import javax.naming.ldap.Rdn;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
+import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
+import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
+import org.xipki.mgmt.web.ca.CaDomain.NameId;
 import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.core.*;
-import org.xipki.mgmt.web.dto.*;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Config;
+import org.xipki.mgmt.web.core.Json;
+import org.xipki.mgmt.web.dto.CaConfigurationRequest;
+import org.xipki.mgmt.web.dto.CaKeyRequest;
+import org.xipki.mgmt.web.dto.CreateRootCaRequest;
+import org.xipki.mgmt.web.dto.QuickStartRequest;
+import org.xipki.mgmt.web.dto.QuickStartStatus;
 import org.xipki.mgmt.web.dto.QuickStartStatus.State;
 import org.xipki.mgmt.web.dto.QuickStartStatus.Step;
+
+import javax.naming.ldap.Rdn;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Owns the complete Quick Start workflow behind a small idempotent interface. Progress is derived

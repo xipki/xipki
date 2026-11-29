@@ -3,20 +3,26 @@
 
 package org.xipki.mgmt.web;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.time.Instant;
-import java.util.*;
-import javax.security.auth.x500.X500Principal;
 import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.*;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.ca.Der;
 import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
+
+import javax.security.auth.x500.X500Principal;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Real signatures and PKIX validation, ported from the original backend regression tests.

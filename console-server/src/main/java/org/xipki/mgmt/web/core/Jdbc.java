@@ -3,10 +3,21 @@
 
 package org.xipki.mgmt.web.core;
 
-import java.sql.*;
-import java.time.Instant;
-import java.util.*;
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Parameterized JDBC operations; connections join the current local transaction.

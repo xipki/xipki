@@ -3,7 +3,9 @@
 
 package org.xipki.mgmt.web.security;
 
-import java.util.*;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable database identity. No serialized framework authentication state is accepted.

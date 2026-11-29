@@ -3,9 +3,10 @@
 
 package org.xipki.mgmt.web.controller;
 
-import java.io.IOException;
 import org.xipki.mgmt.web.ca.CaDomain.CaMgmtException;
 import org.xipki.mgmt.web.ca.CaManager;
+
+import java.io.IOException;
 
 /**
  * Coordinates a remote CA deletion with local authorization cleanup.

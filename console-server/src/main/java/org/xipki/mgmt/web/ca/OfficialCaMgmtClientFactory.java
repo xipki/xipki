@@ -3,11 +3,12 @@
 
 package org.xipki.mgmt.web.ca;
 
+import org.xipki.util.http.SslContextConfWrapper;
+
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Set;
-import org.xipki.util.http.SslContextConfWrapper;
 
 /** Creates the XiPKI-provided management client with Console transport security policy. */
 public final class OfficialCaMgmtClientFactory {

@@ -3,14 +3,18 @@
 
 package org.xipki.mgmt.web.dto;
 
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.Crypto.*;
-import org.xipki.mgmt.web.core.*;
+import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
+import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
+import org.xipki.mgmt.web.ca.CaDomain.CaStatus;
+import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
+
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * CA response DTO.

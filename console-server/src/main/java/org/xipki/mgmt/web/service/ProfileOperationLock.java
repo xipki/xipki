@@ -5,7 +5,6 @@ package org.xipki.mgmt.web.service;
 
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import org.xipki.mgmt.web.core.*;
 
 /**
  * Coordinates profile checks and engine writes within the single Web deployment.

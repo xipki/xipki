@@ -3,14 +3,14 @@
 
 package org.xipki.mgmt.web.service;
 
-import java.util.LinkedHashSet;
-import java.util.Set;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.mgmt.web.ca.CaDomain.*;
+import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
 import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.core.*;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
+
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Resolves capabilities from the actual XiPKI profile entry, never from its name.

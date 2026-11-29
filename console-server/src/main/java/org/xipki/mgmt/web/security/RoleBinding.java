@@ -4,8 +4,11 @@
 package org.xipki.mgmt.web.security;
 
 import java.io.Serializable;
-import java.util.*;
-import org.xipki.mgmt.web.core.*;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * @author palos.chen@trustasia.com

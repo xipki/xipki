@@ -3,9 +3,14 @@
 
 package org.xipki.mgmt.web.core;
 
-import java.util.*;
-import java.util.regex.Pattern;
 import org.xipki.codec.json.JsonParser;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Guards strict HTTP JSON syntax before XiPKI decoding; retains member names lost for nulls.

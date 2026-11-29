@@ -3,10 +3,19 @@
 
 package org.xipki.mgmt.web.controller;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.Test;
+import org.xipki.mgmt.web.ca.CaDomain.CertWithDbId;
+import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
+import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.mgmt.web.ca.CaManagerTestProxy;
+import org.xipki.mgmt.web.ca.Crypto;
+import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.security.AccessControl;
+import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
+import org.xipki.mgmt.web.security.CertificateOwnership;
+import org.xipki.mgmt.web.service.CaManagementService;
+
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.KeyPairGenerator;
@@ -17,16 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.ca.CaManagerTestProxy;
-import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.core.ApiException;
-import org.xipki.mgmt.web.security.AccessControl;
-import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
-import org.xipki.mgmt.web.security.CertificateOwnership;
-import org.xipki.mgmt.web.service.CaManagementService;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * @author palos.chen@trustasia.com

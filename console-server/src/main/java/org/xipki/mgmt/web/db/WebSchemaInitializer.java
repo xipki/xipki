@@ -3,16 +3,17 @@
 
 package org.xipki.mgmt.web.db;
 
+import org.xipki.mgmt.web.core.Password;
+import org.xipki.mgmt.web.security.BuiltinRoles;
+import org.xipki.mgmt.web.security.PermissionCatalog;
+
+import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
-import javax.sql.DataSource;
-import org.xipki.mgmt.web.core.Password;
-import org.xipki.mgmt.web.security.BuiltinRoles;
-import org.xipki.mgmt.web.security.PermissionCatalog;
 
 /** Installs and validates the Console database schema. */
 public class WebSchemaInitializer {

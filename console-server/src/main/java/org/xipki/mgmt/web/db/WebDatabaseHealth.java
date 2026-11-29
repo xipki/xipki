@@ -3,14 +3,15 @@
 
 package org.xipki.mgmt.web.db;
 
+import org.xipki.mgmt.web.core.Jdbc;
+import org.xipki.mgmt.web.core.Jdbc.DataAccessException;
+
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 import java.util.Set;
-import org.xipki.mgmt.web.core.Jdbc;
-import org.xipki.mgmt.web.core.Jdbc.DataAccessException;
 
 /** Performs non-mutating readiness checks against the current Console schema. */
 public final class WebDatabaseHealth {
