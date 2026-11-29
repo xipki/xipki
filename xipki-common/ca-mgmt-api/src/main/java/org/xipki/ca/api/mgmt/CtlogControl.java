@@ -156,9 +156,19 @@ public class CtlogControl implements JsonEncodable {
     return new JsonMap(confPairs().asMap());
   }
 
-  private static boolean getBoolean(ConfPairs pairs, String key, boolean defaultValue) {
+  private static boolean getBoolean(ConfPairs pairs, String key, boolean defaultValue)
+      throws InvalidConfException {
     String str = pairs.value(key);
-    boolean ret = StringUtil.isBlank(str) ? defaultValue : Boolean.parseBoolean(str);
+    boolean ret;
+    if (StringUtil.isBlank(str)) {
+      ret = defaultValue;
+    } else if ("true".equalsIgnoreCase(str.trim())) {
+      ret = true;
+    } else if ("false".equalsIgnoreCase(str.trim())) {
+      ret = false;
+    } else {
+      throw new InvalidConfException(key + " does not have boolean value: " + str);
+    }
     pairs.putPair(key, Boolean.toString(ret));
     return ret;
   } // method getBoolean

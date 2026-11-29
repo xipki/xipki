@@ -145,7 +145,16 @@ public class RevokeSuspendedControl implements JsonEncodable {
 
   private static boolean getBoolean(ConfPairs pairs, String key, boolean defaultValue) {
     String str = pairs.value(key);
-    boolean ret = StringUtil.isBlank(str) ? defaultValue : Boolean.parseBoolean(str);
+    boolean ret;
+    if (StringUtil.isBlank(str)) {
+      ret = defaultValue;
+    } else if ("true".equalsIgnoreCase(str.trim())) {
+      ret = true;
+    } else if ("false".equalsIgnoreCase(str.trim())) {
+      ret = false;
+    } else {
+      throw new IllegalArgumentException(key + " does not have boolean value: " + str);
+    }
     pairs.putPair(key, Boolean.toString(ret));
     return ret;
   }

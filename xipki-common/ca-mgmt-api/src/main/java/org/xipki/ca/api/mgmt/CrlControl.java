@@ -164,7 +164,11 @@ public class CrlControl implements JsonEncodable {
 
     String str = props.value(KEY_INVALIDITY_DATE);
     if (str != null) {
-      this.invalidityDateMode = TripleState.valueOf(str);
+      try {
+        this.invalidityDateMode = TripleState.valueOf(str.trim());
+      } catch (IllegalArgumentException ex) {
+        throw new InvalidConfException("invalid " + KEY_INVALIDITY_DATE + ": '" + str + "'");
+      }
     }
 
     this.excludeReason = getBoolean(props, KEY_EXCLUDE_REASON, false);
