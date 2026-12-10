@@ -56,6 +56,7 @@
   "Issued certificate maximum": "签发证书最长有效期",
   "days": "天",
   "Certificate profiles": "证书模板",
+  "TLS Server, TLS Client": "TLS 服务端、TLS 客户端",
   "Existing resources are never overwritten or deleted.": "系统不会覆盖或删除已有资源。",
   "I confirm creating and activating these resources.": "我确认创建并激活上述资源。"
 }

@@ -2,6 +2,7 @@
   "name": "xipki-console-ui",
   "private": true,
   "version": "1.0.0",
+  "author": "palos.chen@trustasia.com",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -10,8 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "format": "prettier --write 'src/**/*.{ts,tsx,css}'",
-    "format:check": "prettier --check 'src/**/*.{ts,tsx,css}'",
+    "format": "prettier --write 'src/**/*.{ts,tsx,css,json}' 'tests/*.mjs' vite.config.ts index.html package.json tsconfig.json .prettierrc.json",
+    "format:check": "prettier --check 'src/**/*.{ts,tsx,css,json}' 'tests/*.mjs' vite.config.ts index.html package.json tsconfig.json .prettierrc.json",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "preview": "vite preview"
   },

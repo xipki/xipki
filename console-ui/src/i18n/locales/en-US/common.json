@@ -12,6 +12,7 @@
   "Active CAs": "Active CAs",
   "Add": "Add",
   "Add {name}": "Add {name}",
+  "Advanced configuration contains invalid JSON": "Advanced configuration contains invalid JSON",
   "Advanced configuration must be a JSON object": "Advanced configuration must be a JSON object",
   "affiliationChanged": "affiliationChanged",
   "Allowed profiles": "Allowed profiles",

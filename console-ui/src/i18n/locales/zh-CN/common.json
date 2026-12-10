@@ -12,6 +12,7 @@
   "Active CAs": "已启动的 CA",
   "Add": "添加",
   "Add {name}": "添加 {name}",
+  "Advanced configuration contains invalid JSON": "高级配置的 JSON 语法有误",
   "Advanced configuration must be a JSON object": "高级配置必须是 JSON 对象",
   "affiliationChanged": "从属关系变更",
   "Allowed profiles": "允许的证书模板",

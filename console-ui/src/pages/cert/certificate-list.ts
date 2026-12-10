@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import dayjs, { type Dayjs } from 'dayjs'
 import type { CertificateQuery } from '../../api/cert'

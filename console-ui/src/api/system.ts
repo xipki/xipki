@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import api from './client'
 import type { ApiEnvelope, DashboardData, QuickStartRequest, QuickStartStatus } from '../types/api'

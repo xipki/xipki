@@ -57,6 +57,7 @@
   "Issued certificate maximum": "Issued certificate maximum",
   "days": "days",
   "Certificate profiles": "Certificate profiles",
+  "TLS Server, TLS Client": "TLS Server, TLS Client",
   "Existing resources are never overwritten or deleted.": "Existing resources are never overwritten or deleted.",
   "I confirm creating and activating these resources.": "I confirm creating and activating these resources."
 }

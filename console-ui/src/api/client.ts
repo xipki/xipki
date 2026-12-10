@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import axios, {
   type AxiosInstance,
@@ -31,7 +32,11 @@ function getCsrfToken(): Promise<CsrfToken> {
   if (csrfToken) return Promise.resolve(csrfToken)
   if (!csrfRequest) {
     csrfRequest = axios
-      .get<CsrfToken>('/api/auth/csrf', { withCredentials: true, timeout: requestTimeout })
+      .get<CsrfToken>('/api/auth/csrf', {
+        baseURL: document.baseURI,
+        withCredentials: true,
+        timeout: requestTimeout,
+      })
       .then(({ data }) => {
         csrfToken = data
         return data
@@ -44,13 +49,17 @@ function getCsrfToken(): Promise<CsrfToken> {
 }
 
 const api = axios.create({
-  baseURL: '',
+  baseURL: document.baseURI,
   withCredentials: true,
   timeout: requestTimeout,
   headers: { 'Content-Type': 'application/json' },
 })
 
-export const authApi = axios.create({ baseURL: '', withCredentials: true, timeout: requestTimeout })
+export const authApi = axios.create({
+  baseURL: document.baseURI,
+  withCredentials: true,
+  timeout: requestTimeout,
+})
 
 function isStateChanging(config: InternalAxiosRequestConfig) {
   return !['get', 'head', 'options'].includes((config.method || 'get').toLowerCase())

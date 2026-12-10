@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import { useContext, useEffect, useState } from 'react'
 import { RocketOutlined } from '@ant-design/icons'
@@ -233,7 +234,7 @@ export default function QuickStartWizard() {
                 397 {t('days')}
               </Descriptions.Item>
               <Descriptions.Item label={t('Certificate profiles')}>
-                TLS Server, TLS Client
+                {t('TLS Server, TLS Client')}
               </Descriptions.Item>
             </Descriptions>
             <Alert

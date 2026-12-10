@@ -1,10 +1,22 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import { useI18n } from '../../i18n'
 import React, { useContext, useEffect, useState } from 'react'
-import { Alert, Form, Input, Select, Upload, Button, Card, message, Typography, Tabs } from 'antd'
-import type { UploadFile } from 'antd'
+import {
+  Alert,
+  Form,
+  Input,
+  Select,
+  Upload,
+  Button,
+  Card,
+  message,
+  Typography,
+  Tabs,
+  type UploadFile,
+} from 'antd'
 import { UploadOutlined, ArrowLeftOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { canIssueFromCa, certApi, saveDownload } from '../../api/cert'

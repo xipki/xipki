@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import { useI18n } from '../../i18n'
 import { useEffect, useState } from 'react'
@@ -109,7 +110,7 @@ export default function CaCreate({
       onCreated(response.data.data.name)
     } catch (error: unknown) {
       if (!isFormValidationError(error) && !isHandledRequestError(error))
-        message.error(errorMessage(error, t('Operation failed')))
+        message.error(t(errorMessage(error, 'Operation failed')))
     } finally {
       setBusy(false)
     }

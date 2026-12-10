@@ -1,14 +1,16 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import api from './client'
+import { translateNotification as t } from '../i18n/locale'
 import type { ApiEnvelope, EntityPayload, EntityRecord, FormValues } from '../types/api'
 
 export function entityEditPayload(values: FormValues, editing: boolean): EntityPayload {
   const { name, type, base64Cert, conf, replaceConf } = values
   const payload: EntityPayload = {}
   if (!editing) {
-    if (typeof name !== 'string' || !name.trim()) throw new Error('A name is required')
+    if (typeof name !== 'string' || !name.trim()) throw new Error(t('A name is required'))
     payload.name = name
   }
   if (typeof type === 'string') payload.type = type
@@ -21,7 +23,7 @@ export function entityEditPayload(values: FormValues, editing: boolean): EntityP
       configuration?.includes('<redacted>') ||
       configuration?.includes('<sensitive>')
     ) {
-      throw new Error('Enter the complete configuration; masked values cannot be saved')
+      throw new Error(t('Enter the complete configuration; masked values cannot be saved'))
     }
     if (configuration !== undefined) payload.conf = configuration
     if (editing) payload.replaceConf = true

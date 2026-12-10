@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import { useI18n } from '../../i18n'
 import { Alert, Collapse, Form, Input, InputNumber, Select, Switch } from 'antd'
@@ -59,7 +60,12 @@ export function configValues(config: FormValues = {}) {
 }
 export function configuration(values: FormValues) {
   const advancedText = typeof values.advanced === 'string' ? values.advanced : ''
-  const advanced = advancedText.trim() ? JSON.parse(advancedText) : {}
+  let advanced: unknown
+  try {
+    advanced = advancedText.trim() ? JSON.parse(advancedText) : {}
+  } catch {
+    throw new Error('Advanced configuration contains invalid JSON')
+  }
   if (!advanced || Array.isArray(advanced) || typeof advanced !== 'object')
     throw new Error('Advanced configuration must be a JSON object')
   return {

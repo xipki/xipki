@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import api from './client'
 
@@ -49,7 +50,7 @@ export const certApi = {
   unsuspend: (ca: string, serial: string) => api.post(`${path(ca, serial)}/unsuspend`),
   remove: (ca: string, serial: string) => api.delete(path(ca, serial)),
   downloadUrl: (ca: string, serial: string, format = 'pem') =>
-    `${path(ca, serial)}/download?format=${encodeURIComponent(format)}`,
+    api.getUri({ url: `${path(ca, serial)}/download?format=${encodeURIComponent(format)}` }),
 }
 
 export function saveDownload(blob: Blob, filename: string) {

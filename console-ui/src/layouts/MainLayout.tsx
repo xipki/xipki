@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import { useI18n } from '../i18n'
 import React, { useEffect, useState } from 'react'
@@ -98,7 +99,7 @@ const MainLayout: React.FC<Props> = ({ children, user, onLogout }) => {
   useEffect(() => {
     let alive = true
     const check = () =>
-      fetch('/health/ready', { signal: AbortSignal.timeout(8000) })
+      fetch(new URL('health/ready', document.baseURI), { signal: AbortSignal.timeout(8000) })
         .then((response) => {
           if (alive) setCaAvailable(response.ok)
         })

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
+// Author: palos.chen@trustasia.com
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -10,7 +11,7 @@ import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={new URL(document.baseURI).pathname}>
       <I18nProvider>
         <App />
       </I18nProvider>
