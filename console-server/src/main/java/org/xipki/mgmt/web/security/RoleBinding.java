@@ -14,13 +14,8 @@ import java.util.TreeSet;
  * @author palos.chen@trustasia.com
  */
 public record RoleBinding(
-    String role,
-    String scope,
-    String caName,
-    String caFingerprint,
-    boolean allProfiles,
-    List<String> profiles,
-    RoleDefinition definition)
+    String role, String scope, String caName, String caFingerprint,
+    boolean allProfiles, List<String> profiles, RoleDefinition definition)
     implements Serializable {
   public RoleBinding {
     if (definition == null || !definition.name().equals(role) || definition.deleted()) {

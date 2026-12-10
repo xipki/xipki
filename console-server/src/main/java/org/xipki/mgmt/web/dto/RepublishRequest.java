@@ -9,9 +9,9 @@ import java.util.List;
  * @author palos.chen@trustasia.com
  */
 public class RepublishRequest extends StrictRequest {
-  public String caName;
-  public List<String> publisherNames;
-  public Integer numThreads = 5;
+  private String caName;
+  private List<String> publisherNames;
+  private Integer numThreads = 5;
 
   public String getCaName() {
     return caName;

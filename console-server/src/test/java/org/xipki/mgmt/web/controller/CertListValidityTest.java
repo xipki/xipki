@@ -5,16 +5,17 @@ package org.xipki.mgmt.web.controller;
 
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithDbId;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.CaManager;
+import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
 import org.xipki.mgmt.web.ca.CaManagerTestProxy;
-import org.xipki.mgmt.web.ca.Crypto;
 import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.dto.CertDto;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
 import org.xipki.mgmt.web.security.CertificateOwnership;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.mgmt.web.service.EnrollmentKeys;
+import org.xipki.pkix.ca.CertWithDbId;
 
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @author palos.chen@trustasia.com
  */
 class CertListValidityTest {
+
   @Test
   void ownCertificatesUseTheSameValidityWindowAsXiPki() throws Exception {
     Instant from = Instant.parse("2026-10-01T12:00:00Z");
@@ -73,17 +75,11 @@ class CertListValidityTest {
     var result =
         new CertController(service, access, ownership)
             .listCerts(
-                response(new HashMap<>()),
-                "running",
-                null,
-                from.toString(),
-                to.toString(),
-                "notBefore",
-                50,
-                true,
-                null);
+                response(new HashMap<>()), "running", null,
+                from.toString(), to.toString(),
+                "notBefore", 50, true, null);
 
-    assertEquals(List.of("1"), result.data.stream().map(cert -> cert.getSerialNumber()).toList());
+    assertEquals(List.of("1"), result.getData().stream().map(CertDto::getSerialNumber).toList());
   }
 
   @Test
@@ -93,10 +89,8 @@ class CertListValidityTest {
             Map.of(
                 BigInteger.ONE,
                 certificate(
-                    BigInteger.ONE,
-                    Instant.parse("2026-01-01T00:00:00Z"),
-                    Instant.parse("2027-01-01T00:00:00Z"),
-                    "CN=Alice")));
+                    BigInteger.ONE, Instant.parse("2026-01-01T00:00:00Z"),
+                    Instant.parse("2027-01-01T00:00:00Z"), "CN=Alice")));
     var service = new CaManagementService(client.manager());
     var access =
         new AccessControl(service) {
@@ -121,17 +115,11 @@ class CertListValidityTest {
     var result =
         new CertController(service, access, ownership)
             .listCerts(
-                response(new HashMap<>()),
-                "running",
-                "CN=Al*",
-                null,
-                null,
-                "notBefore",
-                50,
-                true,
-                null);
+                response(new HashMap<>()), "running", "CN=Al*",
+                null, null,
+                "notBefore", 50, true, null);
 
-    assertEquals(List.of("1"), result.data.stream().map(cert -> cert.getSerialNumber()).toList());
+    assertEquals(List.of("1"), result.getData().stream().map(CertDto::getSerialNumber).toList());
   }
 
   @Test
@@ -141,10 +129,8 @@ class CertListValidityTest {
             Map.of(
                 BigInteger.ONE,
                 certificate(
-                    BigInteger.ONE,
-                    Instant.parse("2026-01-01T00:00:00Z"),
-                    Instant.parse("2027-01-01T00:00:00Z"),
-                    "CN=Alice,OU=Engineering,O=Example")));
+                    BigInteger.ONE, Instant.parse("2026-01-01T00:00:00Z"),
+                    Instant.parse("2027-01-01T00:00:00Z"), "CN=Alice,OU=Engineering,O=Example")));
     var service = new CaManagementService(client.manager());
     var access =
         new AccessControl(service) {
@@ -169,17 +155,11 @@ class CertListValidityTest {
     var result =
         new CertController(service, access, ownership)
             .listCerts(
-                response(new HashMap<>()),
-                "running",
-                "CN=Alice,O=Example",
-                null,
-                null,
-                "notBefore",
-                50,
-                true,
-                null);
+                response(new HashMap<>()), "running", "CN=Alice,O=Example",
+                null, null,
+                "notBefore", 50, true, null);
 
-    assertEquals(List.of("1"), result.data.stream().map(cert -> cert.getSerialNumber()).toList());
+    assertEquals(List.of("1"), result.getData().stream().map(CertDto::getSerialNumber).toList());
   }
 
   @Test
@@ -189,10 +169,8 @@ class CertListValidityTest {
     var client =
         new Client(
             Map.of(
-                BigInteger.ONE,
-                certificate(BigInteger.ONE, from, to),
-                BigInteger.TWO,
-                certificate(BigInteger.TWO, from, to)));
+                BigInteger.ONE, certificate(BigInteger.ONE, from, to),
+                BigInteger.TWO, certificate(BigInteger.TWO, from, to)));
     var service = new CaManagementService(client.manager());
     var access =
         new AccessControl(service) {
@@ -226,7 +204,7 @@ class CertListValidityTest {
                 response(headers), "running", null, null, null, "notBefore", 50, false, null);
 
     assertEquals(
-        List.of("1", "2"), result.data.stream().map(cert -> cert.getSerialNumber()).toList());
+        List.of("1", "2"), result.getData().stream().map(CertDto::getSerialNumber).toList());
     assertEquals(null, headers.get("X-Next-Cursor"));
   }
 
@@ -260,15 +238,9 @@ class CertListValidityTest {
             () ->
                 new CertController(service, access, ownership)
                     .listCerts(
-                        response(new HashMap<>()),
-                        "running",
-                        null,
-                        null,
-                        null,
-                        "notBefore",
-                        50,
-                        false,
-                        null));
+                        response(new HashMap<>()), "running", null,
+                        null, null,
+                        "notBefore", 50, false, null));
 
     assertEquals(409, error.status());
     assertEquals(0, client.certReads);
@@ -282,8 +254,7 @@ class CertListValidityTest {
             Map.of(
                 serial,
                 certificate(
-                    serial,
-                    Instant.parse("2026-01-01T00:00:00Z"),
+                    serial, Instant.parse("2026-01-01T00:00:00Z"),
                     Instant.parse("2027-01-01T00:00:00Z"))));
     var service = new CaManagementService(client.manager());
     var access =
@@ -317,7 +288,7 @@ class CertListValidityTest {
       var result =
           controller.listCerts(
               response(headers), "running", null, null, null, "notBefore", 1, true, cursor);
-      found.addAll(result.data.stream().map(cert -> cert.getSerialNumber()).toList());
+      found.addAll(result.getData().stream().map(CertDto::getSerialNumber).toList());
       cursor = headers.get("X-Next-Cursor");
       pages++;
     } while (cursor != null);
@@ -329,8 +300,7 @@ class CertListValidityTest {
   private static HttpServletResponse response(Map<String, String> headers) {
     return (HttpServletResponse)
         Proxy.newProxyInstance(
-            CertListValidityTest.class.getClassLoader(),
-            new Class<?>[] {HttpServletResponse.class},
+            CertListValidityTest.class.getClassLoader(), new Class<?>[] {HttpServletResponse.class},
             (proxy, method, args) -> {
               if (method.getName().equals("setHeader")) {
                 headers.put((String) args[0], (String) args[1]);
@@ -348,9 +318,12 @@ class CertListValidityTest {
       BigInteger serial, Instant from, Instant to, String subject) throws Exception {
     var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     var cert =
-        Crypto.issue(
+        EnrollmentKeys.issue(
             keys.getPublic(), keys.getPrivate(), subject, subject, serial, from, to, List.of());
-    return new CertWithRevocationInfo(new CertWithDbId(cert), "test", null);
+    var info = new CertWithRevocationInfo();
+    info.setCert(new CertWithDbId(cert));
+    info.setCertprofile("test");
+    return info;
   }
 
   private static class Client {

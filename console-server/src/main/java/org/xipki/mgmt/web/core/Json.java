@@ -30,6 +30,9 @@ import java.util.*;
  * @author palos.chen@trustasia.com
  */
 public final class Json {
+  /** Opts in to binding JSON properties to the DTO's declared, mutable fields. */
+  public interface FieldMapped {}
+
   public static <T> T read(String text, Class<T> type) {
     try {
       Shape shape = JsonSyntax.validate(text);
@@ -202,9 +205,23 @@ public final class Json {
     }
     Object dto = cls.getDeclaredConstructor().newInstance();
     Map<String, Field> fields = new LinkedHashMap<>();
-    for (Field field : cls.getFields()) {
-      if (!Modifier.isStatic(field.getModifiers())) {
-        fields.put(field.getName(), field);
+    if (dto instanceof FieldMapped) {
+      // Inherited fields and defaults for absent properties are part of the JSON format.
+      for (Class<?> c = cls; FieldMapped.class.isAssignableFrom(c); c = c.getSuperclass()) {
+        for (Field field : c.getDeclaredFields()) {
+          int flags = field.getModifiers();
+          if (!field.isSynthetic() && !Modifier.isStatic(flags) && !Modifier.isFinal(flags)
+              && !Modifier.isTransient(flags)) {
+            field.setAccessible(true);
+            fields.putIfAbsent(field.getName(), field);
+          }
+        }
+      }
+    } else {
+      for (Field field : cls.getFields()) {
+        if (!Modifier.isStatic(field.getModifiers())) {
+          fields.put(field.getName(), field);
+        }
       }
     }
     for (var entry : map.entrySet()) {

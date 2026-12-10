@@ -13,12 +13,15 @@ import org.xipki.mgmt.web.dto.CaKeyRequest;
 import org.xipki.mgmt.web.dto.ProfileAssociationRequest;
 import org.xipki.mgmt.web.dto.RequestorAssociationRequest;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
+import org.xipki.mgmt.web.service.CaEnrollmentRepository.Operation;
+import org.xipki.mgmt.web.service.CaEnrollmentRepository.Status;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,42 +29,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class EnrollmentJsonCompatibilityTest {
+
   // Captured from the original backend's new ObjectMapper().writeValueAsString(Prepare),
   // including null properties and declaration order; existing idempotency hashes depend on it.
   private static final String LEGACY =
-      "{\"idempotencyKey\":\"existing-123\",\"purpose\":\"REGISTER_CA\",\"mode\":\"EXT"
-          + "ERNAL\",\"name\":\"subca\",\"parentCa\":null,\"profile\":null,\"subject\":\"CN=S"
-          + "ub, O=例子\",\"csr\":null,\"notBefore\":null,\"notAfter\":null,\"config\":{\"sta"
-          + "tus\":\"inactive\",\"acceptUnknownRevocation\":null,\"maxValidity\":null,\"s"
-          + "ignerType\":null,\"signerConf\":null,\"key\":null,\"replaceSigner\":null,\"r"
-          + "eplaceCertificates\":null,\"crlControl\":null,\"ctlogControl\":null,\"revo"
-          + "keSuspendedControl\":null,\"crlSignerName\":null,\"keypairGenNames\":null"
-          + ",\"saveCert\":true,\"saveKeypair\":null,\"validityMode\":null,\"permissions"
-          + "\":[\"enroll_cert\"],\"keepExpiredCertDays\":null,\"expirationPeriod\":null"
-          + ",\"extraControl\":null,\"caUris\":null,\"encodedCert\":null,\"encodedCertch"
-          + "ain\":null,\"numCrls\":null,\"serialNoLen\":16},\"key\":{\"mode\":\"pkcs11\",\"a"
-          + "lgorithm\":null,\"pkcs12\":null,\"password\":null,\"keyAlias\":null,\"signat"
-          + "ureAlgorithm\":null,\"module\":\"default\",\"slotIndex\":0,\"keyId\":null,\"ke"
-          + "yLabel\":\"CA-key\"}}";
+      "{\"idempotencyKey\":\"existing-123\",\"purpose\":\"REGISTER_CA\","
+          + "\"mode\":\"EXTERNAL\",\"name\":\"subca\",\"parentCa\":null,\"profile\":null,"
+          + "\"subject\":\"CN=Sub, O=例子\",\"csr\":null,\"notBefore\":null,\"notAfter\":null,"
+          + "\"config\":{\"status\":\"inactive\",\"acceptUnknownRevocation\":null,"
+          + "\"maxValidity\":null,\"signerType\":null,\"signerConf\":null,\"key\":null,"
+          + "\"replaceSigner\":null,\"replaceCertificates\":null,\"crlControl\":null,"
+          + "\"ctlogControl\":null,\"revokeSuspendedControl\":null,\"crlSignerName\":null,"
+          + "\"keypairGenNames\":null,\"saveCert\":true,\"saveKeypair\":null,"
+          + "\"validityMode\":null,\"permissions\":[\"enroll_cert\"],\"keepExpiredCertDays\":null,"
+          + "\"expirationPeriod\":null,\"extraControl\":null,\"caUris\":null,\"encodedCert\":null,"
+          + "\"encodedCertchain\":null,\"numCrls\":null,\"serialNoLen\":16},"
+          + "\"key\":{\"mode\":\"pkcs11\",\"algorithm\":null,\"pkcs12\":null,\"password\":null,"
+          + "\"keyAlias\":null,\"signatureAlgorithm\":null,\"module\":\"default\",\"slotIndex\":0,"
+          + "\"keyId\":null,\"keyLabel\":\"CA-key\"}}";
 
   @Test
   void enrollmentHashInputMatchesLegacyJacksonIncludingNullsAndOrder() {
     var p = new Prepare();
-    p.idempotencyKey = "existing-123";
-    p.purpose = "REGISTER_CA";
-    p.mode = "EXTERNAL";
-    p.name = "subca";
-    p.subject = "CN=Sub, O=例子";
-    p.config = new CaConfigurationRequest();
-    p.config.status = "inactive";
-    p.config.saveCert = true;
-    p.config.permissions = List.of("enroll_cert");
-    p.config.serialNoLen = 16;
-    p.key = new CaKeyRequest();
-    p.key.mode = "pkcs11";
-    p.key.module = "default";
-    p.key.slotIndex = 0;
-    p.key.keyLabel = "CA-key";
+    p.setIdempotencyKey("existing-123");
+    p.setPurpose("REGISTER_CA");
+    p.setMode("EXTERNAL");
+    p.setName("subca");
+    p.setSubject("CN=Sub, O=例子");
+    p.setConfig(new CaConfigurationRequest());
+    p.getConfig().setStatus("inactive");
+    p.getConfig().setSaveCert(true);
+    p.getConfig().setPermissions(List.of("enroll_cert"));
+    p.getConfig().setSerialNoLen(16);
+    p.setKey(new CaKeyRequest());
+    p.getKey().setMode("pkcs11");
+    p.getKey().setModule("default");
+    p.getKey().setSlotIndex(0);
+    p.getKey().setKeyLabel("CA-key");
     assertEquals(LEGACY, Json.write(p));
     assertArrayEquals(LEGACY.getBytes(StandardCharsets.UTF_8), Json.bytes(p));
   }
@@ -73,20 +77,42 @@ class EnrollmentJsonCompatibilityTest {
             "{\"name\":\"subca\",\"mode\":\"ONLINE\",\"certificateChain\":[\"issuer\"],"
                 + "\"config\":{\"status\":\"inactive\"},\"acceptUnknownRevocation\":true}",
             Data.class);
-    assertEquals("subca", data.name);
-    assertEquals(List.of("issuer"), data.certificateChain);
-    assertEquals("inactive", data.config.status);
-    assertTrue(data.acceptUnknownRevocation);
+    assertEquals("subca", data.getName());
+    assertEquals(List.of("issuer"), data.getCertificateChain());
+    assertEquals("inactive", data.getConfig().getStatus());
+    assertTrue(data.isAcceptUnknownRevocation());
     var restored = Json.read(Json.write(data), Data.class);
-    assertEquals(data.certificateChain, restored.certificateChain);
+    assertEquals(Json.write(data), Json.write(restored));
     var action = Json.read("{\"version\":7,\"certificate\":\"cert\"}", Certificate.class);
-    assertEquals(7L, action.version);
-    assertEquals("cert", action.certificate);
+    assertEquals(7L, action.getVersion());
+    assertEquals("cert", action.getCertificate());
     assertThrows(
         IllegalArgumentException.class, () -> Json.read("{\"version\":\"7\"}", Action.class));
     assertThrows(
         IllegalArgumentException.class,
         () -> Json.read("{\"signerConfig\":null}", CaConfigurationRequest.class));
+  }
+
+  @Test
+  void persistedAndReturnedMetadataKeepLegacyFieldOrderAndDefaults() {
+    var data = Json.read("{}", Data.class);
+    data.setName("subca");
+    String expected = "{\"name\":\"subca\",\"mode\":null,\"parentCa\":null,"
+        + "\"parentFingerprint\":null,\"profile\":null,\"profileHash\":null,\"csr\":null,"
+        + "\"csrFingerprint\":null,\"subjectKeyFingerprint\":null,\"notBefore\":null,"
+        + "\"notAfter\":null,\"certificate\":null,\"diagnostic\":null,\"stage\":null,"
+        + "\"keyType\":null,\"module\":null,\"keyId\":null,\"keyLabel\":null,"
+        + "\"signatureAlgorithm\":null,\"slotIndex\":null,\"issuedSubject\":null,"
+        + "\"issuedIssuer\":null,\"issuedNotBefore\":null,\"issuedNotAfter\":null,"
+        + "\"issuedPathLength\":null,\"certificateChain\":[],\"config\":null,"
+        + "\"acceptUnknownRevocation\":false}";
+    assertEquals(expected, Json.write(data));
+    var operation = new Operation("id", 1L, "REGISTER_CA", Status.PREPARED, 1L, data);
+    String response = "{\"operationId\":\"id\",\"ownerId\":1,\"purpose\":\"REGISTER_CA\","
+        + "\"status\":\"PREPARED\",\"version\":1,\"data\":" + expected + "}";
+    assertEquals(response, Json.write(operation));
+    assertNull(Json.read("{\"certificateChain\":null}", Data.class).getCertificateChain());
+    assertThrows(IllegalArgumentException.class, () -> Json.read("{\"typo\":null}", Data.class));
   }
 
   @Test

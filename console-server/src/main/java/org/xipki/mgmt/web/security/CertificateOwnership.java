@@ -34,22 +34,14 @@ public class CertificateOwnership {
         "INSERT INTO"
             + " web_certificate_owner(ca_name,ca_fingerprint,serial_number,user_id,profile_name)"
             + " VALUES (?,?,?,?,?)",
-        ca.name(),
-        ca.fingerprint(),
-        serial,
-        AccountService.principal().id(),
-        profile);
+        ca.name(), ca.fingerprint(), serial, AccountService.principal().id(), profile);
   }
 
   public boolean owns(CaIdentity ca, String serial) {
     return jdbc.queryForObject(
             "SELECT COUNT(*) FROM web_certificate_owner WHERE ca_name=? AND ca_fingerprint=? AND"
                 + " serial_number=? AND user_id=?",
-            Integer.class,
-            ca.name(),
-            ca.fingerprint(),
-            serial,
-            AccountService.principal().id())
+            Integer.class, ca.name(), ca.fingerprint(), serial, AccountService.principal().id())
         == 1;
   }
 
@@ -60,11 +52,7 @@ public class CertificateOwnership {
     return jdbc.queryForList(
         "SELECT serial_number FROM web_certificate_owner WHERE ca_name=? AND ca_fingerprint=? AND"
             + " user_id=? ORDER BY issued_at DESC,serial_number LIMIT ?",
-        String.class,
-        ca.name(),
-        ca.fingerprint(),
-        AccountService.principal().id(),
-        limit);
+        String.class, ca.name(), ca.fingerprint(), AccountService.principal().id(), limit);
   }
 
   public Page page(CaIdentity ca, String cursor) {
@@ -80,12 +68,8 @@ public class CertificateOwnership {
               ca.name(), ca.fingerprint(), AccountService.principal().id(), PAGE_SIZE + 1
             }
             : new Object[] {
-              ca.name(),
-              ca.fingerprint(),
-              AccountService.principal().id(),
-              Timestamp.from(after.issuedAt()),
-              Timestamp.from(after.issuedAt()),
-              after.serial(),
+              ca.name(), ca.fingerprint(), AccountService.principal().id(),
+              Timestamp.from(after.issuedAt()), Timestamp.from(after.issuedAt()), after.serial(),
               PAGE_SIZE + 1
             };
     List<Entry> rows =
@@ -126,7 +110,7 @@ public class CertificateOwnership {
           value.substring(colon + 1),
           Instant.ofEpochMilli(Long.parseLong(value.substring(0, colon))));
     } catch (RuntimeException ex) {
-      throw new IllegalArgumentException("Invalid certificate cursor");
+      throw new IllegalArgumentException("Invalid certificate cursor", ex);
     }
   }
 }

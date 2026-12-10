@@ -26,12 +26,8 @@ public final class DefaultRoles {
         "USER_ADMIN",
         PermissionCatalog.closure(
             Set.of(
-                "USER_CREATE",
-                "USER_UPDATE",
-                "USER_STATUS_UPDATE",
-                "USER_PASSWORD_RESET",
-                "USER_SESSION_REVOKE",
-                "ROLE_READ")));
+                "USER_CREATE", "USER_UPDATE", "USER_STATUS_UPDATE", "USER_PASSWORD_RESET",
+                "USER_SESSION_REVOKE", "ROLE_READ")));
     var ca = new TreeSet<String>();
     PermissionCatalog.entries().stream()
         .filter(
@@ -46,10 +42,7 @@ public final class DefaultRoles {
         "CERT_OPERATOR",
         PermissionCatalog.closure(
             Set.of(
-                "CERT_REVOKE",
-                "CERT_SUSPEND",
-                "CERT_UNSUSPEND",
-                "CRL_GENERATE",
+                "CERT_REVOKE", "CERT_SUSPEND", "CERT_UNSUSPEND", "CRL_GENERATE",
                 "CERT_REPUBLISH")));
     roles.put("AUDITOR", PermissionCatalog.closure(Set.of("AUDIT_EXPORT", "AUDIT_CONTEXT_READ")));
     roles.put("VIEWER", Set.of("CA_READ", "CRL_READ"));

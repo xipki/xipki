@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class PasswordUpgradeDatabaseTest {
+
   private static Jdbc jdbc;
   private static WebUserDetailsService users;
   private static AccountService accounts;
@@ -50,8 +51,7 @@ class PasswordUpgradeDatabaseTest {
                 + "xipki_web_lite_tests"));
     var source =
         new DatabaseSource(
-            url,
-            System.getenv().getOrDefault("WEB_LITE_TEST_DB_USER", "root"),
+            url, System.getenv().getOrDefault("WEB_LITE_TEST_DB_USER", "root"),
             Objects.requireNonNull(System.getenv("WEB_LITE_TEST_DB_PASSWORD")));
     new WebSchemaInitializer(source, "lite-bootstrap", "lite bootstrap test password")
         .ensureCurrent();
@@ -66,8 +66,7 @@ class PasswordUpgradeDatabaseTest {
     String name = "legacy-" + UUID.randomUUID();
     jdbc.update(
         "INSERT INTO web_user(username,password_hash,password_change_required) VALUES (?,?,FALSE)",
-        name,
-        LEGACY);
+        name, LEGACY);
     return users.loadUserByUsername(name);
   }
 
@@ -102,15 +101,12 @@ class PasswordUpgradeDatabaseTest {
       String replacement = new Password().encode("Changed password 123");
       jdbc.update(
           "UPDATE web_user SET password_hash=?,auth_version=auth_version+1 WHERE id=?",
-          replacement,
-          user.id());
+          replacement, user.id());
       assertThrows(ApiException.class, () -> accounts.upgradePasswordAfterLogin(user, "password"));
       assertEquals(replacement, users.loadUserByUsername(user.getUsername()).getPassword());
       jdbc.update(
           "UPDATE web_user SET password_hash=?,auth_version=?,enabled=FALSE WHERE id=?",
-          LEGACY,
-          user.authVersion(),
-          user.id());
+          LEGACY, user.authVersion(), user.id());
       assertThrows(ApiException.class, () -> accounts.upgradePasswordAfterLogin(user, "password"));
       assertEquals(LEGACY, users.loadUserByUsername(user.getUsername()).getPassword());
     } finally {

@@ -34,23 +34,17 @@ public class RoleCatalog {
                       jdbc.queryForList(
                           "SELECT p.code FROM web_role_permission rp JOIN web_permission p ON"
                               + " p.id=rp.permission_id WHERE rp.role_id=?",
-                          String.class,
-                          rs.getLong("id")));
+                          String.class, rs.getLong("id")));
               permissions.forEach(PermissionCatalog::get);
               // Recovery authority is reserved; editable roles always use persisted grants.
               if ("SUPER_ADMIN".equals(rs.getString("name"))) {
                 permissions = new TreeSet<>(PermissionCatalog.codes());
               }
               return new RoleDefinition(
-                  rs.getString("name"),
-                  rs.getString("display_name"),
-                  rs.getString("description"),
+                  rs.getString("name"), rs.getString("display_name"), rs.getString("description"),
                   rs.getString("role_type"),
-                  rs.getBoolean("builtin"),
-                  rs.getBoolean("enabled"),
-                  rs.getBoolean("deleted"),
-                  rs.getLong("revision"),
-                  permissions);
+                  rs.getBoolean("builtin"), rs.getBoolean("enabled"), rs.getBoolean("deleted"),
+                  rs.getLong("revision"), permissions);
             },
             name);
     if (rows.isEmpty()) {

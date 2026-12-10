@@ -53,11 +53,7 @@ public final class SessionManager {
     long recentAt;
 
     Session(
-        SessionManager owner,
-        String hash,
-        String csrf,
-        Long userId,
-        long authVersion,
+        SessionManager owner, String hash, String csrf, Long userId, long authVersion,
         long recentAt) {
       this.owner = owner;
       this.hash = hash;
@@ -72,7 +68,15 @@ public final class SessionManager {
     this(jdbc, users, config, new AuditService(jdbc));
   }
 
+  private final String cookiePath;
+
   public SessionManager(Jdbc jdbc, WebUserDetailsService users, Config config, AuditService audit) {
+    this(jdbc, users, config, audit, "");
+  }
+
+  public SessionManager(
+      Jdbc jdbc, WebUserDetailsService users, Config config, AuditService audit, String context) {
+    cookiePath = context.isEmpty() ? "/" : context;
     this.jdbc = jdbc;
     this.users = users;
     this.audit = audit;
@@ -102,11 +106,8 @@ public final class SessionManager {
                 + " WHERE token_hash=?",
             (rs, n) ->
                 new Object[] {
-                  rs.getObject("user_id"),
-                  rs.getLong("auth_version"),
-                  rs.getString("csrf_token"),
-                  rs.getLong("last_access_ms"),
-                  rs.getLong("recent_auth_ms")
+                  rs.getObject("user_id"), rs.getLong("auth_version"), rs.getString("csrf_token"),
+                  rs.getLong("last_access_ms"), rs.getLong("recent_auth_ms")
                 },
             digest);
     if (rows.isEmpty()) {
@@ -135,9 +136,7 @@ public final class SessionManager {
             "UPDATE lite_session s SET last_access_ms=? WHERE token_hash=? AND last_access_ms>? AND"
                 + " EXISTS (SELECT 1 FROM web_user u WHERE u.id=s.user_id AND u.enabled=TRUE AND"
                 + " u.auth_version=s.auth_version)",
-            now,
-            digest,
-            now - IDLE)
+            now, digest, now - IDLE)
         != 1) {
       clearCookie(response);
       return null;
@@ -183,8 +182,7 @@ public final class SessionManager {
           var versions =
               jdbc.queryForList(
                   "SELECT auth_version FROM web_user WHERE id=? AND enabled=TRUE FOR UPDATE",
-                  Long.class,
-                  principal.id());
+                  Long.class, principal.id());
           if (versions.isEmpty() || versions.get(0) != principal.authVersion()) {
             throw new ApiException(401, "Invalid credentials");
           }
@@ -211,26 +209,13 @@ public final class SessionManager {
     Objects.requireNonNull(principal, "principal");
     String bearer = token(), digest = hash(bearer), csrf = token();
     long now = System.currentTimeMillis();
-    Session state =
-        new Session(
-            this,
-            digest,
-            csrf,
-            principal.id(),
-            principal.authVersion(),
-            now);
+    Session state = new Session(this, digest, csrf, principal.id(), principal.authVersion(), now);
     jdbc.update(
         "INSERT INTO"
             + " lite_session(token_hash,user_id,auth_version,csrf_token,created_ms,"
             + "last_access_ms,recent_auth_ms)"
             + " VALUES (?,?,?,?,?,?,?)",
-        digest,
-        state.userId,
-        state.authVersion,
-        csrf,
-        now,
-        now,
-        state.recentAt);
+        digest, state.userId, state.authVersion, csrf, now, now, state.recentAt);
     request.setAttribute(SESSION, state);
     setCookie(response, bearer, -1);
     return state;
@@ -246,9 +231,7 @@ public final class SessionManager {
             "UPDATE lite_session s SET recent_auth_ms=? WHERE token_hash=? AND last_access_ms>? AND"
                 + " EXISTS (SELECT 1 FROM web_user u WHERE u.id=s.user_id AND u.enabled=TRUE AND"
                 + " u.auth_version=s.auth_version)",
-            now,
-            state.hash,
-            now - IDLE)
+            now, state.hash, now - IDLE)
         != 1) {
       throw new AccessDeniedException("Session expired");
     }
@@ -325,7 +308,7 @@ public final class SessionManager {
         COOKIE
             + "="
             + value
-            + "; Path=/; HttpOnly; SameSite=Lax"
+            + "; Path=" + cookiePath + "; HttpOnly; SameSite=Lax"
             + (secure ? "; Secure" : "")
             + (age == 0 ? "; Max-Age=0" : ""));
   }
@@ -368,20 +351,10 @@ public final class SessionManager {
                       + " ORDER BY s.last_access_ms LIMIT 200 FOR UPDATE",
                   System.currentTimeMillis() - IDLE);
           for (var row : rows) {
-            audit.record(
-                new AuditEvent(
-                    (String) row.get("username"),
-                    null,
-                    null,
-                    UUID.randomUUID().toString(),
-                    null,
-                    null,
-                    "SESSION_EXPIRED",
-                    "SUCCESS",
-                    null,
-                    0,
-                    "session",
-                    (String) row.get("token_hash")));
+            audit.record(new AuditEvent(
+                (String) row.get("username"), null, null, UUID.randomUUID().toString(),
+                null, null, "SESSION_EXPIRED", "SUCCESS", null, 0,
+                "session", (String) row.get("token_hash")));
             jdbc.update("DELETE FROM lite_session WHERE token_hash=?", row.get("token_hash"));
           }
         });

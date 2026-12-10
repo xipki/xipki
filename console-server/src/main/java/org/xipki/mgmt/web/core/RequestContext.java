@@ -25,6 +25,10 @@ public final class RequestContext {
     return state == null ? null : state.request();
   }
 
+  public static String path(HttpServletRequest request) {
+    return request.getRequestURI().substring(request.getContextPath().length());
+  }
+
   public static WebPrincipal principal() {
     State state = CURRENT.get();
     return state == null ? null : state.principal();

@@ -4,6 +4,7 @@
 package org.xipki.mgmt.web.security;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.xipki.mgmt.web.core.RequestContext;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -163,7 +164,7 @@ public final class ManagementApiPolicy {
   }
 
   public static boolean authorized(HttpServletRequest request, WebPrincipal principal) {
-    var rule = match(request.getMethod(), request.getRequestURI());
+    var rule = match(request.getMethod(), RequestContext.path(request));
     if (rule == null) {
       return false;
     }
@@ -171,9 +172,9 @@ public final class ManagementApiPolicy {
     // including super administrators and already-authenticated calls to public API routes.
     if (principal != null
         && principal.passwordChangeRequired()
-        && request.getRequestURI().startsWith("/api/")
+        && RequestContext.path(request).startsWith("/api/")
         && !Set.of("/api/auth/me", "/api/auth/csrf", "/api/auth/password", "/api/auth/logout")
-            .contains(request.getRequestURI())) {
+            .contains(RequestContext.path(request))) {
       return false;
     }
     if (rule.publicEntry()) {
@@ -217,7 +218,7 @@ public final class ManagementApiPolicy {
     if (captured instanceof Collection<?> values) {
       return String.join(",", values.stream().map(Object::toString).sorted().toList());
     }
-    var rule = match(request.getMethod(), request.getRequestURI());
+    var rule = match(request.getMethod(), RequestContext.path(request));
     if (rule == null || rule.anyPermission().size() != 1) {
       return "";
     }

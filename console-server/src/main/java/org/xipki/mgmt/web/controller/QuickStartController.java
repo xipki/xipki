@@ -12,7 +12,11 @@ import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.service.QuickStartService;
 
-/** Exposes the deployment-wide Quick Start workflow only to the built-in super administrator. */
+/**
+ * Exposes the deployment-wide Quick Start workflow only to the built-in super administrator.
+ *
+ * @author palos.chen@trustasia.com
+ */
 public final class QuickStartController {
   private final QuickStartService service;
   private final AccessControl access;

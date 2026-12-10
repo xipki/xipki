@@ -3,10 +3,10 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 
 import java.util.LinkedHashSet;
@@ -30,13 +30,13 @@ public class ProfileCapabilitiesService {
     }
     try {
       CertprofileEntry entry = manager.getCertprofile(profileName);
-      if (entry == null || entry.isFaulty()) {
+      if (entry == null || entry.faulty()) {
         return unknown("Unknown or faulty certificate profile");
       }
-      if (!"xijson".equalsIgnoreCase(entry.getType())) {
+      if (!"xijson".equalsIgnoreCase(entry.type())) {
         return unknown("Profile type does not expose a supported certificate level");
       }
-      JsonMap root = JsonParser.parseMap(entry.getConf(), false);
+      JsonMap root = JsonParser.parseMap(entry.conf(), false);
       String rawLevel = root.getString("certLevel");
       if (rawLevel == null) {
         rawLevel = "";
@@ -73,9 +73,7 @@ public class ProfileCapabilitiesService {
         algorithms.addAll(root.getList("keyAlgorithms").toStringList());
       }
       return new ProfileCapabilities(
-          level,
-          pathLen,
-          Set.copyOf(algorithms),
+          level, pathLen, Set.copyOf(algorithms),
           level == CertLevel.UNKNOWN ? "Unsupported or missing certLevel" : null);
     } catch (Exception ex) {
       return unknown("Certificate profile configuration is invalid");

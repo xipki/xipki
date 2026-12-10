@@ -37,20 +37,12 @@ public class AuditService {
         VALUES (COALESCE(?, (SELECT id FROM web_user WHERE username=?)),
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)
         """,
-        event.actorUserId(),
-        limit(event.actorUsername(), 128),
-        limit(event.actorUsername(), 128),
-        limit(event.sourceIp(), 64),
-        limit(event.requestId(), 128),
-        limit(event.httpMethod(), 16),
-        limit(event.requestPath(), 512),
-        limit(event.action(), 128),
-        limit(event.result(), 32),
-        limit(event.failureCategory(), 128),
+        event.actorUserId(), limit(event.actorUsername(), 128), limit(event.actorUsername(), 128),
+        limit(event.sourceIp(), 64), limit(event.requestId(), 128),
+        limit(event.httpMethod(), 16), limit(event.requestPath(), 512),
+        limit(event.action(), 128), limit(event.result(), 32), limit(event.failureCategory(), 128),
         event.durationMs(),
-        limit(event.resourceType(), 128),
-        limit(event.resourceId(), 255),
-        event.permissionCodes());
+        limit(event.resourceType(), 128), limit(event.resourceId(), 255), event.permissionCodes());
   }
 
   /** Called inside the identity mutation's transaction; never receives passwords or hashes. */
@@ -89,8 +81,7 @@ public class AuditService {
         actor.id(), actor.getUsername(),
         http == null ? null : http.getRemoteAddr(),
         http == null ? null : http.getAttribute(RequestIdFilter.ATTRIBUTE),
-        http == null ? null : http.getMethod(),
-        http == null ? null : http.getRequestURI(),
+        http == null ? null : http.getMethod(), http == null ? null : http.getRequestURI(),
         resourceType, resourceId, action, json, permissions);
   }
 

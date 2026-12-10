@@ -3,6 +3,7 @@
 
 package org.xipki.mgmt.web.ca;
 
+import org.xipki.ca.mgmt.client.CaMgmtClient;
 import org.xipki.util.http.SslContextConfWrapper;
 
 import java.net.HttpURLConnection;
@@ -10,7 +11,11 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.Set;
 
-/** Creates the XiPKI-provided management client with Console transport security policy. */
+/**
+ * Creates the XiPKI-provided management client with Console transport security policy.
+ *
+ * @author palos.chen@trustasia.com
+ */
 public final class OfficialCaMgmtClientFactory {
   private static final String CONNECT_TIMEOUT = "sun.net.client.defaultConnectTimeout";
   private static final String READ_TIMEOUT = "sun.net.client.defaultReadTimeout";
@@ -20,10 +25,10 @@ public final class OfficialCaMgmtClientFactory {
    * Creates and initializes an official XiPKI CA management client using the dedicated management
    * identity. Redirects are disabled process-wide because the official client does not expose its
    * connection object, and following a redirect could replay a mutation or disclose the client
-   * identity to another endpoint. The Console is a standalone process, so this is also the desired
-   * policy for its other server-side HTTP clients.
+   * identity to another endpoint. The Console deployment uses a dedicated servlet container
+   * process for these JVM-wide transport settings.
    */
-  public static org.xipki.ca.mgmt.client.CaMgmtClient create(
+  public static CaMgmtClient create(
       String address, Path keyStore, char[] password, Path trustAnchors) throws Exception {
     URI uri = URI.create(address.endsWith("/") ? address : address + "/");
     if (!"https".equalsIgnoreCase(uri.getScheme())
@@ -54,7 +59,7 @@ public final class OfficialCaMgmtClientFactory {
     ssl.setSslTrustanchors(Set.of(trustAnchors.toString()));
     ssl.setSslHostnameVerifier("default");
 
-    var client = new org.xipki.ca.mgmt.client.CaMgmtClient();
+    var client = new CaMgmtClient();
     client.init(ssl, uri.toString());
     client.initIfNotDone();
     return client;

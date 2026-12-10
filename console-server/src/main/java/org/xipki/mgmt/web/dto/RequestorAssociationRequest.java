@@ -4,8 +4,8 @@
 package org.xipki.mgmt.web.dto;
 
 import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
 import org.xipki.util.misc.NameId;
 
 import java.util.List;
@@ -14,9 +14,9 @@ import java.util.List;
  * @author palos.chen@trustasia.com
  */
 public class RequestorAssociationRequest extends StrictRequest {
-  public List<String> permissions = List.of("all");
-  public List<String> profiles = List.of("all");
-  public boolean confirmNonAtomic;
+  private List<String> permissions = List.of("all");
+  private List<String> profiles = List.of("all");
+  private boolean confirmNonAtomic;
 
   public List<String> getPermissions() {
     return permissions;
@@ -58,7 +58,7 @@ public class RequestorAssociationRequest extends StrictRequest {
       }
       return new CaHasRequestorEntry(new NameId(null, name), parsed, profiles);
     } catch (IllegalArgumentException | InvalidConfException ex) {
-      throw new IllegalArgumentException("Invalid permissions");
+      throw new IllegalArgumentException("Invalid permissions", ex);
     }
   }
 }

@@ -3,7 +3,7 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
+import org.xipki.ca.api.mgmt.CaProfileEntry;
 
 import java.util.List;
 
@@ -11,7 +11,7 @@ import java.util.List;
  * @author palos.chen@trustasia.com
  */
 public class ProfileAssociationRequest extends StrictRequest {
-  public List<String> aliases = List.of();
+  private List<String> aliases = List.of();
 
   public List<String> getAliases() {
     return aliases;

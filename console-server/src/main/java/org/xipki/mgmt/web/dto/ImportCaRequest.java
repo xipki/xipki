@@ -8,12 +8,6 @@ import java.util.List;
 /**
  * @author palos.chen@trustasia.com
  */
-public class ImportCaRequest extends StrictRequest {
-  public String name;
-  public String certificate;
-  public List<String> certificateChain;
-  public Long nextCrlNo;
-  public CaConfigurationRequest config;
-  public CaKeyRequest key;
-  public Boolean acceptUnknownRevocation;
-}
+public record ImportCaRequest(String name, String certificate, List<String> certificateChain,
+    Long nextCrlNo, CaConfigurationRequest config, CaKeyRequest key,
+    Boolean acceptUnknownRevocation) {}

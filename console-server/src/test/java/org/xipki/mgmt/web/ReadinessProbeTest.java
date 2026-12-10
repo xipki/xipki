@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class ReadinessProbeTest {
+
   @Test
   void cachesSuccessAndFailureUntilTheNextRefresh() {
     var now = new AtomicLong();
@@ -31,9 +32,7 @@ class ReadinessProbeTest {
               checks.incrementAndGet();
               return ready.get();
             },
-            () -> true,
-            Duration.ofSeconds(5),
-            now::get);
+            () -> true, Duration.ofSeconds(5), now::get);
 
     assertTrue(probe.isReady());
     ready.set(false);
@@ -63,9 +62,7 @@ class ReadinessProbeTest {
               }
               return true;
             },
-            () -> true,
-            Duration.ofSeconds(5),
-            System::nanoTime);
+            () -> true, Duration.ofSeconds(5), System::nanoTime);
     var first = new Thread(probe::isReady);
     first.start();
     try {

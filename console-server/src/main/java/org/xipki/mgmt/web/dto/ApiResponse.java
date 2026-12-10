@@ -8,9 +8,9 @@ package org.xipki.mgmt.web.dto;
  */
 public class ApiResponse<T> {
 
-  public boolean success;
-  public T data;
-  public String error;
+  private boolean success;
+  private T data;
+  private String error;
 
   public static <T> ApiResponse<T> ok(T data) {
     ApiResponse<T> resp = new ApiResponse<>();

@@ -10,15 +10,8 @@ import java.util.Set;
  * @author palos.chen@trustasia.com
  */
 public record RoleDefinition(
-    String name,
-    String displayName,
-    String description,
-    String scope,
-    boolean builtin,
-    boolean enabled,
-    boolean deleted,
-    long revision,
-    Set<String> permissions)
+    String name, String displayName, String description, String scope,
+    boolean builtin, boolean enabled, boolean deleted, long revision, Set<String> permissions)
     implements Serializable {
   public RoleDefinition {
     permissions = Set.copyOf(permissions);

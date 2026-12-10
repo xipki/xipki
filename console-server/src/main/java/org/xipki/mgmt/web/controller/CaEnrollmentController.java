@@ -43,9 +43,9 @@ public class CaEnrollmentController {
   }
 
   public ApiResponse<Operation> prepare(Prepare body, HttpServletRequest request) throws Exception {
-    AuditTargetCapture.identify(request, "name", body.name);
-    AuditTargetCapture.identify(request, "ca", body.parentCa);
-    AuditTargetCapture.identify(request, "profile", body.profile);
+    AuditTargetCapture.identify(request, "name", body.getName());
+    AuditTargetCapture.identify(request, "ca", body.getParentCa());
+    AuditTargetCapture.identify(request, "profile", body.getProfile());
     var op = service.prepare(body);
     AuditTargetCapture.identify(request, "operation", op.operationId());
     return ApiResponse.ok(op);
@@ -60,13 +60,13 @@ public class CaEnrollmentController {
         .contentType("application/pkcs10")
         .header("Content-Disposition", "attachment; filename=ca-request.csr")
         .header("Cache-Control", "no-store")
-        .body(Base64.getDecoder().decode(service.get(id).data().csr));
+        .body(Base64.getDecoder().decode(service.get(id).data().getCsr()));
   }
 
   public ApiResponse<Operation> issue(String id, Action body, HttpServletRequest request)
       throws Exception {
     intent(id, request);
-    return outcome(service.issueOnline(id, body.version), request);
+    return outcome(service.issueOnline(id, body.getVersion()), request);
   }
 
   public ApiResponse<Operation> certificate(String id, Certificate body, HttpServletRequest request)
@@ -78,7 +78,7 @@ public class CaEnrollmentController {
   public ApiResponse<Operation> register(String id, Action body, HttpServletRequest request)
       throws Exception {
     intent(id, request);
-    return outcome(service.register(id, body.version), request);
+    return outcome(service.register(id, body.getVersion()), request);
   }
 
   public ApiResponse<Operation> reconcile(String id, Reconcile body, HttpServletRequest request)
@@ -86,35 +86,37 @@ public class CaEnrollmentController {
     intent(id, request);
     return outcome(
         service.reconcile(
-            id, body.version, Boolean.TRUE.equals(body.confirmRegistrationNotCompleted)),
+            id, body.getVersion(), Boolean.TRUE.equals(body.getConfirmRegistrationNotCompleted())),
         request);
   }
 
   public ApiResponse<Operation> cancel(String id, Action body, HttpServletRequest request)
       throws Exception {
     intent(id, request);
-    return outcome(service.cancel(id, body.version), request);
+    return outcome(service.cancel(id, body.getVersion()), request);
   }
 
   private void intent(String id, HttpServletRequest request) throws Exception {
     var op = service.get(id);
-    AuditTargetCapture.identify(request, "parentFingerprint", op.data().parentFingerprint);
-    if (op.data().certificate != null) {
+    var data = op.data();
+    AuditTargetCapture.identify(request, "parentFingerprint", data.getParentFingerprint());
+    if (data.getCertificate() != null) {
       AuditTargetCapture.identify(request, "certificateFingerprint",
           CaCertificateValidationService.fingerprint(
-              CaKeyMaterialService.certificate(op.data().certificate)));
+              CaKeyMaterialService.certificate(data.getCertificate())));
     }
     audit.captureEnrollment(
-        request, id, op.purpose(), op.data().parentCa, op.data().profile, op.data().name);
+        request, id, op.purpose(), data.getParentCa(), data.getProfile(), data.getName());
   }
 
   private ApiResponse<Operation> outcome(Operation op, HttpServletRequest request) {
-    AuditTargetCapture.identify(request, "parentFingerprint", op.data().parentFingerprint);
-    if (op.data().certificate != null) {
+    var data = op.data();
+    AuditTargetCapture.identify(request, "parentFingerprint", data.getParentFingerprint());
+    if (data.getCertificate() != null) {
       try {
         AuditTargetCapture.identify(request, "certificateFingerprint",
             CaCertificateValidationService.fingerprint(
-                CaKeyMaterialService.certificate(op.data().certificate)));
+                CaKeyMaterialService.certificate(data.getCertificate())));
       } catch (Exception ignored) {
         /* Public damaged material remains available for reconciliation. */
       }

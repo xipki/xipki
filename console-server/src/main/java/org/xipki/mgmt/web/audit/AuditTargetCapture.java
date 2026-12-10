@@ -5,6 +5,7 @@ package org.xipki.mgmt.web.audit;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.RequestContext;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
 import org.xipki.mgmt.web.dto.CreateRootCaRequest;
@@ -51,8 +52,8 @@ public final class AuditTargetCapture {
   }
 
   public void captureParameters(HttpServletRequest request) {
-    if (!request.getRequestURI().startsWith("/api/cert")
-        && !request.getRequestURI().startsWith("/api/crl")) {
+    if (!RequestContext.path(request).startsWith("/api/cert")
+        && !RequestContext.path(request).startsWith("/api/crl")) {
       return;
     }
     for (String key : Set.of("ca", "profile")) {
@@ -66,7 +67,7 @@ public final class AuditTargetCapture {
 
   public Object captureBody(HttpServletRequest req, Object body) {
     if (body instanceof Prepare e) {
-      captureEnrollment(req, null, e.purpose, e.parentCa, e.profile, e.name);
+      captureEnrollment(req, null, e.getPurpose(), e.getParentCa(), e.getProfile(), e.getName());
       return body;
     }
     if (body instanceof CaConfigurationRequest config) {
@@ -74,19 +75,19 @@ public final class AuditTargetCapture {
     } else if (body instanceof NameTypeConfDto e) {
       identify(req, "name", e.getName());
     } else if (body instanceof CreateRootCaRequest e) {
-      identify(req, "name", e.name);
-      identify(req, "profile", e.profile);
+      identify(req, "name", e.getName());
+      identify(req, "profile", e.getProfile());
     } else if (body instanceof QuickStartRequest e) {
-      identify(req, "name", e.caName);
+      identify(req, "name", e.getCaName());
     } else if (body instanceof ImportCaRequest e) {
-      identify(req, "name", e.name);
+      identify(req, "name", e.name());
     } else if (body instanceof KeyCertDownloadRequest e) {
       identify(req, "ca", e.getCa());
       identify(req, "profile", e.getProfile());
     } else if (body instanceof RepublishRequest e) {
       identify(req, "caName", e.getCaName());
     } else if (body instanceof Map<?, ?> values) {
-      if (req.getRequestURI().matches("/api/cert/[^/]+/[^/]+/revoke")) {
+      if (RequestContext.path(req).matches("/api/cert/[^/]+/[^/]+/revoke")) {
         try {
           var reason = CrlReason.forNameOrText(
               values.get("reason") instanceof String s ? s : "unspecified");
@@ -95,13 +96,13 @@ public final class AuditTargetCapture {
               Set.of(reason == CrlReason.CERTIFICATE_HOLD ? "CERT_SUSPEND" : "CERT_REVOKE"));
         } catch (IllegalArgumentException ignored) {
         }
-      } else if (req.getRequestURI().equals("/api/ca/aliases")) {
+      } else if (RequestContext.path(req).equals("/api/ca/aliases")) {
         for (String field : List.of("alias", "caName")) {
           if (values.get(field) instanceof String value) {
             identify(req, field, value);
           }
         }
-      } else if (req.getRequestURI().equals("/api/dbschema")
+      } else if (RequestContext.path(req).equals("/api/dbschema")
           && values.get("name") instanceof String name) {
         identify(req, "name", name);
       }
@@ -135,7 +136,7 @@ public final class AuditTargetCapture {
       audit.record(
           AuditFilter.event(request, AuditFilter.actor(), "ATTEMPT", null, System.nanoTime()));
     } catch (RuntimeException ex) {
-      throw new ApiException(503, "Audit storage temporarily unavailable");
+      throw new ApiException(503, "Audit storage temporarily unavailable", ex);
     }
   }
 }

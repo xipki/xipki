@@ -25,13 +25,9 @@ public final class AuditFilter {
   private static final String INITIAL_ACTOR = AuditFilter.class.getName() + ".initialActor";
   private static final Set<String> GET_DOWNLOAD_ROUTES =
       Set.of(
-          "/api/audit/export",
-          "/api/system/export",
-          "/api/ca/{name}/certificates",
-          "/api/ca-enrollments/{id}/csr",
-          "/api/cert/{ca}/{serial}/download",
-          "/api/crl/{ca}/current",
-          "/api/crl/{ca}/{number}");
+          "/api/audit/export", "/api/system/export", "/api/ca/{name}/certificates",
+          "/api/ca-enrollments/{id}/csr", "/api/cert/{ca}/{serial}/download",
+          "/api/crl/{ca}/current", "/api/crl/{ca}/{number}");
   private final AuditService audit;
 
   public AuditFilter(AuditService audit) {
@@ -39,7 +35,7 @@ public final class AuditFilter {
   }
 
   private static boolean audited(HttpServletRequest req) {
-    String path = req.getRequestURI();
+    String path = RequestContext.path(req);
     if (!path.startsWith("/api/") || path.equals("/api/auth/csrf")) {
       return false;
     }
@@ -86,7 +82,7 @@ public final class AuditFilter {
       audit.record(event);
     } catch (RuntimeException ex) {
       throw new ApiException(503,
-          "Audit storage temporarily unavailable; verify operation result before retry");
+          "Audit storage temporarily unavailable; verify operation result before retry", ex);
     }
   }
 
@@ -97,10 +93,10 @@ public final class AuditFilter {
 
   public static AuditEvent event(
       HttpServletRequest request, String actor, String result, String failure, long start) {
-    var rule = ManagementApiPolicy.match(request.getMethod(), request.getRequestURI());
-    String action = request.getMethod() + " " +
-                    (rule == null ? request.getRequestURI() : rule.path());
-    String[] parts = request.getRequestURI().split("/");
+    String path = RequestContext.path(request);
+    var rule = ManagementApiPolicy.match(request.getMethod(), path);
+    String action = request.getMethod() + " " + (rule == null ? path : rule.path());
+    String[] parts = path.split("/");
     String type = parts.length > 2 ? parts[2] : "api";
     var identifiers = new TreeMap<String, String>();
     // Do not parse multipart/form data here: authentication and size gates run before it.
@@ -110,7 +106,7 @@ public final class AuditFilter {
 
     identifiers.putAll(AuditTargetCapture.identifiers(request));
     if (Set.of("profile", "publisher", "requestor").contains(type)
-        && request.getRequestURI().matches("/api/[^/]+/(?:[^/]+/)?ca/[^/]+(?:/associations)?")) {
+        && path.matches("/api/[^/]+/(?:[^/]+/)?ca/[^/]+(?:/associations)?")) {
       type = "ca-" + type + "-association";
     } else if (type.equals("users")) {
       type = "user";
@@ -119,11 +115,11 @@ public final class AuditFilter {
     }
 
     String id = identifiers.entrySet().stream()
-            .map(e -> e.getKey() + "=" + e.getValue())
-            .collect(Collectors.joining(","));
+        .map(e -> e.getKey() + "=" + e.getValue())
+        .collect(Collectors.joining(","));
     return new AuditEvent(actor, null, request.getRemoteAddr(),
         (String) request.getAttribute(RequestIdFilter.ATTRIBUTE),
-        request.getMethod(), request.getRequestURI(), action, result, failure,
+        request.getMethod(), RequestContext.path(request), action, result, failure,
         (System.nanoTime() - start) / 1_000_000, type, id,
         ManagementApiPolicy.permissionCodes(request));
   }

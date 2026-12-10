@@ -4,7 +4,7 @@
 package org.xipki.mgmt.web.controller;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.KeypairGenEntry;
+import org.xipki.ca.api.mgmt.entry.KeypairGenEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.EntityConfiguration;
@@ -48,9 +48,9 @@ public class KeypairGenController {
 
   private static NameTypeConfDto toDto(KeypairGenEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getName());
-    dto.setType(entry.getType());
-    EntityConfiguration.read(dto, entry.getConf(), false);
+    dto.setName(entry.name());
+    dto.setType(entry.type());
+    EntityConfiguration.read(dto, entry.conf(), false);
     dto.setFaulty(entry.faulty());
     return dto;
   }

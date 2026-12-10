@@ -13,23 +13,17 @@ import java.sql.Statement;
 import java.util.Map;
 import java.util.Set;
 
-/** Performs non-mutating readiness checks against the current Console schema. */
+/**
+ * Performs non-mutating readiness checks against the current Console schema.
+ *
+ * @author palos.chen@trustasia.com
+ */
 public final class WebDatabaseHealth {
   static final Set<String> TABLES =
       Set.of(
-          "web_schema_version",
-          "web_user",
-          "web_role",
-          "web_permission",
-          "web_role_permission",
-          "web_audit_event",
-          "web_authorization_lock",
-          "web_role_binding",
-          "web_binding_profile",
-          "web_certificate_owner",
-          "web_login_throttle",
-          "web_ca_enrollment",
-          "lite_session");
+          "web_schema_version", "web_user", "web_role", "web_permission", "web_role_permission",
+          "web_audit_event", "web_authorization_lock", "web_role_binding", "web_binding_profile",
+          "web_certificate_owner", "web_login_throttle", "web_ca_enrollment", "lite_session");
 
   private static final Map<String, String> REQUIRED_COLUMNS =
       Map.ofEntries(

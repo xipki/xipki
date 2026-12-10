@@ -4,11 +4,9 @@
 package org.xipki.mgmt.web.service;
 
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
-import org.xipki.mgmt.web.ca.Crypto.X509Util;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaKeyRequest;
+import org.xipki.pkix.cert.CertVariant;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,18 +44,18 @@ public class CaKeyMaterialService {
 
   public CaKeyMaterialService() {}
 
-  public Material prepare(CaKeyRequest request, X509Cert expected, boolean allowGenerate) {
-    if (request == null || request.mode == null) {
+  public Material prepare(CaKeyRequest request, CertVariant expected, boolean allowGenerate) {
+    if (request == null || request.getMode() == null) {
       throw new IllegalArgumentException("Signer material required");
     }
     try {
-      if ("pkcs11".equals(request.mode)) {
+      if ("pkcs11".equals(request.getMode())) {
         return pkcs11(request);
       }
       KeyStore store;
       char[] inputPassword;
-      if ("generate".equals(request.mode) && allowGenerate) {
-        String algorithm = Objects.requireNonNullElse(request.algorithm, "RSA3072");
+      if ("generate".equals(request.getMode()) && allowGenerate) {
+        String algorithm = Objects.requireNonNullElse(request.getAlgorithm(), "RSA3072");
         KeyPairGenerator generator;
         if (Set.of("RSA2048", "RSA3072", "RSA4096").contains(algorithm)) {
           generator = KeyPairGenerator.getInstance("RSA");
@@ -74,14 +72,12 @@ public class CaKeyMaterialService {
         store = KeyStore.getInstance("PKCS12");
         store.load(null, inputPassword);
         store.setKeyEntry(
-            "main",
-            pair.getPrivate(),
-            inputPassword,
-            new Certificate[] {Crypto.placeholder(pair).toJceCert()});
-      } else if ("pkcs12".equals(request.mode)) {
-        inputPassword = Objects.requireNonNullElse(request.password, "").toCharArray();
+            "main", pair.getPrivate(), inputPassword,
+            new Certificate[] {CertificateMaterial.toJceCert(EnrollmentKeys.placeholder(pair))});
+      } else if ("pkcs12".equals(request.getMode())) {
+        inputPassword = Objects.requireNonNullElse(request.getPassword(), "").toCharArray();
         store = KeyStore.getInstance("PKCS12");
-        store.load(new ByteArrayInputStream(decode(request.pkcs12)), inputPassword);
+        store.load(new ByteArrayInputStream(decode(request.getPkcs12())), inputPassword);
       } else {
         throw new IllegalArgumentException("Unsupported signer mode");
       }
@@ -98,7 +94,7 @@ public class CaKeyMaterialService {
                       }
                     })
                 .toList();
-        String alias = request.keyAlias;
+        String alias = request.getKeyAlias();
         if (alias == null || alias.isBlank()) {
           if (aliases.size() != 1) {
             throw new IllegalArgumentException("Select a key alias");
@@ -117,7 +113,7 @@ public class CaKeyMaterialService {
           throw new IllegalArgumentException("Key certificate required");
         }
         String algorithm =
-            signatureAlgorithm(privateKey.getAlgorithm(), request.signatureAlgorithm);
+            signatureAlgorithm(privateKey.getAlgorithm(), request.getSignatureAlgorithm());
         Signature signature = Signature.getInstance(algorithm);
         byte[] challenge = new byte[32];
         new SecureRandom().nextBytes(challenge);
@@ -125,7 +121,8 @@ public class CaKeyMaterialService {
         signature.update(challenge);
         byte[] proof = signature.sign();
         signature.initVerify(
-            expected == null ? certificate.getPublicKey() : expected.getPublicKey());
+            expected == null ? certificate.getPublicKey()
+                : CertificateMaterial.toJceCert(expected).getPublicKey());
         signature.update(challenge);
         if (!signature.verify(proof)) {
           throw new IllegalArgumentException("CA key does not match certificate");
@@ -154,7 +151,7 @@ public class CaKeyMaterialService {
     } catch (ApiException | IllegalArgumentException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid CA signer material");
+      throw new IllegalArgumentException("Invalid CA signer material", ex);
     }
   }
 
@@ -172,15 +169,16 @@ public class CaKeyMaterialService {
     return algorithm;
   }
 
-  public Material complete(String canonicalConf, X509Cert certificate, List<X509Cert> issuers) {
+  public Material complete(
+      String canonicalConf, CertVariant certificate, List<CertVariant> issuers) {
     try {
       var pairs = new ConfPairs(canonicalConf);
       var input = new CaKeyRequest();
-      input.mode = "pkcs12";
-      input.pkcs12 = pairs.value("keystore").substring(7);
-      input.password = pairs.value("password");
-      input.keyAlias = "main";
-      input.signatureAlgorithm = pairs.value("algo");
+      input.setMode("pkcs12");
+      input.setPkcs12(pairs.value("keystore").substring(7));
+      input.setPassword(pairs.value("password"));
+      input.setKeyAlias("main");
+      input.setSignatureAlgorithm(pairs.value("algo"));
       var verified = new ConfPairs(prepare(input, certificate, false).conf());
       char[] password = verified.value("password").toCharArray();
       try {
@@ -190,10 +188,10 @@ public class CaKeyMaterialService {
                 Base64.getDecoder().decode(verified.value("keystore").substring(7))),
             password);
         var chain = new ArrayList<Certificate>();
-        chain.add(certificate.toJceCert());
+        chain.add(CertificateMaterial.toJceCert(certificate));
         if (issuers != null) {
           for (var issuer : issuers) {
-            chain.add(issuer.toJceCert());
+            chain.add(CertificateMaterial.toJceCert(issuer));
           }
         }
         selected.setKeyEntry(
@@ -207,40 +205,41 @@ public class CaKeyMaterialService {
         Arrays.fill(password, '\0');
       }
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Cannot complete CA signer material");
+      throw new IllegalArgumentException("Cannot complete CA signer material", ex);
     }
   }
 
   private static Material pkcs11(CaKeyRequest r) {
     // Module names refer exclusively to the CA's preinstalled module registry; no paths/PIN
     // loading.
-    if (r.module == null
-        || !r.module.matches("[a-zA-Z0-9_.-]{1,64}")
-        || r.slotIndex == null
-        || r.slotIndex < 0) {
+    if (r.getModule() == null
+        || !r.getModule().matches("[a-zA-Z0-9_.-]{1,64}")
+        || r.getSlotIndex() == null
+        || r.getSlotIndex() < 0) {
       throw new IllegalArgumentException("Invalid module/slot");
     }
-    if ((r.keyId == null) == (r.keyLabel == null)) {
+    if ((r.getKeyId() == null) == (r.getKeyLabel() == null)) {
       throw new IllegalArgumentException("Select key ID or label");
     }
-    var pairs = new ConfPairs().putPair("module", r.module).putPair("slot", r.slotIndex.toString());
-    String algorithm = Objects.requireNonNullElse(r.signatureAlgorithm, "SHA256withRSA");
+    var pairs = new ConfPairs().putPair("module", r.getModule())
+        .putPair("slot", r.getSlotIndex().toString());
+    String algorithm = Objects.requireNonNullElse(r.getSignatureAlgorithm(), "SHA256withRSA");
     if (!Set.of(
             "SHA256withRSA", "SHA384withRSA", "SHA512withRSA", "SHA256withECDSA", "SHA384withECDSA")
         .contains(algorithm)) {
       throw new IllegalArgumentException("Unsupported signature algorithm");
     }
     pairs.putPair("algo", algorithm);
-    if (r.keyId != null) {
-      if (!r.keyId.matches("[0-9a-fA-F]+") || r.keyId.length() % 2 != 0) {
+    if (r.getKeyId() != null) {
+      if (!r.getKeyId().matches("[0-9a-fA-F]+") || r.getKeyId().length() % 2 != 0) {
         throw new IllegalArgumentException("Invalid key ID");
       }
-      pairs.putPair("key-id", r.keyId);
+      pairs.putPair("key-id", r.getKeyId());
     } else {
-      if (r.keyLabel.isBlank() || r.keyLabel.length() > 256) {
+      if (r.getKeyLabel().isBlank() || r.getKeyLabel().length() > 256) {
         throw new IllegalArgumentException("Invalid key label");
       }
-      pairs.putPair("key-label", r.keyLabel);
+      pairs.putPair("key-label", r.getKeyLabel());
     }
     return new Material("PKCS11", pairs.getEncoded());
   }
@@ -262,43 +261,43 @@ public class CaKeyMaterialService {
     return bytes;
   }
 
-  public static X509Cert certificate(String value) {
+  public static CertVariant certificate(String value) {
     try {
-      return X509Util.parseCert(decode(value));
+      return CertificateMaterial.parseCertificate(decode(value));
     } catch (ApiException | IllegalArgumentException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid certificate");
+      throw new IllegalArgumentException("Invalid certificate", ex);
     }
   }
 
-  public static List<X509Cert> certificates(List<String> values) {
+  public static List<CertVariant> certificates(List<String> values) {
     if (values == null) {
       return null;
     }
-    var result = new ArrayList<X509Cert>();
+    var result = new ArrayList<CertVariant>();
     for (String value : values) {
       byte[] bytes = decode(value);
       try {
         if (new String(bytes, StandardCharsets.US_ASCII).stripLeading().startsWith("-----BEGIN")) {
-          var bundle = X509Util.parseCerts(bytes);
+          var bundle = CertificateMaterial.parseCertificates(bytes);
           if (bundle.isEmpty()) {
             throw new IllegalArgumentException("Certificate chain is empty");
           }
           result.addAll(bundle);
         } else {
-          result.add(X509Util.parseCert(bytes));
+          result.add(CertificateMaterial.parseCertificate(bytes));
         }
       } catch (Exception ex) {
-        throw new IllegalArgumentException("Invalid certificate chain");
+        throw new IllegalArgumentException("Invalid certificate chain", ex);
       }
     }
     return result;
   }
 
-  public static void requireCa(X509Cert certificate) {
+  public static void requireCa(CertVariant certificate) {
     try {
-      var cert = certificate.toJceCert();
+      var cert = CertificateMaterial.toJceCert(certificate);
       boolean[] usage = cert.getKeyUsage();
       if (cert.getBasicConstraints() < 0 || usage == null || usage.length <= 5 || !usage[5]) {
         throw new IllegalArgumentException("CA certificate with keyCertSign required");
@@ -306,7 +305,7 @@ public class CaKeyMaterialService {
     } catch (IllegalArgumentException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid CA certificate");
+      throw new IllegalArgumentException("Invalid CA certificate", ex);
     }
   }
 

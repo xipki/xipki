@@ -5,14 +5,13 @@ package org.xipki.mgmt.web.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.xipki.asn1.x500.X500Name;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
+import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
-import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
-import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
-import org.xipki.mgmt.web.ca.Crypto.X509Util;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Reply;
@@ -25,7 +24,10 @@ import org.xipki.mgmt.web.security.CertificateOwnership;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.KeyCertBytesPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
@@ -112,15 +114,16 @@ public class CertController {
         if (info == null) {
           continue;
         }
-        var cert = info.getCert().getCert();
-        if (subjectGlob != null && !matchesSubject(subjectGlob, cert.getSubjectText())) {
+        var cert = info.cert().cert();
+        if (subjectGlob != null
+            && !matchesSubject(subjectGlob, CertificateMaterial.subject(cert).getName())) {
           continue;
         }
         // Match XiPKI's listCertificates predicates, including its second-level bounds.
-        if (from != null && cert.getNotBefore().getEpochSecond() >= from.getEpochSecond() - 1) {
+        if (from != null && cert.notBefore().getEpochSecond() >= from.getEpochSecond() - 1) {
           continue;
         }
-        if (to != null && cert.getNotAfter().getEpochSecond() <= to.getEpochSecond()) {
+        if (to != null && cert.notAfter().getEpochSecond() <= to.getEpochSecond()) {
           continue;
         }
         own.add(CertDto.fromCertWithRevocation(info));
@@ -138,11 +141,21 @@ public class CertController {
       throw new IllegalArgumentException("Cursor is only valid for personal certificates");
     }
 
-    List<CertListInfo> certs =
-        service.getCaManager().listCertificates(ca, subjectPattern, from, to, order, limit);
+    List<CertListInfo> certs = service.getCaManager().listCertificates(
+        ca, subjectName(subjectPattern), from, to, order, limit);
     List<CertDto> result =
         certs.stream().map(CertDto::fromCertListInfo).collect(Collectors.toList());
     return ApiResponse.ok(result);
+  }
+
+  private static NameVariant subjectName(X500Principal subject) throws CaMgmtException {
+    // XiPKI uses the empty DN to list certificates without a subject filter.
+    var principal = subject == null ? new X500Principal("") : subject;
+    try {
+      return NameVariant.ofX509(X500Name.fromEncoded(principal.getEncoded()));
+    } catch (CodecException ex) {
+      throw new CaMgmtException("Invalid subject name", ex);
+    }
   }
 
   private static String subjectGlob(X500Principal principal) {
@@ -208,9 +221,9 @@ public class CertController {
       var grant = access.requireIssue("CERT_ISSUE", ca, profile);
       ca = grant.ca().name();
       profile = grant.profile();
-      X509Cert cert = service.getCaManager().generateCertificate(ca, profile, csrBytes, nb, na);
-      AuditTargetCapture.identify(request, "serial", cert.getSerialNumber().toString(16));
-      ownership.record(grant.ca(), cert.getSerialNumber().toString(16), profile);
+      CertVariant cert = service.getCaManager().generateCertificate(ca, profile, csrBytes, nb, na);
+      AuditTargetCapture.identify(request, "serial", cert.serialNumber().toString(16));
+      ownership.record(grant.ca(), cert.serialNumber().toString(16), profile);
 
       return ApiResponse.ok(publicCertificate(cert));
     }
@@ -231,21 +244,21 @@ public class CertController {
       var grant = access.requireIssue("CERT_CROSS", ca, profile);
       ca = grant.ca().name();
       profile = grant.profile();
-      X509Cert cert =
+      CertVariant cert =
           service.getCaManager().generateCrossCertificate(ca, profile, csrDer, targetDer, nb, na);
-      AuditTargetCapture.identify(request, "serial", cert.getSerialNumber().toString(16));
-      ownership.record(grant.ca(), cert.getSerialNumber().toString(16), profile);
+      AuditTargetCapture.identify(request, "serial", cert.serialNumber().toString(16));
+      ownership.record(grant.ca(), cert.serialNumber().toString(16), profile);
       return ApiResponse.ok(publicCertificate(cert));
     }
   }
 
-  private CertDto publicCertificate(X509Cert cert) throws Exception {
+  private CertDto publicCertificate(CertVariant cert) throws Exception {
     CertDto dto = new CertDto();
-    dto.setSubject(cert.getSubjectText());
-    dto.setIssuer(cert.getIssuerText());
-    dto.setSerialNumber(cert.getSerialNumber().toString(16));
-    dto.setNotBefore(cert.getNotBefore().toString());
-    dto.setNotAfter(cert.getNotAfter().toString());
+    dto.setSubject(CertificateMaterial.subject(cert).getName());
+    dto.setIssuer(CertificateMaterial.issuer(cert).getName());
+    dto.setSerialNumber(cert.serialNumber().toString(16));
+    dto.setNotBefore(cert.notBefore().toString());
+    dto.setNotAfter(cert.notAfter().toString());
     dto.setCertPem(new String(
         PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE), StandardCharsets.UTF_8));
     return dto;
@@ -270,21 +283,16 @@ public class CertController {
       var chain = manager.getCaCerts(grant.ca().name());
       var pair =
           manager.generateKeyCert(grant.ca().name(), grant.profile(), body.getSubject(), nb, na);
-      AuditTargetCapture.identify(
-          request, "serial", X509Util.parseCert(pair.getCert()).getSerialNumber().toString(16));
-      ownership.record(
-          grant.ca(),
-          X509Util.parseCert(pair.getCert()).getSerialNumber().toString(16),
-          grant.profile());
+      String serial = CertificateMaterial.parseCertificate(pair.cert()).serialNumber().toString(16);
+      AuditTargetCapture.identify(request, "serial", serial);
+      ownership.record(grant.ca(), serial, grant.profile());
       char[] password = body.getDownloadPassword().toCharArray();
       body.setDownloadPassword(null);
       byte[] pkcs12 = CertificateMaterial.pkcs12(pair, chain, password);
       return Reply.ok()
           .contentType("application/x-pkcs12")
           .header("Cache-Control", "no-store")
-          .header(
-              "X-Certificate-Serial",
-              X509Util.parseCert(pair.getCert()).getSerialNumber().toString(16))
+          .header("X-Certificate-Serial", serial)
           .header("Content-Disposition", "attachment; filename=\"key-certificate.p12\"")
           .body(pkcs12);
     }
@@ -307,14 +315,13 @@ public class CertController {
       profile = grant.profile();
       CertificateMaterial.requireKeypairGenerator(service.getCaManager(), ca);
       KeyCertBytesPair pair = service.getCaManager().generateKeyCert(ca, profile, subject, nb, na);
-      AuditTargetCapture.identify(
-          request, "serial", X509Util.parseCert(pair.getCert()).getSerialNumber().toString(16));
-      ownership.record(
-          grant.ca(), X509Util.parseCert(pair.getCert()).getSerialNumber().toString(16), profile);
+      String serial = CertificateMaterial.parseCertificate(pair.cert()).serialNumber().toString(16);
+      AuditTargetCapture.identify(request, "serial", serial);
+      ownership.record(grant.ca(), serial, profile);
 
       Map<String, String> result = new LinkedHashMap<>();
-      result.put("cert", Base64.getEncoder().encodeToString(pair.getCert()));
-      result.put("key", Base64.getEncoder().encodeToString(pair.getKey()));
+      result.put("cert", Base64.getEncoder().encodeToString(pair.cert()));
+      result.put("key", Base64.getEncoder().encodeToString(pair.key()));
       return ApiResponse.ok(result);
     }
   }
@@ -373,7 +380,9 @@ public class CertController {
       return Reply.status(404).build();
     }
 
-    byte[] encoded = info.getCert().getCert().getEncoded();
+    var certificate = info.cert().cert();
+    CertificateMaterial.requireDownloadable(certificate);
+    byte[] encoded = certificate.getEncoded();
     String filename = "cert-" + serial;
     String mediaType;
 

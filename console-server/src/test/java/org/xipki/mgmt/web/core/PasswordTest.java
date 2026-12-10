@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class PasswordTest {
+
   @Test
   void acceptsExistingBcrypt2aHashes() {
     // Standard BCrypt fixture; the existing backend also writes $2a$ hashes.

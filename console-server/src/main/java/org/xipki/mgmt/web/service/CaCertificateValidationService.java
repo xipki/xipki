@@ -3,10 +3,10 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.pkix.cert.CertVariant;
 
 import java.security.MessageDigest;
 import java.security.cert.CertPathValidator;
@@ -23,6 +23,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.xipki.mgmt.web.service.CertificateMaterial.issuer;
+import static org.xipki.mgmt.web.service.CertificateMaterial.subject;
+import static org.xipki.mgmt.web.service.CertificateMaterial.toJceCert;
+
 /**
  * Validates CA certificate material without network fetches or secret material.
  *
@@ -36,100 +40,77 @@ public class CaCertificateValidationService {
   }
 
   public record CertificateValidationResult(
-      boolean valid,
-      String diagnostic,
-      List<X509Cert> chain,
-      String issuer,
-      boolean selfSigned,
-      int pathLength,
-      String certificateFingerprint,
-      String subjectKeyFingerprint,
-      boolean notYetValid,
-      boolean expired) {
-    public static CertificateValidationResult invalid(String diagnostic, X509Cert leaf) {
+      boolean valid, String diagnostic, List<CertVariant> chain, String issuer, boolean selfSigned,
+      int pathLength, String certificateFingerprint, String subjectKeyFingerprint,
+      boolean notYetValid, boolean expired) {
+    public static CertificateValidationResult invalid(String diagnostic, CertVariant leaf) {
       return new CertificateValidationResult(
-          false,
-          diagnostic,
+          false, diagnostic,
           leaf == null ? List.of() : List.of(leaf),
-          leaf == null || leaf.getIssuer() == null ? null : leaf.getIssuer().toString(),
+          leaf == null ? null : CertificateMaterial.issuer(leaf).toString(),
           CaCertificateValidationService.selfSigned(leaf),
-          leaf == null ? -1 : leaf.getBasicConstraints(),
-          fingerprint(leaf),
-          null,
-          false,
-          false);
+          leaf == null ? -1 : leaf.basicConstraints(),
+          fingerprint(leaf), null,
+          false, false);
     }
   }
 
   public CaCertificateValidationService() {}
 
   public CertificateValidationResult validate(
-      X509Cert leaf, List<X509Cert> suppliedChain, Optional<X509Cert> expectedParent, Instant at,
-      ValidationPurpose purpose) {
+      CertVariant leaf, List<CertVariant> suppliedChain, Optional<CertVariant> expectedParent,
+      Instant at, ValidationPurpose purpose) {
     if (leaf == null) {
       return CertificateValidationResult.invalid("Certificate is required", null);
     }
     Instant time = at == null ? Instant.now() : at;
-    boolean future = time.isBefore(leaf.getNotBefore());
-    boolean expired = time.isAfter(leaf.getNotAfter());
+    boolean future = time.isBefore(leaf.notBefore());
+    boolean expired = time.isAfter(leaf.notAfter());
     if (expired || (future && purpose != ValidationPurpose.IMPORT)) {
-      return result(
-          false,
+      return result(false,
           future ? "Certificate validity starts in the future" : "Certificate validity has expired",
-          leaf,
-          List.of(),
-          future,
-          expired);
+          leaf, List.of(), future, expired);
     }
-    int pathLen = leaf.getBasicConstraints();
+    int pathLen = leaf.basicConstraints();
     if (pathLen < 0) {
       return result(false, "Certificate is not a CA certificate", leaf, List.of(), false, false);
     }
-    if (purpose == ValidationPurpose.SUB_CA && leaf.isSelfSigned()) {
-      return result(
-          false,
+    if (purpose == ValidationPurpose.SUB_CA && selfSigned(leaf)) {
+      return result(false,
           "SubCA certificate must be issued by a parent; path length is not applicable to a root",
-          leaf,
-          List.of(),
-          false,
-          false);
+          leaf, List.of(), false, false);
     }
-    boolean[] usage = leaf.getKeyUsage();
+    boolean[] usage = toJceCert(leaf).getKeyUsage();
     if (usage == null || usage.length <= 5 || !usage[5]) {
       return result(
           false, "CA certificate does not allow keyCertSign", leaf, List.of(), false, false);
     }
 
-    List<X509Cert> candidates = suppliedChain == null ? List.of() : suppliedChain;
+    List<CertVariant> candidates = suppliedChain == null ? List.of() : suppliedChain;
     if (new HashSet<>(candidates.stream().map(CaCertificateValidationService::fingerprint).toList())
             .size()
         != candidates.size()) {
-      return result(
-          false,
-          "Certificate chain contains duplicate certificates",
-          leaf,
-          List.of(),
-          future,
-          expired);
+      return result(false, "Certificate chain contains duplicate certificates",
+          leaf, List.of(), future, expired);
     }
     if (candidates.size() > 32) {
       return result(
           false, "Certificate chain exceeds 32 issuers", leaf, List.of(), future, expired);
     }
-    List<X509Cert> chain = new ArrayList<>();
+    List<CertVariant> chain = new ArrayList<>();
     chain.add(leaf);
     Set<String> seen = new HashSet<>();
     seen.add(fingerprint(leaf));
     try {
-      X509Cert current = leaf;
+      CertVariant current = leaf;
       while (!selfSigned(current)) {
-        List<X509Cert> matches = new ArrayList<>();
-        for (X509Cert candidate : candidates) {
-          if (!current.getIssuer().equals(candidate.getSubject())) {
+        List<CertVariant> matches = new ArrayList<>();
+        for (CertVariant candidate : candidates) {
+          if (!issuer(current).equals(subject(candidate))) {
             continue;
           }
           try {
-            current.verify(candidate.getPublicKey());
+            toJceCert(current).verify(toJceCert(candidate).getPublicKey());
             matches.add(candidate);
           } catch (Exception ignored) {
             /* Candidate names alone do not establish an issuer. */
@@ -146,75 +127,55 @@ public class CaCertificateValidationService {
         chain.add(current);
       }
       if (chain.size() != candidates.size() + 1) {
-        return result(
-            false,
-            "Certificate chain contains unrelated certificates",
-            leaf,
-            chain,
-            future,
-            expired);
+        return result(false, "Certificate chain contains unrelated certificates",
+            leaf, chain, future, expired);
       }
       if (expectedParent.isPresent()
           && (chain.size() < 2
               || !fingerprint(expectedParent.get()).equals(fingerprint(chain.get(1))))) {
-        return result(
-            false,
-            "Certificate chain does not match the expected parent",
-            leaf,
-            chain,
-            future,
-            expired);
+        return result(false, "Certificate chain does not match the expected parent",
+            leaf, chain, future, expired);
       }
       Instant validationTime = time;
       for (int i = 0; i < chain.size(); i++) {
         var cert = chain.get(i);
-        boolean[] issuerUsage = cert.getKeyUsage();
-        if (cert.getBasicConstraints() < 0
+        boolean[] issuerUsage = toJceCert(cert).getKeyUsage();
+        if (cert.basicConstraints() < 0
             || issuerUsage == null
             || issuerUsage.length <= 5
             || !issuerUsage[5]) {
-          return result(
-              false,
-              "Certificate chain issuer requires CA and keyCertSign",
-              leaf,
-              chain,
-              future,
-              expired);
+          return result(false, "Certificate chain issuer requires CA and keyCertSign",
+              leaf, chain, future, expired);
         }
-        if (time.isAfter(cert.getNotAfter())) {
+        if (time.isAfter(cert.notAfter())) {
           return result(
               false, "Certificate chain issuer validity has expired", leaf, chain, future, true);
         }
-        if (time.isBefore(cert.getNotBefore())) {
+        if (time.isBefore(cert.notBefore())) {
           future = true;
           if (purpose != ValidationPurpose.IMPORT) {
-            return result(
-                false,
-                "Certificate chain issuer validity starts in the future",
-                leaf,
-                chain,
-                true,
-                false);
+            return result(false, "Certificate chain issuer validity starts in the future",
+                leaf, chain, true, false);
           }
-          if (cert.getNotBefore().isAfter(validationTime)) {
-            validationTime = cert.getNotBefore();
+          if (cert.notBefore().isAfter(validationTime)) {
+            validationTime = cert.notBefore();
           }
         }
         long below =
-            chain.subList(0, i).stream().filter(c -> !c.getIssuer().equals(c.getSubject())).count();
-        if (below > cert.getBasicConstraints()) {
+            chain.subList(0, i).stream().filter(c -> !issuer(c).equals(subject(c))).count();
+        if (below > cert.basicConstraints()) {
           return result(
               false, "Certificate chain exceeds CA path length", leaf, chain, future, false);
         }
       }
-      var top = chain.get(chain.size() - 1).toJceCert();
+      var top = toJceCert(chain.getLast());
       top.checkValidity(Date.from(validationTime));
       {
         // Include the self-signature-verified root in the validated path as well
         // as the anchor so its critical extensions and NameConstraints are checked.
         var path =
             CertificateFactory.getInstance("X.509")
-                .generateCertPath(chain.stream().map(X509Cert::toJceCert).toList());
+                .generateCertPath(chain.stream().map(CertificateMaterial::toJceCert).toList());
         var params = new PKIXParameters(Set.of(new TrustAnchor(top, null)));
         params.setRevocationEnabled(
             false); // No network queries; callers report revocation as unknown unless separately
@@ -229,46 +190,41 @@ public class CaCertificateValidationService {
   }
 
   private static CertificateValidationResult result(
-      boolean valid, String diagnostic, X509Cert leaf, List<X509Cert> chain, boolean future,
+      boolean valid, String diagnostic, CertVariant leaf, List<CertVariant> chain, boolean future,
       boolean expired) {
     return new CertificateValidationResult(
-        valid,
-        diagnostic,
-        chain,
-        leaf.getIssuer() == null ? null : leaf.getIssuer().toString(),
-        selfSigned(leaf),
-        leaf.getBasicConstraints(),
-        fingerprint(leaf),
-        keyFingerprint(leaf),
-        future,
-        expired);
+        valid, diagnostic,
+        chain, issuer(leaf).toString(),
+        selfSigned(leaf), leaf.basicConstraints(),
+        fingerprint(leaf), keyFingerprint(leaf),
+        future, expired);
   }
 
-  public static String fingerprint(X509Cert cert) {
+  public static String fingerprint(CertVariant cert) {
     return cert == null ? null : hex(digest(cert.getEncoded()));
   }
 
-  public static boolean requireNotKnownRevoked(CaManager manager, List<X509Cert> chain)
+  public static boolean requireNotKnownRevoked(CaManager manager, List<CertVariant> chain)
       throws CaMgmtException {
     boolean allKnown = true;
     var local = new HashMap<String, CaEntry>();
     for (String name : manager.getCaNames()) {
       var ca = manager.getCa(name);
-      if (ca != null && ca.getCert() != null) {
-        local.put(fingerprint(ca.getCert()), ca);
+      if (ca != null && ca.cert() != null) {
+        local.put(fingerprint(ca.cert()), ca);
       }
     }
     for (int i = 0; i < chain.size(); i++) {
       var certificate = chain.get(i);
       var managed = local.get(fingerprint(certificate));
-      if (managed != null && managed.getBase().getRevocationInfo() != null) {
+      if (managed != null && managed.base().revocationInfo() != null) {
         throw new IllegalArgumentException("Certificate chain contains a known revoked CA");
       }
       if (i + 1 < chain.size()) {
         var issuer = local.get(fingerprint(chain.get(i + 1)));
         var record =
             issuer == null ? null
-                : manager.getCert(issuer.getIdent().name(), certificate.getSerialNumber());
+                : manager.getCert(issuer.ident().name(), certificate.serialNumber());
         if (record != null && record.isRevoked()) {
           throw new IllegalArgumentException(
               "Certificate chain contains a known revoked certificate");
@@ -276,18 +232,18 @@ public class CaCertificateValidationService {
         if (record == null) {
           allKnown = false;
         }
-      } else if (!selfSigned(certificate) && certificate.getIssuer() != null) {
+      } else if (!selfSigned(certificate)) {
         boolean found = false;
         for (var issuer : local.values()) {
-          if (!certificate.getIssuer().equals(issuer.getCert().getSubject())) {
+          if (!issuer(certificate).equals(subject(issuer.cert()))) {
             continue;
           }
           try {
-            certificate.verify(issuer.getCert().getPublicKey());
+            toJceCert(certificate).verify(toJceCert(issuer.cert()).getPublicKey());
           } catch (Exception ignored) {
             continue;
           }
-          var record = manager.getCert(issuer.getIdent().name(), certificate.getSerialNumber());
+          var record = manager.getCert(issuer.ident().name(), certificate.serialNumber());
           if (record != null && record.isRevoked()) {
             throw new IllegalArgumentException(
                 "Certificate chain contains a known revoked certificate");
@@ -300,23 +256,32 @@ public class CaCertificateValidationService {
     return allKnown;
   }
 
-  public static boolean selfSigned(X509Cert cert) {
-    if (cert == null || cert.getSubject() == null || !cert.getSubject().equals(cert.getIssuer())) {
+  public static boolean selfSigned(CertVariant cert) {
+    if (cert == null || !subject(cert).equals(issuer(cert))) {
       return false;
     }
     try {
-      cert.verify(cert.getPublicKey());
+      var x509 = toJceCert(cert);
+      x509.verify(x509.getPublicKey());
       return true;
     } catch (Exception ex) {
       return false;
     }
   }
 
-  public static String keyFingerprint(X509Cert cert) {
-    try {
-      return hex(digest(cert.getPublicKey().getEncoded()));
-    } catch (Exception ex) {
+  public static String keyFingerprint(CertVariant cert) {
+    if (cert == null || !cert.hasX509()) {
       return null;
+    }
+    try {
+      return hex(digest(cert.publicKey().getEncoded()));
+    } catch (IllegalStateException ex) {
+      // The JDK can preserve an unrecognized key's encoding without a KeyFactory for its OID.
+      try {
+        return hex(digest(toJceCert(cert).getPublicKey().getEncoded()));
+      } catch (IllegalArgumentException invalidCert) {
+        return null;
+      }
     }
   }
 

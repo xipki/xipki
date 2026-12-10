@@ -3,12 +3,12 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaProfileEntry;
 import org.xipki.ca.api.mgmt.CaStatus;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
 import org.xipki.mgmt.web.core.Json;
@@ -35,6 +35,8 @@ import java.util.Set;
 /**
  * Owns the complete Quick Start workflow behind a small idempotent interface. Progress is derived
  * from marked XiPKI resources so an ambiguous remote result can be reconciled without shadow state.
+ *
+ * @author palos.chen@trustasia.com
  */
 public class QuickStartService {
   static final String ALIAS = "quickstart";
@@ -63,8 +65,7 @@ public class QuickStartService {
 
   /** Creates the orchestrator with optional deployment-owned Gateway authorization. */
   QuickStartService(
-      CaManagementService management,
-      CaConfigurationService configuration,
+      CaManagementService management, CaConfigurationService configuration,
       GatewayRequestorProvisioner gateway) {
     this.management = Objects.requireNonNull(management);
     this.configuration = Objects.requireNonNull(configuration);
@@ -100,10 +101,7 @@ public class QuickStartService {
     }
     if (quickCa == null && !caNames.isEmpty()) {
       return status(
-          State.UNAVAILABLE,
-          false,
-          null,
-          steps,
+          State.UNAVAILABLE, false, null, steps,
           "Quick Start is available only before a Business CA is configured");
     }
     if (quickCa == null) {
@@ -131,8 +129,7 @@ public class QuickStartService {
       }
       CaManager manager = management.getCaManager();
       Set<String> aliasNames = manager.getCaAliasNames();
-      String aliasTarget =
-          contains(aliasNames, ALIAS) ? manager.getCaNameForAlias(ALIAS) : null;
+      String aliasTarget = contains(aliasNames, ALIAS) ? manager.getCaNameForAlias(ALIAS) : null;
       if (aliasTarget != null && !aliasTarget.equals(input.caName())) {
         throw new ApiException(409, "Quick Start alias belongs to another CA");
       }
@@ -150,10 +147,10 @@ public class QuickStartService {
       // XiPKI resolves aliases against its running-CA registry. Activate the newly created CA
       // before alias creation; otherwise the official API reports the persisted inactive CA as
       // unknown. Associations remain after this boundary so a failed alias is visibly resumable.
-      if (ca.getBase().getStatus() != CaStatus.active) {
+      if (ca.base().status() != CaStatus.active) {
         var activation = new CaConfigurationRequest();
-        activation.status = "active";
-        activation.acceptUnknownRevocation = true;
+        activation.setStatus("active");
+        activation.setAcceptUnknownRevocation(true);
         configuration.update(input.caName(), activation);
       }
       if (!manager.getSuccessfulCaNames().contains(input.caName())) {
@@ -190,14 +187,14 @@ public class QuickStartService {
     Set<String> associated = new HashSet<>();
     if (caReady) {
       for (CaProfileEntry entry : manager.getCertprofilesForCa(caName)) {
-        associated.add(entry.getProfileName());
+        associated.add(entry.profileName());
       }
     }
     boolean associationsReady =
         associated.contains(SERVER_PROFILE) && associated.contains(CLIENT_PROFILE);
     boolean active =
         caReady
-            && manager.getCa(caName).getBase().getStatus() == CaStatus.active
+            && manager.getCa(caName).base().status() == CaStatus.active
             && manager.getSuccessfulCaNames().contains(caName);
     var result = new ArrayList<Step>();
     result.add(new Step("profiles", profileReady));
@@ -234,11 +231,11 @@ public class QuickStartService {
 
   /** Compares one profile document semantically so JSON formatting differences are harmless. */
   private boolean matches(CertprofileEntry entry, String expectedConf) {
-    if (entry == null || !"xijson".equalsIgnoreCase(entry.getType())) {
+    if (entry == null || !"xijson".equalsIgnoreCase(entry.type())) {
       return false;
     }
     try {
-      return Json.read(entry.getConf(), Object.class).equals(Json.read(expectedConf, Object.class));
+      return Json.read(entry.conf(), Object.class).equals(Json.read(expectedConf, Object.class));
     } catch (Exception ex) {
       return false;
     }
@@ -265,7 +262,7 @@ public class QuickStartService {
       throws CaMgmtException {
     boolean present =
         manager.getCertprofilesForCa(caName).stream()
-            .anyMatch(entry -> entry.getProfileName().equalsIgnoreCase(profile));
+            .anyMatch(entry -> entry.profileName().equalsIgnoreCase(profile));
     if (!present) {
       manager.addCertprofileToCa(profile, caName);
     }
@@ -281,29 +278,29 @@ public class QuickStartService {
   /** Tests whether a CA was created by Quick Start and is therefore safe to resume. */
   private boolean owned(CaEntry entry) {
     return entry != null
-        && entry.getBase() != null
-        && entry.getBase().getExtraControl() != null
-        && "true".equalsIgnoreCase(entry.getBase().getExtraControl().value(MARKER_KEY));
+        && entry.base() != null
+        && entry.base().extraControl() != null
+        && "true".equalsIgnoreCase(entry.base().extraControl().value(MARKER_KEY));
   }
 
   /** Produces the fixed safe root-CA request while leaving only identity fields user-selectable. */
   private CreateRootCaRequest rootRequest(Validated input) {
     var request = new CreateRootCaRequest();
-    request.name = input.caName();
-    request.subject = input.subject();
-    request.profile = ROOT_PROFILE;
-    request.nextCrlNo = 1L;
-    request.key = new CaKeyRequest();
-    request.key.mode = "generate";
-    request.key.algorithm = "RSA3072";
-    request.config = new CaConfigurationRequest();
-    request.config.status = "inactive";
-    request.config.maxValidity = "397d";
-    request.config.permissions = List.of("all");
-    request.config.saveCert = true;
-    request.config.saveKeypair = false;
-    request.config.serialNoLen = 20;
-    request.config.extraControl = MARKER_KEY + "=true";
+    request.setName(input.caName());
+    request.setSubject(input.subject());
+    request.setProfile(ROOT_PROFILE);
+    request.setNextCrlNo(1L);
+    request.setKey(new CaKeyRequest());
+    request.getKey().setMode("generate");
+    request.getKey().setAlgorithm("RSA3072");
+    request.setConfig(new CaConfigurationRequest());
+    request.getConfig().setStatus("inactive");
+    request.getConfig().setMaxValidity("397d");
+    request.getConfig().setPermissions(List.of("all"));
+    request.getConfig().setSaveCert(true);
+    request.getConfig().setSaveKeypair(false);
+    request.getConfig().setSerialNoLen(20);
+    request.getConfig().setExtraControl(MARKER_KEY + "=true");
     return request;
   }
 
@@ -311,12 +308,13 @@ public class QuickStartService {
 
   /** Validates confirmation and converts the limited identity input into a safe X.500 subject. */
   private Validated validate(QuickStartRequest request) {
-    if (request == null || !Boolean.TRUE.equals(request.confirmed)) {
+    if (request == null || !Boolean.TRUE.equals(request.getConfirmed())) {
       throw new IllegalArgumentException("Quick Start confirmation is required");
     }
-    String name = CaConfigurationMapper.name(request.caName);
-    String organization = text(request.organization, "Organization", 128);
-    String country = request.country == null ? "" : request.country.trim().toUpperCase(Locale.ROOT);
+    String name = CaConfigurationMapper.name(request.getCaName());
+    String organization = text(request.getOrganization(), "Organization", 128);
+    String country = request.getCountry() == null
+        ? "" : request.getCountry().trim().toUpperCase(Locale.ROOT);
     if (!country.isEmpty() && !country.matches("[A-Z]{2}")) {
       throw new IllegalArgumentException("Country must be a two-letter code");
     }

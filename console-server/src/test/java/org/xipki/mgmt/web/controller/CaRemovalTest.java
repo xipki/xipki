@@ -4,8 +4,8 @@
 package org.xipki.mgmt.web.controller;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaManager;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @author palos.chen@trustasia.com
  */
 class CaRemovalTest {
+
   @Test
   void failedRemoteRemovalKeepsLocalBindings() {
     var cleanup = new AtomicInteger();
@@ -41,8 +42,7 @@ class CaRemovalTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) -> {
                   if (method.getName().equals("removeCa")) {
                     throw new CaMgmtException(new IOException("lost response"));
@@ -62,8 +62,7 @@ class CaRemovalTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) -> {
                   if (method.getName().equals("removeCa")) {
                     throw new CaMgmtException(new IOException("lost response"));
@@ -81,8 +80,7 @@ class CaRemovalTest {
   private static CaManager manager(boolean success) {
     return (CaManager)
         Proxy.newProxyInstance(
-            CaRemovalTest.class.getClassLoader(),
-            new Class<?>[] {CaManager.class},
+            CaRemovalTest.class.getClassLoader(), new Class<?>[] {CaManager.class},
             (proxy, method, args) -> {
               if (method.getName().equals("removeCa")) {
                 if (!success) {

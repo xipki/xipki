@@ -3,8 +3,8 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;

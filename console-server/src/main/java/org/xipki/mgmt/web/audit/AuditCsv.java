@@ -14,17 +14,8 @@ import java.util.Map;
 public final class AuditCsv {
   private static final List<String> COLUMNS =
       List.of(
-          "id",
-          "event_time",
-          "actor_username",
-          "action",
-          "result",
-          "request_id",
-          "resource_type",
-          "resource_id",
-          "failure_category",
-          "details_json",
-          "permission_codes");
+          "id", "event_time", "actor_username", "action", "result", "request_id", "resource_type",
+          "resource_id", "failure_category", "details_json", "permission_codes");
 
   public static String encode(List<Map<String, Object>> rows) {
     var output = new StringBuilder(String.join(",", COLUMNS)).append("\r\n");

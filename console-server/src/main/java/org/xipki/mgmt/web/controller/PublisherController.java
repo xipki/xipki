@@ -4,7 +4,7 @@
 package org.xipki.mgmt.web.controller;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.PublisherEntry;
+import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.EntityConfiguration;
@@ -52,9 +52,9 @@ public class PublisherController {
 
   private static NameTypeConfDto toDto(PublisherEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().name());
-    dto.setType(entry.getType());
-    EntityConfiguration.read(dto, entry.getConf(), false);
+    dto.setName(entry.ident().name());
+    dto.setType(entry.type());
+    EntityConfiguration.read(dto, entry.conf(), false);
     dto.setFaulty(entry.faulty());
     return dto;
   }

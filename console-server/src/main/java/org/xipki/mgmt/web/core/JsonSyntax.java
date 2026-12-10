@@ -21,6 +21,7 @@ final class JsonSyntax {
   record Shape(Map<String, Shape> fields, List<Shape> items) {}
 
   private static final Shape SCALAR = new Shape(null, null);
+  private static final String MALFORMED_JSON = "Malformed JSON request";
   private static final Pattern NUMBER =
       Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
   private final String text;
@@ -64,7 +65,7 @@ final class JsonSyntax {
                   .getKeys()
                   .get(0);
         } catch (Exception ex) {
-          throw invalid();
+          throw new IllegalArgumentException(MALFORMED_JSON, ex);
         }
         space();
         require(':');
@@ -169,6 +170,6 @@ final class JsonSyntax {
   }
 
   private static IllegalArgumentException invalid() {
-    return new IllegalArgumentException("Malformed JSON request");
+    return new IllegalArgumentException(MALFORMED_JSON);
   }
 }

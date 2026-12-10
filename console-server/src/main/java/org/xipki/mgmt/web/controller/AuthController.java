@@ -172,7 +172,7 @@ public final class AuthController {
       IdentityRequests.Password body, HttpServletRequest req, HttpServletResponse resp) {
     resp.setHeader("Cache-Control", "no-store");
     throttle.reserve("password:" + AccountService.principal().getUsername(), req.getRemoteAddr());
-    accounts.changePassword(body.currentPassword, body.newPassword);
+    accounts.changePassword(body.getCurrentPassword(), body.getNewPassword());
     sessions.logout(req, resp);
     return ApiResponse.ok();
   }
@@ -181,7 +181,7 @@ public final class AuthController {
     resp.setHeader("Cache-Control", "no-store");
     String key = "reauth:" + AccountService.principal().getUsername();
     throttle.reserve(key, req.getRemoteAddr());
-    accounts.reauthenticate(body.password);
+    accounts.reauthenticate(body.getPassword());
     throttle.success(key);
     sessions.confirm(req);
     return ApiResponse.ok();
@@ -196,8 +196,8 @@ public final class AuthController {
 
   public ApiResponse<Map<String, Object>> profile(Update body, HttpServletResponse resp) {
     resp.setHeader("Cache-Control", "no-store");
-    accounts.updateOwnProfile(body.displayName);
-    return ApiResponse.ok(Collections.singletonMap("displayName", body.displayName));
+    accounts.updateOwnProfile(body.displayName());
+    return ApiResponse.ok(Collections.singletonMap("displayName", body.displayName()));
   }
 
   public ApiResponse<Void> logout(HttpServletRequest req, HttpServletResponse resp) {

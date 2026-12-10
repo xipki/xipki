@@ -3,10 +3,11 @@
 
 package org.xipki.mgmt.web.dto;
 
-import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CertWithRevocationInfo;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.ca.api.mgmt.CertListInfo;
+import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
+import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
@@ -19,49 +20,48 @@ import java.nio.charset.StandardCharsets;
  */
 public class CertDto {
 
-  public String serialNumber;
-  public String subject;
-  public String issuer;
-  public String notBefore;
-  public String notAfter;
-  public String certPem;
-  public String profile;
+  private String serialNumber;
+  private String subject;
+  private String issuer;
+  private String notBefore;
+  private String notAfter;
+  private String certPem;
+  private String profile;
   // revocation
-  public Boolean revoked;
-  public String revocationTime;
-  public String revocationReason;
-  public String invalidityTime;
+  private Boolean revoked;
+  private String revocationTime;
+  private String revocationReason;
+  private String invalidityTime;
 
   public static CertDto fromCertWithRevocation(CertWithRevocationInfo info) {
     CertDto dto = new CertDto();
-    X509Cert cert = info.getCert().getCert();
-    dto.subject = cert.getSubjectText();
-    dto.issuer = cert.getIssuerText();
-    dto.serialNumber = cert.getSerialNumber().toString(16);
-    dto.notBefore = cert.getNotBefore().toString();
-    dto.notAfter = cert.getNotAfter().toString();
-    dto.profile = info.getCertprofile();
+    CertVariant cert = info.cert().cert();
+    dto.subject = CertificateMaterial.subject(cert).getName();
+    dto.issuer = CertificateMaterial.issuer(cert).getName();
+    dto.serialNumber = cert.serialNumber().toString(16);
+    dto.notBefore = cert.notBefore().toString();
+    dto.notAfter = cert.notAfter().toString();
+    dto.profile = info.certprofile();
 
     try {
       dto.certPem =
           new String(
-              PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE),
-              StandardCharsets.UTF_8);
+              PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE), StandardCharsets.UTF_8);
     } catch (Exception e) {
       throw new IllegalStateException("Unable to encode the certificate", e);
     }
 
-    dto.setRevocation(info.getRevInfo());
+    dto.setRevocation(info.revInfo());
 
     return dto;
   }
 
   public static CertDto fromCertListInfo(CertListInfo info) {
     CertDto dto = new CertDto();
-    dto.serialNumber = info.getSerialNumber().toString(16);
-    dto.subject = info.getSubject().toString();
-    dto.notBefore = info.getNotBefore().toString();
-    dto.notAfter = info.getNotAfter().toString();
+    dto.serialNumber = info.serialNumber().toString(16);
+    dto.subject = info.subject();
+    dto.notBefore = info.notBefore().toString();
+    dto.notAfter = info.notAfter().toString();
     dto.revoked = false;
     dto.setRevocation(info.getRevocationInfo());
     return dto;

@@ -4,12 +4,13 @@
 package org.xipki.mgmt.web;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaKeyRequest;
@@ -23,6 +24,7 @@ import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.KeyStore;
@@ -34,6 +36,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class DomainContractsTest {
+
   @Test
   void onlineSubCaSubjectMustMatchProfileOrderBeforeIssuance() throws Exception {
     String conf =
@@ -53,8 +57,7 @@ class DomainContractsTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) ->
                     new CertprofileEntry(new NameId(null, "sub"), "xijson", conf));
     var wrong = new X500Principal("C=CN,O=XiPKI Test,CN=child");
@@ -82,8 +85,7 @@ class DomainContractsTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) ->
                     new CertprofileEntry(
                         new NameId(null, (String) args[0]), "xijson", confs.get(args[0])));
@@ -109,8 +111,7 @@ class DomainContractsTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) ->
                     new CertprofileEntry(new NameId(null, "fixed"), "xijson", conf));
     var error =
@@ -131,8 +132,7 @@ class DomainContractsTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) ->
                     new CertprofileEntry(new NameId(null, "sub"), "xijson", conf));
     var subject = new X500Principal("CN=child,O=Two,O=One,C=CN");
@@ -148,12 +148,12 @@ class DomainContractsTest {
 
   @Test
   void missingCaKeypairGeneratorHasActionableConflict() throws Exception {
-    var ca = new CaEntry(new BaseCaInfo("PKCS12", null), new NameId(null, "child"), "");
+    var ca = new CaEntry(
+        new BaseCaInfo("PKCS12", new Permissions(0)), new NameId(null, "child"), null);
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) -> ca);
     var error =
         assertThrows(
@@ -161,7 +161,7 @@ class DomainContractsTest {
             () -> CertificateMaterial.requireKeypairGenerator(manager, "child"));
     assertEquals(409, error.status());
     assertTrue(error.getMessage().contains("keypair generator"));
-    ca.getBase().setKeypairGenNames(List.of("software"));
+    ca.base().setKeypairGenNames(List.of("software"));
     assertDoesNotThrow(() -> CertificateMaterial.requireKeypairGenerator(manager, "child"));
   }
 
@@ -178,8 +178,7 @@ class DomainContractsTest {
     CaManager manager =
         (CaManager)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {CaManager.class},
+                getClass().getClassLoader(), new Class<?>[] {CaManager.class},
                 (proxy, method, args) -> {
                   if (!method.getName().equals("getCertprofile")) {
                     throw new UnsupportedOperationException();
@@ -203,19 +202,19 @@ class DomainContractsTest {
   @Test
   void configurationDefaultsInactiveAndChangesDoNotReplaceOmittedSigner() {
     var mapper = new CaConfigurationMapper();
-    assertEquals(CaStatus.inactive, mapper.create("PKCS12", null, null).getStatus());
+    assertEquals(CaStatus.inactive, mapper.create("PKCS12", null, null).status());
     var config = new CaConfigurationRequest();
-    config.status = "inactive";
-    config.serialNoLen = 16;
-    config.permissions = List.of("enroll_cert");
+    config.setStatus("inactive");
+    config.setSerialNoLen(16);
+    config.setPermissions(List.of("enroll_cert"));
     var change = mapper.change("alpha", config);
-    assertNull(change.getSignerConf());
-    assertNull(change.getSignerType());
-    assertEquals(16, change.getSerialNoLen());
-    config.signerConf = "keystore=file:/etc/passwd,password=secret";
+    assertNull(change.signerConf());
+    assertNull(change.signerType());
+    assertEquals(16, change.serialNoLen());
+    config.setSignerConf("keystore=file:/etc/passwd,password=secret");
     assertThrows(IllegalArgumentException.class, () -> mapper.change("alpha", config));
-    config.signerConf = null;
-    config.permissions = List.of("1073741824");
+    config.setSignerConf(null);
+    config.setPermissions(List.of("1073741824"));
     assertThrows(IllegalArgumentException.class, () -> mapper.change("alpha", config));
   }
 
@@ -223,8 +222,8 @@ class DomainContractsTest {
   void generatedPkcs12CanBeReimportedAndRejectsWrongPasswordAndFileModule() throws Exception {
     var service = new CaKeyMaterialService();
     var key = new CaKeyRequest();
-    key.mode = "generate";
-    key.algorithm = "EC_P256";
+    key.setMode("generate");
+    key.setAlgorithm("EC_P256");
     var material = service.prepare(key, null, true);
     var pairs = new ConfPairs(material.conf());
     KeyStore store = KeyStore.getInstance("PKCS12");
@@ -232,16 +231,18 @@ class DomainContractsTest {
         new ByteArrayInputStream(Base64.getDecoder().decode(pairs.value("keystore").substring(7))),
         pairs.value("password").toCharArray());
     assertNotNull(store.getKey("main", pairs.value("password").toCharArray()));
-    key.mode = "pkcs12";
-    key.pkcs12 = pairs.value("keystore").substring(7);
-    key.password = "incorrect";
-    assertThrows(IllegalArgumentException.class, () -> service.prepare(key, null, true));
-    key.password = pairs.value("password");
+    key.setMode("pkcs12");
+    key.setPkcs12(pairs.value("keystore").substring(7));
+    key.setPassword("incorrect");
+    var failure = assertThrows(
+        IllegalArgumentException.class, () -> service.prepare(key, null, true));
+    assertInstanceOf(IOException.class, failure.getCause());
+    key.setPassword(pairs.value("password"));
     assertEquals("PKCS12", service.prepare(key, null, true).type());
-    key.mode = "pkcs11";
-    key.module = "file:/etc/passwd";
-    key.slotIndex = 0;
-    key.keyLabel = "ca";
+    key.setMode("pkcs11");
+    key.setModule("file:/etc/passwd");
+    key.setSlotIndex(0);
+    key.setKeyLabel("ca");
     assertThrows(IllegalArgumentException.class, () -> service.prepare(key, null, true));
   }
 

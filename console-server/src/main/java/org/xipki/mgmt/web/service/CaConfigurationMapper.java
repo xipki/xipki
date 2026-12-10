@@ -9,13 +9,15 @@ import org.xipki.ca.api.mgmt.CtlogControl;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
+import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest.CaUrisRequest;
 import org.xipki.pkix.ca.CaUris;
 import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.NameId;
 
@@ -34,83 +36,85 @@ public class CaConfigurationMapper {
     }
     try {
       ChangeCaEntry c = new ChangeCaEntry(new NameId(null, name(name)));
-      if (r.status != null) {
-        c.setStatus(CaStatus.forName(r.status));
+      if (r.getStatus() != null) {
+        c.setStatus(CaStatus.forName(r.getStatus()));
       }
-      if (r.maxValidity != null) {
-        c.setMaxValidity(validity(r.maxValidity));
+      if (r.getMaxValidity() != null) {
+        c.setMaxValidity(validity(r.getMaxValidity()));
       }
-      if (r.validityMode != null) {
-        c.setValidityMode(ValidityMode.forName(r.validityMode));
+      if (r.getValidityMode() != null) {
+        c.setValidityMode(ValidityMode.forName(r.getValidityMode()));
       }
-      if (r.permissions != null) {
-        int bits = new Permissions(r.permissions).value();
+      if (r.getPermissions() != null) {
+        int bits = new Permissions(r.getPermissions()).value();
         if ((bits & ~PermissionConstants.ALL) != 0) {
           throw new IllegalArgumentException("Unsupported permission bits");
         }
-        c.setPermissions(r.permissions);
+        c.setPermissions(r.getPermissions());
       }
-      if (r.serialNoLen != null) {
-        c.setSerialNoLen(r.serialNoLen);
+      if (r.getSerialNoLen() != null) {
+        c.setSerialNoLen(r.getSerialNoLen());
       }
-      if (r.numCrls != null && r.numCrls < 0) {
+      if (r.getNumCrls() != null && r.getNumCrls() < 0) {
         throw new IllegalArgumentException("Invalid CRL retention");
       }
-      if (r.expirationPeriod != null && r.expirationPeriod < 0) {
+      if (r.getExpirationPeriod() != null && r.getExpirationPeriod() < 0) {
         throw new IllegalArgumentException("Invalid expiration period");
       }
-      if (r.keepExpiredCertDays != null && r.keepExpiredCertDays < -1) {
+      if (r.getKeepExpiredCertDays() != null && r.getKeepExpiredCertDays() < -1) {
         throw new IllegalArgumentException("Invalid retention");
       }
-      c.setNumCrls(r.numCrls);
-      c.setExpirationPeriod(r.expirationPeriod);
-      c.setKeepExpiredCertDays(r.keepExpiredCertDays);
-      c.setSaveCert(r.saveCert);
-      c.setSaveKeypair(r.saveKeypair);
-      c.setKeypairGenNames(r.keypairGenNames);
-      c.setCrlSignerName(r.crlSignerName);
-      if (r.crlControl != null && !"NULL".equalsIgnoreCase(r.crlControl)) {
-        new CrlControl(r.crlControl);
+      c.setNumCrls(r.getNumCrls());
+      c.setExpirationPeriod(r.getExpirationPeriod());
+      c.setKeepExpiredCertDays(r.getKeepExpiredCertDays());
+      c.setSaveCert(r.getSaveCert());
+      c.setSaveKeypair(r.getSaveKeypair());
+      c.setKeypairGenNames(r.getKeypairGenNames());
+      c.setCrlSignerName(r.getCrlSignerName());
+      if (r.getCrlControl() != null && !"NULL".equalsIgnoreCase(r.getCrlControl())) {
+        new CrlControl(r.getCrlControl());
       }
-      if (r.ctlogControl != null && !"NULL".equalsIgnoreCase(r.ctlogControl)) {
-        new CtlogControl(r.ctlogControl);
+      if (r.getCtlogControl() != null && !"NULL".equalsIgnoreCase(r.getCtlogControl())) {
+        new CtlogControl(r.getCtlogControl());
       }
-      if (r.revokeSuspendedControl != null && !"NULL".equalsIgnoreCase(r.revokeSuspendedControl)) {
-        new RevokeSuspendedControl(r.revokeSuspendedControl);
+      if (r.getRevokeSuspendedControl() != null
+          && !"NULL".equalsIgnoreCase(r.getRevokeSuspendedControl())) {
+        new RevokeSuspendedControl(r.getRevokeSuspendedControl());
       }
-      if (r.extraControl != null && !"NULL".equalsIgnoreCase(r.extraControl)) {
-        new ConfPairs(r.extraControl);
+      if (r.getExtraControl() != null && !"NULL".equalsIgnoreCase(r.getExtraControl())) {
+        new ConfPairs(r.getExtraControl());
       }
-      c.setCrlControl(r.crlControl);
-      c.setCtlogControl(r.ctlogControl);
-      c.setRevokeSuspendedControl(r.revokeSuspendedControl);
-      c.setExtraControl(r.extraControl);
-      if (r.caUris != null) {
-        c.setCaUris(new CaUris(
-                r.caUris.cacertUris, r.caUris.ocspUris, r.caUris.crlUris, r.caUris.deltaCrlUris));
+      c.setCrlControl(r.getCrlControl());
+      c.setCtlogControl(r.getCtlogControl());
+      c.setRevokeSuspendedControl(r.getRevokeSuspendedControl());
+      c.setExtraControl(r.getExtraControl());
+      if (r.getCaUris() != null) {
+        var uris = r.getCaUris();
+        c.setCaUris(new CaUris(uris.getCacertUris(), uris.getOcspUris(),
+            uris.getCrlUris(), uris.getDeltaCrlUris()));
       }
-      if (r.signerType != null || r.signerConf != null || r.key != null) {
-        if (!Boolean.TRUE.equals(r.replaceSigner)) {
+      if (r.getSignerType() != null || r.getSignerConf() != null || r.getKey() != null) {
+        if (!Boolean.TRUE.equals(r.getReplaceSigner())) {
           throw new IllegalArgumentException("Explicit signer replacement required");
         }
-        if (r.key == null || r.signerConf != null || r.signerType != null) {
+        if (r.getKey() == null || r.getSignerConf() != null || r.getSignerType() != null) {
           throw new IllegalArgumentException(
               "Replace signer using uploaded material or structured PKCS11 reference");
         }
       }
-      if (r.encodedCert != null || r.encodedCertchain != null) {
-        if (!Boolean.TRUE.equals(r.replaceCertificates)) {
+      if (r.getEncodedCert() != null || r.getEncodedCertchain() != null) {
+        if (!Boolean.TRUE.equals(r.getReplaceCertificates())) {
           throw new IllegalArgumentException("Explicit certificate replacement required");
         }
-        if (r.encodedCert != null) {
-          var cert = CaKeyMaterialService.certificate(r.encodedCert);
+        if (r.getEncodedCert() != null) {
+          var cert = CaKeyMaterialService.certificate(r.getEncodedCert());
           CaKeyMaterialService.requireCa(cert);
           c.setEncodedCert(cert.getEncoded());
         }
-        if (r.encodedCertchain != null) {
+        if (r.getEncodedCertchain() != null) {
           c.setEncodedCertchain(
-              CaKeyMaterialService.certificates(r.encodedCertchain).stream()
-                  .map(X509Cert::getEncoded)
+              CaKeyMaterialService.certificates(r.getEncodedCertchain()).stream()
+                  .map(CertVariant::getEncoded)
                   .toList());
         }
       }
@@ -118,100 +122,99 @@ public class CaConfigurationMapper {
     } catch (IllegalArgumentException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid CA configuration");
+      throw new IllegalArgumentException("Invalid CA configuration", ex);
     }
   }
 
   public BaseCaInfo create(String signerType, CaConfigurationRequest request, Long nextCrlNo) {
     CaConfigurationRequest r = request == null ? new CaConfigurationRequest() : request;
-    if (r.key != null
-        || r.signerConf != null
-        || r.signerType != null
-        || r.encodedCert != null
-        || r.encodedCertchain != null) {
+    if (r.getKey() != null
+        || r.getSignerConf() != null
+        || r.getSignerType() != null
+        || r.getEncodedCert() != null
+        || r.getEncodedCertchain() != null) {
       throw new IllegalArgumentException("Creation material belongs in dedicated fields");
     }
     ChangeCaEntry c = change("validation", r);
     try {
-      var b =
-          new BaseCaInfo(
-              signerType, new Permissions(r.permissions == null ? List.of("all") : r.permissions));
-      b.setStatus(c.getStatus() == null ? CaStatus.inactive : c.getStatus());
-      b.setMaxValidity(c.getMaxValidity() == null ? validity("365d") : c.getMaxValidity());
+      List<String> permissions = r.getPermissions() == null ? List.of("all") : r.getPermissions();
+      var b = new BaseCaInfo(signerType, new Permissions(permissions));
+      b.setStatus(c.status() == null ? CaStatus.inactive : c.status());
+      b.setMaxValidity(c.maxValidity() == null ? validity("365d") : c.maxValidity());
       b.setNextCrlNo(nextCrlNo == null ? 1 : nextCrlNo);
-      if (b.getNextCrlNo() < 1) {
+      if (b.nextCrlNo() < 1) {
         throw new IllegalArgumentException("CRL number must be positive");
       }
-      if (c.getSerialNoLen() != null) {
-        b.setSnSize(c.getSerialNoLen());
+      if (c.serialNoLen() != null) {
+        b.setSnSize(c.serialNoLen());
       }
-      if (c.getNumCrls() != null) {
-        b.setNumCrls(c.getNumCrls());
+      if (c.numCrls() != null) {
+        b.setNumCrls(c.numCrls());
       }
-      if (c.getExpirationPeriod() != null) {
-        b.setExpirationPeriod(c.getExpirationPeriod());
+      if (c.expirationPeriod() != null) {
+        b.setExpirationPeriod(c.expirationPeriod());
       }
-      if (c.getKeepExpiredCertDays() != null) {
-        b.setKeepExpiredCertDays(c.getKeepExpiredCertDays());
+      if (c.keepExpiredCertDays() != null) {
+        b.setKeepExpiredCertDays(c.keepExpiredCertDays());
       }
-      if (c.getSaveCert() != null) {
-        b.setSaveCert(c.getSaveCert());
+      if (c.saveCert() != null) {
+        b.setSaveCert(c.saveCert());
       }
-      if (c.getSaveKeypair() != null) {
-        b.setSaveKeypair(c.getSaveKeypair());
+      if (c.saveKeypair() != null) {
+        b.setSaveKeypair(c.saveKeypair());
       }
-      if (c.getValidityMode() != null) {
-        b.setValidityMode(c.getValidityMode());
+      if (c.validityMode() != null) {
+        b.setValidityMode(c.validityMode());
       }
-      b.setKeypairGenNames(c.getKeypairGenNames());
-      b.setCrlSignerName(c.getCrlSignerName());
-      b.setCaUris(c.getCaUris());
-      if (c.getCrlControl() != null) {
-        b.setCrlControl(new CrlControl(c.getCrlControl()));
+      b.setKeypairGenNames(c.keypairGenNames());
+      b.setCrlSignerName(c.crlSignerName());
+      b.setCaUris(c.caUris());
+      if (c.crlControl() != null) {
+        b.setCrlControl(new CrlControl(c.crlControl()));
       }
-      if (c.getCtlogControl() != null) {
-        b.setCtlogControl(new CtlogControl(c.getCtlogControl()));
+      if (c.ctlogControl() != null) {
+        b.setCtlogControl(new CtlogControl(c.ctlogControl()));
       }
-      if (c.getRevokeSuspendedControl() != null) {
-        b.setRevokeSuspendedControl(new RevokeSuspendedControl(c.getRevokeSuspendedControl()));
+      if (c.revokeSuspendedControl() != null) {
+        b.setRevokeSuspendedControl(new RevokeSuspendedControl(c.revokeSuspendedControl()));
       }
-      if (c.getExtraControl() != null) {
-        b.setExtraControl(new ConfPairs(c.getExtraControl()));
+      if (c.extraControl() != null) {
+        b.setExtraControl(new ConfPairs(c.extraControl()));
       }
       return b;
     } catch (IllegalArgumentException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid CA configuration");
+      throw new IllegalArgumentException("Invalid CA configuration", ex);
     }
   }
 
   public CaConfigurationRequest read(CaEntry entry) {
-    var b = entry.getBase();
+    var b = entry.base();
     var r = new CaConfigurationRequest();
-    r.status = b.getStatus().name();
-    r.maxValidity = b.getMaxValidity() == null ? null : b.getMaxValidity().toString();
-    r.validityMode = b.getValidityMode().name();
-    r.permissions = b.getPermissions().toPermissionTexts();
-    r.serialNoLen = b.getSnSize();
-    r.numCrls = b.getNumCrls();
-    r.expirationPeriod = b.getExpirationPeriod();
-    r.keepExpiredCertDays = b.getKeepExpiredCertDays();
-    r.saveCert = b.isSaveCert();
-    r.saveKeypair = b.isSaveKeypair();
-    r.keypairGenNames = b.getKeypairGenNames();
-    r.crlSignerName = b.getCrlSignerName();
-    r.crlControl = b.getCrlControl() == null ? null : b.getCrlControl().getConf();
-    r.ctlogControl = b.getCtlogControl() == null ? null : b.getCtlogControl().getConf();
-    r.revokeSuspendedControl =
-        b.getRevokeSuspendedControl() == null ? null : b.getRevokeSuspendedControl().getConf();
-    r.extraControl = b.getExtraControl() == null ? null : b.getExtraControl().getEncoded();
-    if (b.getCaUris() != null) {
-      r.caUris = new CaUrisRequest();
-      r.caUris.cacertUris = b.getCaUris().cacertUris();
-      r.caUris.ocspUris = b.getCaUris().ocspUris();
-      r.caUris.crlUris = b.getCaUris().crlUris();
-      r.caUris.deltaCrlUris = b.getCaUris().deltaCrlUris();
+    r.setStatus(b.status().name());
+    r.setMaxValidity(b.maxValidity() == null ? null : b.maxValidity().toString());
+    r.setValidityMode(b.validityMode().name());
+    r.setPermissions(b.permissions().toPermissionTexts());
+    r.setSerialNoLen(b.snSize());
+    r.setNumCrls(b.numCrls());
+    r.setExpirationPeriod(b.expirationPeriod());
+    r.setKeepExpiredCertDays(b.keepExpiredCertDays());
+    r.setSaveCert(b.isSaveCert());
+    r.setSaveKeypair(b.isSaveKeypair());
+    r.setKeypairGenNames(b.keypairGenNames());
+    r.setCrlSignerName(b.crlSignerName());
+    r.setCrlControl(b.crlControl() == null ? null : b.crlControl().getConf());
+    r.setCtlogControl(b.ctlogControl() == null ? null : b.ctlogControl().getConf());
+    r.setRevokeSuspendedControl(
+        b.revokeSuspendedControl() == null ? null : b.revokeSuspendedControl().getConf());
+    r.setExtraControl(b.extraControl() == null ? null : b.extraControl().getEncoded());
+    if (b.caUris() != null) {
+      r.setCaUris(new CaUrisRequest());
+      r.getCaUris().setCacertUris(b.caUris().cacertUris());
+      r.getCaUris().setOcspUris(b.caUris().ocspUris());
+      r.getCaUris().setCrlUris(b.caUris().crlUris());
+      r.getCaUris().setDeltaCrlUris(b.caUris().deltaCrlUris());
     }
     return r;
   }

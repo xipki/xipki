@@ -9,39 +9,36 @@ import java.util.List;
  * @author palos.chen@trustasia.com
  */
 public final class IdentityRequests {
-  public static class Create extends StrictRequest {
-    public String username;
-    public String displayName;
-  }
+  public record Create(String username, String displayName) {}
 
-  public static class Update extends StrictRequest {
-    public String displayName;
-  }
+  public record Update(String displayName) {}
 
-  public static class Status extends StrictRequest {
-    public Boolean enabled;
-  }
+  public record Status(Boolean enabled) {}
 
-  public static class Binding extends StrictRequest {
-    public String role;
-    public String scope;
-    public String caName;
-    public String caFingerprint;
-    public Boolean allProfiles;
-    public List<String> profiles;
-  }
+  public record Binding(String role, String scope, String caName, String caFingerprint,
+      Boolean allProfiles, List<String> profiles) {}
 
-  public static class Bindings extends StrictRequest {
-    public List<Binding> bindings;
-  }
+  public record Bindings(List<Binding> bindings) {}
 
   public static class Password extends StrictRequest {
-    public String currentPassword;
-    public String newPassword;
+    private String currentPassword;
+    private String newPassword;
+
+    public String getCurrentPassword() {
+      return currentPassword;
+    }
+
+    public String getNewPassword() {
+      return newPassword;
+    }
   }
 
   public static class Reauth extends StrictRequest {
-    public String password;
+    private String password;
+
+    public String getPassword() {
+      return password;
+    }
   }
 
   private IdentityRequests() {}

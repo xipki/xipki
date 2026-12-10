@@ -15,7 +15,11 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-/** Installs and validates the Console database schema. */
+/**
+ * Installs and validates the Console database schema.
+ *
+ * @author palos.chen@trustasia.com
+ */
 public class WebSchemaInitializer {
   private final DataSource dataSource;
   private final String username;
@@ -112,34 +116,28 @@ public class WebSchemaInitializer {
       execute(
           connection,
           "INSERT INTO web_permission(code,description) VALUES (?,?)",
-          permission,
-          permission);
+          permission, permission);
     }
     for (var role : BuiltinRoles.roles().entrySet()) {
       execute(
           connection,
           "INSERT INTO web_role(name,display_name,description,role_type,builtin)"
               + " VALUES (?,?,?,?,TRUE)",
-          role.getKey(),
-          role.getKey(),
-          role.getKey(),
+          role.getKey(), role.getKey(), role.getKey(),
           BuiltinRoles.PLATFORM_ROLES.contains(role.getKey()) ? "PLATFORM" : "CA");
       for (String permission : role.getValue()) {
         execute(
             connection,
             "INSERT INTO web_role_permission(role_id,permission_id) SELECT r.id,p.id FROM"
                 + " web_role r,web_permission p WHERE r.name=? AND p.code=?",
-            role.getKey(),
-            permission);
+            role.getKey(), permission);
       }
     }
     execute(
         connection,
         "INSERT INTO web_user(username,password_hash,display_name,password_change_required)"
             + " VALUES (?,?,?,TRUE)",
-        username,
-        encoder.encode(password),
-        username);
+        username, encoder.encode(password), username);
     execute(
         connection,
         "INSERT INTO web_role_binding(user_id,role_name,scope_type) SELECT id,'SUPER_ADMIN',"
@@ -154,9 +152,7 @@ public class WebSchemaInitializer {
         connection
             .getMetaData()
             .getTables(
-                connection.getCatalog(),
-                schema,
-                "%",
+                connection.getCatalog(), schema, "%",
                 new String[] {"TABLE", "BASE TABLE", "VIEW"})) {
       while (result.next()) {
         tables.add(result.getString("TABLE_NAME").toLowerCase(Locale.ROOT));

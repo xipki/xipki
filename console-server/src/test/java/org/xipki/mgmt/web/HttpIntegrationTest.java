@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class HttpIntegrationTest {
+
   @TempDir Path directory;
   private Jdbc jdbc;
   private Tomcat server;
@@ -81,9 +82,7 @@ class HttpIntegrationTest {
         jdbc.insert(
             "INSERT INTO web_user(username,password_hash,display_name,password_change_required)"
                 + " VALUES (?,?,?,TRUE)",
-            username,
-            password.encode(PASSWORD),
-            "HTTP user");
+            username, password.encode(PASSWORD), "HTTP user");
     jdbc.update(
         "INSERT INTO web_role_binding(user_id,role_name,scope_type,all_profiles) VALUES"
             + " (?,'CERT_REQUESTER','ALL_CAS',TRUE)",
@@ -110,25 +109,21 @@ class HttpIntegrationTest {
     new IdentityRoutes(
             new AuthController(
                 users, password, sessions, accounts, new LoginThrottle(jdbc, transactions)),
-            null,
-            null,
-            null,
-            sessions)
+            null, null, null, sessions)
         .register(routes);
     routes.add("GET", "/health/live", r -> Map.of("status", "UP"));
     routes.add("GET", "/health/ready", r -> Map.of("status", "UP"));
     routes.add(
-        "POST",
-        "/api/cert/enroll",
+        "POST", "/api/cert/enroll",
         r -> {
           String ca = r.required("ca");
           byte[] bytes = r.upload("csr").getBytes();
           mutations.incrementAndGet();
           return ApiResponse.ok(Map.of("ca", ca, "size", bytes.length));
         });
-    server = Main.server(0, directory, new LiteServlet(routes, sessions, audit));
+    server = TestContainer.server(0, directory, new LiteServlet(routes, sessions, audit));
     server.start();
-    base = "http://127.0.0.1:" + server.getConnector().getLocalPort();
+    base = "http://127.0.0.1:" + server.getConnector().getLocalPort() + "/console";
     CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
     browser = HttpClient.newBuilder().cookieHandler(cookies).build();
   }
@@ -222,8 +217,7 @@ class HttpIntegrationTest {
     assertTrue(
         jdbc.queryForObject(
                 "SELECT COUNT(*) FROM web_audit_event WHERE actor_username=? AND result='ATTEMPT'",
-                Integer.class,
-                username)
+                Integer.class, username)
             > 0);
     assertTrue(
         jdbc.queryForObject(
@@ -274,11 +268,8 @@ class HttpIntegrationTest {
     assertEquals(
         413,
         send(
-                "POST",
-                "/api/cert/enroll",
-                body.toString(),
-                csrf(),
-                "multipart/form-data; boundary=boundary")
+                "POST", "/api/cert/enroll", body.toString(),
+                csrf(), "multipart/form-data; boundary=boundary")
             .statusCode());
     assertEquals(0, mutations.get());
   }

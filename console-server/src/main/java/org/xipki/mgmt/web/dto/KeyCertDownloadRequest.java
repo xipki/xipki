@@ -9,12 +9,12 @@ package org.xipki.mgmt.web.dto;
  * @author palos.chen@trustasia.com
  */
 public class KeyCertDownloadRequest extends StrictRequest {
-  public String ca;
-  public String profile;
-  public String subject;
-  public String notBefore;
-  public String notAfter;
-  public String downloadPassword;
+  private String ca;
+  private String profile;
+  private String subject;
+  private String notBefore;
+  private String notAfter;
+  private String downloadPassword;
 
   public String getCa() {
     return ca;

@@ -3,10 +3,10 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
+import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Reply;
 import org.xipki.mgmt.web.dto.ApiResponse;
@@ -58,9 +58,9 @@ public class RequestorController {
 
   private static NameTypeConfDto toDto(RequestorEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().name());
-    dto.setType(entry.getType());
-    EntityConfiguration.read(dto, entry.getConf(), "cert".equalsIgnoreCase(entry.getType()));
+    dto.setName(entry.ident().name());
+    dto.setType(entry.type());
+    EntityConfiguration.read(dto, entry.conf(), "cert".equalsIgnoreCase(entry.type()));
     dto.setFaulty(entry.faulty());
     return dto;
   }
@@ -79,9 +79,9 @@ public class RequestorController {
     if (current == null) {
       throw new ApiException(404, "Resource not found");
     }
-    String type = request.getType() == null ? current.getType() : request.getType();
-    boolean sameType = type.equalsIgnoreCase(current.getType());
-    boolean publicConf = "cert".equalsIgnoreCase(current.getType()) && sameType;
+    String type = request.getType() == null ? current.type() : request.getType();
+    boolean sameType = type.equalsIgnoreCase(current.type());
+    boolean publicConf = "cert".equalsIgnoreCase(current.type()) && sameType;
     String conf;
     if (publicConf && request.getConf() != null && !request.isReplaceConf()) {
       EntityConfiguration.requireComplete(request.getConf());
@@ -115,10 +115,10 @@ public class RequestorController {
     List<Map<String, Object>> result = new ArrayList<>();
     for (CaHasRequestorEntry entry : entries) {
       Map<String, Object> item = new LinkedHashMap<>();
-      item.put("requestorName", entry.getRequestorIdent().name());
+      item.put("requestorName", entry.requestorIdent().name());
       if (showAccess) {
-        item.put("permissions", entry.getPermissions().toPermissionTexts());
-        item.put("profiles", entry.getProfiles());
+        item.put("permissions", entry.permissions().toPermissionTexts());
+        item.put("profiles", entry.profiles());
       }
       result.add(item);
     }
@@ -144,7 +144,7 @@ public class RequestorController {
     CaHasRequestorEntry replacement = request.entry(name);
     CaManager manager = service.getCaManager();
     boolean exists = manager.getRequestorsForCa(ca).stream()
-        .anyMatch(entry -> entry.getRequestorIdent().name().equalsIgnoreCase(name));
+        .anyMatch(entry -> entry.requestorIdent().name().equalsIgnoreCase(name));
     if (!exists) {
       return Reply.status(404).body(ApiResponse.error("Requestor association not found"));
     }

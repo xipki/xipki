@@ -14,6 +14,7 @@ import org.xipki.mgmt.web.security.PermissionCatalog.Permission;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashSet;
@@ -156,10 +157,7 @@ public class AccountService {
     var ids =
         jdbc.queryForList(
             sql + " ORDER BY u.id LIMIT ? OFFSET ?",
-            Long.class,
-            search == null ? "" : search,
-            size + 1,
-            (long) page * size);
+            Long.class, search == null ? "" : search, size + 1, (long) page * size);
     return Map.of(
         "items", ids.stream().limit(size).map(this::view).toList(),
         "hasMore", ids.size() > size,
@@ -179,9 +177,7 @@ public class AccountService {
           jdbc.update(
               "INSERT INTO web_user(username,password_hash,display_name,password_change_required)"
                   + " VALUES (?,?,?,TRUE)",
-              username,
-              encoder.encode(password),
-              displayName);
+              username, encoder.encode(password), displayName);
           long id =
               jdbc.queryForObject("SELECT id FROM web_user WHERE username=?", Long.class, username);
           var result = view(id);
@@ -220,8 +216,7 @@ public class AccountService {
           }
           jdbc.update("UPDATE web_user SET display_name=? WHERE id=?", displayName, actor.id());
           audit.identityChange(
-              "PROFILE_UPDATE",
-              actor.id(),
+              "PROFILE_UPDATE", actor.id(),
               Collections.singletonMap("displayName", actor.displayName()),
               Collections.singletonMap("displayName", displayName));
           return null;
@@ -254,8 +249,7 @@ public class AccountService {
               jdbc.queryForObject(
                   "SELECT reset_allowed_at IS NULL OR reset_allowed_at<=CURRENT_TIMESTAMP(3) FROM"
                       + " web_user WHERE id=?",
-                  Integer.class,
-                  id);
+                  Integer.class, id);
           if (allowed == null || allowed != 1) {
             throw new ApiException(429, "Request rejected");
           }
@@ -265,9 +259,7 @@ public class AccountService {
                   + " password_hash=?,password_change_required=TRUE,"
                   + "reset_allowed_at=?"
                   + " WHERE id=?",
-              encoder.encode(password),
-              java.time.Instant.now().plusSeconds(60),
-              id);
+              encoder.encode(password), Instant.now().plusSeconds(60), id);
           invalidate(id);
           audit.identityChange("PASSWORD_RESET", id, null, Map.of("passwordChangeRequired", true));
           return password;
@@ -304,11 +296,7 @@ public class AccountService {
                   .map(
                       b ->
                           resolveBinding(
-                              b.role(),
-                              b.scope(),
-                              b.caName(),
-                              b.caFingerprint(),
-                              b.allProfiles(),
+                              b.role(), b.scope(), b.caName(), b.caFingerprint(), b.allProfiles(),
                               b.profiles()))
                   .toList();
           for (var binding : fresh) {
@@ -330,11 +318,7 @@ public class AccountService {
                         + " web_role_binding(user_id,role_name,scope_type,ca_name,"
                         + "ca_fingerprint,all_profiles)"
                         + " VALUES (?,?,?,?,?,?)",
-                    id,
-                    binding.role(),
-                    binding.scope(),
-                    binding.caName(),
-                    binding.caFingerprint(),
+                    id, binding.role(), binding.scope(), binding.caName(), binding.caFingerprint(),
                     binding.allProfiles());
             for (String profile : new LinkedHashSet<>(binding.profiles())) {
               jdbc.update("INSERT INTO web_binding_profile VALUES (?,?)", bindingId, profile);
@@ -375,8 +359,7 @@ public class AccountService {
           }
           jdbc.update(
               "UPDATE web_user SET password_hash=?,password_change_required=FALSE WHERE id=?",
-              encoder.encode(newPassword),
-              actor.id());
+              encoder.encode(newPassword), actor.id());
           invalidate(actor.id());
           audit.identityChange("PASSWORD_CHANGE", actor.id(), null, null);
           return null;
@@ -404,9 +387,7 @@ public class AccountService {
               jdbc.queryForList(
                   "SELECT id FROM web_user WHERE id=? AND enabled=TRUE AND auth_version=? FOR"
                       + " UPDATE",
-                  Long.class,
-                  user.id(),
-                  user.authVersion());
+                  Long.class, user.id(), user.authVersion());
           if (ids.isEmpty()) {
             throw new ApiException(401, "Invalid credentials");
           }
@@ -414,9 +395,7 @@ public class AccountService {
           if (user.getPassword().equals(fresh.getPassword())) {
             jdbc.update(
                 "UPDATE web_user SET password_hash=? WHERE id=? AND password_hash=?",
-                upgraded,
-                user.id(),
-                user.getPassword());
+                upgraded, user.id(), user.getPassword());
             return users.loadUserByUsername(user.getUsername());
           }
           // Another successful login may already have upgraded the same credential.
@@ -451,8 +430,7 @@ public class AccountService {
           var ids =
               jdbc.queryForList(
                   "SELECT DISTINCT user_id FROM web_role_binding WHERE ca_name=?",
-                  Long.class,
-                  name);
+                  Long.class, name);
           for (long id : ids) {
             var before = view(id);
             jdbc.update("DELETE FROM web_role_binding WHERE user_id=? AND ca_name=?", id, name);

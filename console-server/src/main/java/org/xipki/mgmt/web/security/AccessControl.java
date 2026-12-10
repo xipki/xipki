@@ -5,13 +5,13 @@ package org.xipki.mgmt.web.security;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaStatus;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.dto.CaDto;
 import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
 import org.xipki.mgmt.web.service.ProfileCapabilitiesService;
+import org.xipki.pkix.cert.CertVariant;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -80,10 +80,10 @@ public class AccessControl {
       }
     }
     var entry = manager.getCa(name);
-    if (entry == null || entry.getCert() == null) {
+    if (entry == null || entry.cert() == null) {
       throw denied();
     }
-    return new CaIdentity(entry.getIdent().name(), fingerprint(entry.getCert().getEncoded()));
+    return new CaIdentity(entry.ident().name(), fingerprint(entry.cert().getEncoded()));
   }
 
   public boolean allowed(String permission, String ca, String profile) throws CaMgmtException {
@@ -123,10 +123,10 @@ public class AccessControl {
     var entries = service.getCaManager().getCertprofilesForCa(identity.name());
     if (entries != null && requestedProfile != null) {
       for (var entry : entries) {
-        if (entry.getProfileName().equalsIgnoreCase(requestedProfile)
-            || entry.getProfileAliases().stream()
+        if (entry.profileName().equalsIgnoreCase(requestedProfile)
+            || entry.profileAliases().stream()
                 .anyMatch(a -> a.equalsIgnoreCase(requestedProfile))) {
-          canonical = entry.getProfileName();
+          canonical = entry.profileName();
           break;
         }
       }
@@ -153,16 +153,16 @@ public class AccessControl {
       throw denied();
     }
     var caEntry = service.getCaManager().getCa(identity.name());
-    if (caEntry.getBase() == null
-        || caEntry.getBase().getStatus() != CaStatus.active
+    if (caEntry.base() == null
+        || caEntry.base().status() != CaStatus.active
         || !service.getCaManager().getSuccessfulCaNames().contains(identity.name())
-        || caEntry.getBase().getRevocationInfo() != null) {
+        || caEntry.base().revocationInfo() != null) {
       throw denied();
     }
-    var chain = new ArrayList<X509Cert>();
-    chain.add(caEntry.getCert());
-    if (caEntry.getCertchain() != null) {
-      chain.addAll(caEntry.getCertchain());
+    var chain = new ArrayList<CertVariant>();
+    chain.add(caEntry.cert());
+    if (caEntry.certchain() != null) {
+      chain.addAll(caEntry.certchain());
     }
     CaCertificateValidationService.requireNotKnownRevoked(service.getCaManager(), chain);
     return new Issuance(identity, canonical);
@@ -192,11 +192,11 @@ public class AccessControl {
     if (entries != null) {
       for (var entry : entries) {
         if (allows("CA_PROFILE_READ", identity, null)
-            || allows("CERT_ISSUE", identity, entry.getProfileName())
-            || allows("CERT_KEYGEN", identity, entry.getProfileName())
-            || allows("CERT_CROSS", identity, entry.getProfileName())
-            || allows("CA_ISSUE_SUBCA", identity, entry.getProfileName())) {
-          result.add(entry.getProfileName());
+            || allows("CERT_ISSUE", identity, entry.profileName())
+            || allows("CERT_KEYGEN", identity, entry.profileName())
+            || allows("CERT_CROSS", identity, entry.profileName())
+            || allows("CA_ISSUE_SUBCA", identity, entry.profileName())) {
+          result.add(entry.profileName());
         }
       }
     }
@@ -210,7 +210,7 @@ public class AccessControl {
     var identity = require("CA_READ", ca, null);
     var result = new TreeSet<String>();
     for (var binding : service.getCaManager().getCertprofilesForCa(identity.name())) {
-      String profile = binding.getProfileName();
+      String profile = binding.profileName();
       if (!allows(permission, identity, profile)) {
         continue;
       }

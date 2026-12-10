@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class IdentityDatabaseTest {
+
   private static final String ADMIN = "lite-bootstrap", PASSWORD = "lite bootstrap test password";
   private static DatabaseSource source;
   private static Jdbc jdbc;
@@ -113,11 +114,8 @@ class IdentityDatabaseTest {
                 + " web_certificate_owner(ca_name,ca_fingerprint,serial_number,user_id,"
                 + "profile_name)"
                 + " VALUES (?,?,?,?,?)",
-            identity.name(),
-            identity.fingerprint(),
-            Integer.toHexString(serial),
-            userId,
-            "test");
+            identity.name(), identity.fingerprint(),
+            Integer.toHexString(serial), userId, "test");
       }
       var ownership = new CertificateOwnership(jdbc);
       assertEquals(101, ownership.serials(identity, 1001).size());
@@ -140,9 +138,7 @@ class IdentityDatabaseTest {
     } finally {
       jdbc.update(
           "DELETE FROM web_certificate_owner WHERE ca_name=? AND ca_fingerprint=? AND user_id=?",
-          identity.name(),
-          identity.fingerprint(),
-          userId);
+          identity.name(), identity.fingerprint(), userId);
     }
   }
 
@@ -176,8 +172,7 @@ class IdentityDatabaseTest {
     assertDoesNotThrow(RecentAuthentication::require);
     jdbc.update(
         "UPDATE lite_session SET last_access_ms=? WHERE token_hash=?",
-        System.currentTimeMillis() - 1_800_001,
-        digest);
+        System.currentTimeMillis() - 1_800_001, digest);
     assertNull(sessions.authenticate(new Exchange(cookie).req, new Exchange().resp));
     assertThrows(AccessDeniedException.class, () -> sessions.confirm(stale.req));
     assertNull(sessions.authenticate(new Exchange(oldCookie).req, new Exchange().resp));
@@ -276,14 +271,8 @@ class IdentityDatabaseTest {
                 ApiException.class,
                 () ->
                     roleService.save(
-                        name,
-                        role.revision(),
-                        "Old edit",
-                        "",
-                        "CA",
-                        true,
-                        List.of("CA_READ"),
-                        true))
+                        name, role.revision(), "Old edit", "",
+                        "CA", true, List.of("CA_READ"), true))
             .status());
   }
 
@@ -329,8 +318,7 @@ class IdentityDatabaseTest {
     String digest = SessionManager.hash(login.cookie());
     jdbc.update(
         "UPDATE lite_session SET last_access_ms=? WHERE token_hash=?",
-        System.currentTimeMillis() - 1_800_001,
-        digest);
+        System.currentTimeMillis() - 1_800_001, digest);
     AuditService unavailable =
         new AuditService(jdbc) {
           @Override
@@ -354,8 +342,7 @@ class IdentityDatabaseTest {
         jdbc.queryForObject(
                 "SELECT COUNT(*) FROM web_audit_event WHERE action='SESSION_EXPIRED' AND"
                     + " resource_id=?",
-                Integer.class,
-                digest)
+                Integer.class, digest)
             > 0);
   }
 
@@ -391,8 +378,7 @@ class IdentityDatabaseTest {
       req =
           (HttpServletRequest)
               Proxy.newProxyInstance(
-                  getClass().getClassLoader(),
-                  new Class<?>[] {HttpServletRequest.class},
+                  getClass().getClassLoader(), new Class<?>[] {HttpServletRequest.class},
                   (p, m, a) ->
                       switch (m.getName()) {
                         case "getAttribute" -> attributes.get(a[0]);
@@ -411,14 +397,14 @@ class IdentityDatabaseTest {
                         case "getHeader" -> headers.get(a[0]);
                         case "getRemoteAddr" -> "127.0.0.1";
                         case "getMethod" -> "POST";
+                        case "getContextPath" -> "";
                         case "getRequestURI" -> "/api/auth/reauth";
                         default -> primitive(m.getReturnType());
                       });
       resp =
           (HttpServletResponse)
               Proxy.newProxyInstance(
-                  getClass().getClassLoader(),
-                  new Class<?>[] {HttpServletResponse.class},
+                  getClass().getClassLoader(), new Class<?>[] {HttpServletResponse.class},
                   (p, m, a) -> {
                     if (m.getName().equals("addHeader") && a[0].equals("Set-Cookie")) {
                       cookies.add((String) a[1]);

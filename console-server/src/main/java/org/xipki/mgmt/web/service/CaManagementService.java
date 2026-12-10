@@ -3,13 +3,13 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaSystemStatus;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 
 /**
- * Service layer exposing the stable Console management interface to controllers.
+ * Provides the official CA manager and checks the status needed by Console operations.
  *
  * @author palos.chen@trustasia.com
  */

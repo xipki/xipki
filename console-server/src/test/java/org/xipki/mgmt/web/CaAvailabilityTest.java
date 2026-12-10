@@ -6,14 +6,14 @@ package org.xipki.mgmt.web;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaSystemStatus;
+import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
-import org.xipki.mgmt.web.ca.CaDomain.BaseCaInfo;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertListInfo;
-import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.Permissions;
+import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.mgmt.web.ca.CaManagerTestProxy;
 import org.xipki.mgmt.web.controller.CertController;
 import org.xipki.mgmt.web.controller.CrlController;
@@ -21,6 +21,8 @@ import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.pkix.cert.KeyCertBytesPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
@@ -38,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class CaAvailabilityTest {
+
   @Test
   void readinessDoesNotDependOnDbSchemaManagement() throws Exception {
     var client =
@@ -83,9 +86,11 @@ class CaAvailabilityTest {
     assertTrue(
         new CertController(service, authorized(service), null)
             .listCerts(null, "running", null, null, null, "notBefore", 50, false, null)
-            .data
+            .getData()
             .isEmpty());
     assertEquals(1, client.queries);
+    assertTrue(client.lastSubject.hasX509());
+    assertEquals("", new X500Principal(client.lastSubject.getEncoded()).getName());
   }
 
   @Test
@@ -118,14 +123,12 @@ class CaAvailabilityTest {
     var request =
         (HttpServletRequest)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {HttpServletRequest.class},
+                getClass().getClassLoader(), new Class<?>[] {HttpServletRequest.class},
                 (proxy, method, args) -> 0L);
     var response =
         (HttpServletResponse)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {HttpServletResponse.class},
+                getClass().getClassLoader(), new Class<?>[] {HttpServletResponse.class},
                 (proxy, method, args) -> null);
     var direct =
         assertThrows(
@@ -134,10 +137,10 @@ class CaAvailabilityTest {
                 controller.enrollKeyCert(
                     request, response, "child", "leaf", "CN=leaf", null, null));
     var download = new KeyCertDownloadRequest();
-    download.ca = "child";
-    download.profile = "leaf";
-    download.subject = "CN=leaf";
-    download.downloadPassword = "long-test-password";
+    download.setCa("child");
+    download.setProfile("leaf");
+    download.setSubject("CN=leaf");
+    download.setDownloadPassword("long-test-password");
     var packaged =
         assertThrows(ApiException.class, () -> controller.downloadKeyCert(request, download));
     assertEquals(409, direct.status());
@@ -161,6 +164,7 @@ class CaAvailabilityTest {
 
   private static class Client {
     int queries;
+    NameVariant lastSubject;
     int keyGenerations;
 
     CaManager manager() {
@@ -174,19 +178,13 @@ class CaAvailabilityTest {
                 case "getCa" -> getCa((String) arguments[0]);
                 case "generateKeyCert" ->
                     generateKeyCert(
-                        (String) arguments[0],
-                        (String) arguments[1],
-                        (String) arguments[2],
-                        (Instant) arguments[3],
-                        (Instant) arguments[4]);
+                        (String) arguments[0], (String) arguments[1], (String) arguments[2],
+                        (Instant) arguments[3], (Instant) arguments[4]);
                 case "listCertificates" ->
                     listCertificates(
-                        (String) arguments[0],
-                        (X500Principal) arguments[1],
-                        (Instant) arguments[2],
-                        (Instant) arguments[3],
-                        (CertListOrderBy) arguments[4],
-                        (int) arguments[5]);
+                        (String) arguments[0], (NameVariant) arguments[1],
+                        (Instant) arguments[2], (Instant) arguments[3],
+                        (CertListOrderBy) arguments[4], (int) arguments[5]);
                 default -> throw new UnsupportedOperationException(method.getName());
               });
     }
@@ -208,7 +206,7 @@ class CaAvailabilityTest {
     }
 
     public CaEntry getCa(String ca) {
-      return new CaEntry(new BaseCaInfo("PKCS12", null), new NameId(null, ca), "");
+      return new CaEntry(new BaseCaInfo("PKCS12", new Permissions(0)), new NameId(null, ca), null);
     }
 
     public KeyCertBytesPair generateKeyCert(
@@ -218,9 +216,10 @@ class CaAvailabilityTest {
     }
 
     public List<CertListInfo> listCertificates(
-        String ca, X500Principal subject, Instant from, Instant to, CertListOrderBy order,
+        String ca, NameVariant subject, Instant from, Instant to, CertListOrderBy order,
         int limit) throws CaMgmtException {
       queries++;
+      lastSubject = subject;
       if (!ca.equals("running")) {
         throw new CaMgmtException("unknown CA " + ca);
       }

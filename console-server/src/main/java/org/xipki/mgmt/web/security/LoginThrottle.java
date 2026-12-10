@@ -43,19 +43,16 @@ public class LoginThrottle {
                 entry.getKey());
             jdbc.queryForObject(
                 "SELECT attempts FROM web_login_throttle WHERE throttle_key=? FOR UPDATE",
-                Integer.class,
-                entry.getKey());
+                Integer.class, entry.getKey());
             jdbc.update(
                 "UPDATE web_login_throttle SET attempts=0,window_start=CURRENT_TIMESTAMP(3) WHERE"
                     + " throttle_key=? AND"
                     + " window_start<?",
-                entry.getKey(),
-                Instant.now().minus(Duration.ofMinutes(15)));
+                entry.getKey(), Instant.now().minus(Duration.ofMinutes(15)));
             int attempts =
                 jdbc.queryForObject(
                     "SELECT attempts FROM web_login_throttle WHERE throttle_key=?",
-                    Integer.class,
-                    entry.getKey());
+                    Integer.class, entry.getKey());
             if (attempts >= entry.getValue()) {
               throw new ApiException(429, "Request rejected");
             }
@@ -67,8 +64,7 @@ public class LoginThrottle {
               jdbc.queryForList(
                   "SELECT throttle_key FROM web_login_throttle WHERE window_start<? ORDER BY"
                       + " window_start LIMIT 200",
-                  String.class,
-                  Instant.now().minus(Duration.ofDays(1)));
+                  String.class, Instant.now().minus(Duration.ofDays(1)));
           for (String throttleKey : expired) {
             jdbc.update("DELETE FROM web_login_throttle WHERE throttle_key=?", throttleKey);
           }

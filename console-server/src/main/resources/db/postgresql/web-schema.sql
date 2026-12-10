@@ -1,5 +1,6 @@
 -- Copyright (c) 2026 xipki. All rights reserved.
 -- License Apache License 2.0
+-- Author: palos.chen@trustasia.com
 
 CREATE TABLE web_schema_version (
   version INT NOT NULL PRIMARY KEY,

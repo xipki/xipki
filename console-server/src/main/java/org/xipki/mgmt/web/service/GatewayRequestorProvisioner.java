@@ -3,27 +3,31 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
-import org.xipki.mgmt.web.ca.CaDomain.CaHasRequestorEntry;
-import org.xipki.mgmt.web.ca.CaDomain.RequestorEntry;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
+import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
 import org.xipki.util.misc.NameId;
 
+import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.cert.CertificateFactory;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * Owns the narrow authorization that lets the deployment-generated Gateway RA identity use a
  * Quick Start CA. Existing user-managed requestors are never overwritten or broadened.
+ *
+ * @author palos.chen@trustasia.com
  */
 final class GatewayRequestorProvisioner {
   static final String REQUESTOR = "gateway-ra";
@@ -31,8 +35,8 @@ final class GatewayRequestorProvisioner {
       PermissionConstants.ENROLL_CERT
           | PermissionConstants.REVOKE_CERT
           | PermissionConstants.UNSUSPEND_CERT;
-  private static final Set<String> PROFILES =
-      Set.of(QuickStartService.SERVER_PROFILE, QuickStartService.CLIENT_PROFILE);
+  private static final List<String> PROFILES =
+      List.of(QuickStartService.SERVER_PROFILE, QuickStartService.CLIENT_PROFILE);
 
   enum State {
     DISABLED,
@@ -61,7 +65,7 @@ final class GatewayRequestorProvisioner {
     try {
       byte[] source = Files.readAllBytes(Path.of(filename));
       byte[] der = CertificateFactory.getInstance("X.509")
-          .generateCertificate(new java.io.ByteArrayInputStream(source))
+          .generateCertificate(new ByteArrayInputStream(source))
           .getEncoded();
       return fromDer(der);
     } catch (Exception ex) {
@@ -94,7 +98,7 @@ final class GatewayRequestorProvisioner {
       return State.MISSING;
     }
     for (CaHasRequestorEntry association : manager.getRequestorsForCa(caName)) {
-      if (association.getRequestorIdent().name().equalsIgnoreCase(existingName)) {
+      if (association.requestorIdent().name().equalsIgnoreCase(existingName)) {
         return exact(association) ? State.READY : State.CONFLICT;
       }
     }
@@ -124,7 +128,7 @@ final class GatewayRequestorProvisioner {
     }
     String requestorName = existingName;
     boolean associated = manager.getRequestorsForCa(caName).stream()
-        .anyMatch(e -> e.getRequestorIdent().name().equalsIgnoreCase(requestorName));
+        .anyMatch(e -> e.requestorIdent().name().equalsIgnoreCase(requestorName));
     if (!associated) {
       manager.addRequestorToCa(
           new CaHasRequestorEntry(
@@ -135,13 +139,13 @@ final class GatewayRequestorProvisioner {
 
   /** Matches a certificate requestor by canonical DER instead of formatting or Base64 wrapping. */
   private boolean matches(RequestorEntry requestor) {
-    if (requestor == null || !"cert".equalsIgnoreCase(requestor.getType())) {
+    if (requestor == null || !"cert".equalsIgnoreCase(requestor.type())) {
       return false;
     }
     try {
       return Arrays.equals(
           Base64.getDecoder().decode(certificate),
-          Base64.getMimeDecoder().decode(requestor.getConf()));
+          Base64.getMimeDecoder().decode(requestor.conf()));
     } catch (IllegalArgumentException ex) {
       return false;
     }
@@ -149,10 +153,10 @@ final class GatewayRequestorProvisioner {
 
   /** Requires the exact permissions and profiles promised by the Quick Start security contract. */
   private boolean exact(CaHasRequestorEntry association) {
-    return association.getPermissions() != null
-        && association.getPermissions().value() == PERMISSIONS
-        && association.getProfiles() != null
-        && new TreeSet<>(association.getProfiles()).equals(new TreeSet<>(PROFILES));
+    return association.permissions() != null
+        && association.permissions().value() == PERMISSIONS
+        && association.profiles() != null
+        && new TreeSet<>(association.profiles()).equals(new TreeSet<>(PROFILES));
   }
 
   /** Finds the stored spelling of one case-insensitive XiPKI resource name. */

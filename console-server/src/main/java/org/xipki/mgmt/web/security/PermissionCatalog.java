@@ -19,18 +19,9 @@ import java.util.TreeSet;
  */
 public final class PermissionCatalog {
   public record Permission(
-      String code,
-      String scope,
-      String group,
-      Set<String> dependencies,
-      boolean readOnly,
-      boolean privileged,
-      boolean highRisk,
-      boolean profileRequired,
-      boolean allCasOnly,
-      boolean reserved,
-      boolean recentAuthRequired,
-      boolean auditCompatible) {}
+      String code, String scope, String group, Set<String> dependencies, boolean readOnly,
+      boolean privileged, boolean highRisk, boolean profileRequired, boolean allCasOnly,
+      boolean reserved, boolean recentAuthRequired, boolean auditCompatible) {}
 
   private static final Map<String, Permission> ENTRIES;
   public static final Set<String> ISSUANCE =
@@ -51,25 +42,12 @@ public final class PermissionCatalog {
     for (String resource : List.of("SIGNER", "REQUESTOR", "PUBLISHER", "PROFILE", "KEYPAIRGEN")) {
       add(entries, resource + "_READ", "PLATFORM", resource, true, false, false);
       if (resource.equals("PROFILE")) {
-        add(
-            entries,
-            "PROFILE_CONFIG_READ",
-            "PLATFORM",
-            resource,
-            true,
-            true,
-            false,
-            "PROFILE_READ");
+        add(entries, "PROFILE_CONFIG_READ", "PLATFORM", resource,
+            true, true, false, "PROFILE_READ");
       }
       for (String action : List.of("CREATE", "UPDATE", "DELETE")) {
-        add(
-            entries,
-            resource + "_" + action,
-            "PLATFORM",
-            resource,
-            false,
-            true,
-            true,
+        add(entries, resource + "_" + action, "PLATFORM", resource,
+            false, true, true,
             resource.equals("PROFILE") && action.equals("UPDATE")
                 ? "PROFILE_CONFIG_READ"
                 : resource + "_READ");
@@ -79,16 +57,8 @@ public final class PermissionCatalog {
     add(entries, "CA_IMPORT", "PLATFORM", "New CA", false, true, true);
     add(entries, "AUDIT_READ", "PLATFORM", "Audit", true, true, false);
     add(entries, "AUDIT_EXPORT", "PLATFORM", "Audit", true, true, false, "AUDIT_READ");
-    add(
-        entries,
-        "AUDIT_CONTEXT_READ",
-        "PLATFORM",
-        "Audit",
-        true,
-        true,
-        false,
-        "AUDIT_READ",
-        "ROLE_READ");
+    add(entries, "AUDIT_CONTEXT_READ", "PLATFORM", "Audit",
+        true, true, false, "AUDIT_READ", "ROLE_READ");
     add(entries, "SYSTEM_READ", "PLATFORM", "System", true, false, false);
     for (String code : List.of("SYSTEM_RESTART", "SYSTEM_UNLOCK", "SYSTEM_NOTIFY_CHANGE")) {
       add(entries, code, "PLATFORM", "System", false, true, true, "SYSTEM_READ");
@@ -98,15 +68,8 @@ public final class PermissionCatalog {
     add(entries, "CONFIG_IMPORT", "PLATFORM", "System", false, true, true);
     add(entries, "DBSCHEMA_READ", "PLATFORM", "Database", true, true, false);
     for (String action : List.of("CREATE", "UPDATE", "DELETE")) {
-      add(
-          entries,
-          "DBSCHEMA_" + action,
-          "PLATFORM",
-          "Database",
-          false,
-          true,
-          true,
-          "DBSCHEMA_READ");
+      add(entries, "DBSCHEMA_" + action, "PLATFORM", "Database",
+          false, true, true, "DBSCHEMA_READ");
     }
     add(entries, "CA_READ", "CA", "CA", true, false, false);
     add(entries, "CA_ISSUE_SUBCA", "CA", "CA lifecycle", false, true, true, "CA_READ");
@@ -114,83 +77,36 @@ public final class PermissionCatalog {
     add(entries, "CA_CONFIG_READ", "CA", "CA", true, true, false, "CA_DETAIL_READ");
     for (String code :
         List.of(
-            "CA_CONFIG_UPDATE",
-            "CA_STATUS_UPDATE",
-            "CA_KEY_REPLACE",
-            "CA_CERT_REPLACE",
-            "CA_CRYPTO_CONFIG_UPDATE",
-            "CA_ENGINE_PERMISSIONS_UPDATE")) {
-      add(
-          entries,
-          code,
-          "CA",
-          "CA configuration",
-          false,
-          true,
+            "CA_CONFIG_UPDATE", "CA_STATUS_UPDATE", "CA_KEY_REPLACE", "CA_CERT_REPLACE",
+            "CA_CRYPTO_CONFIG_UPDATE", "CA_ENGINE_PERMISSIONS_UPDATE")) {
+      add(entries, code, "CA", "CA configuration",
+          false, true,
           Set.of("CA_KEY_REPLACE", "CA_CERT_REPLACE", "CA_ENGINE_PERMISSIONS_UPDATE")
               .contains(code),
           "CA_CONFIG_READ");
     }
     for (String code :
         List.of(
-            "CA_RESTART",
-            "CA_REVOKE",
-            "CA_UNREVOKE",
-            "CA_DELETE",
-            "CA_ALIAS_CREATE",
+            "CA_RESTART", "CA_REVOKE", "CA_UNREVOKE", "CA_DELETE", "CA_ALIAS_CREATE",
             "CA_ALIAS_DELETE")) {
-      add(
-          entries,
-          code,
-          "CA",
-          "CA lifecycle",
-          false,
-          true,
-          Set.of("CA_REVOKE", "CA_UNREVOKE", "CA_DELETE").contains(code),
-          "CA_READ");
+      add(entries, code, "CA", "CA lifecycle",
+          false, true, Set.of("CA_REVOKE", "CA_UNREVOKE", "CA_DELETE").contains(code), "CA_READ");
     }
     for (String kind : List.of("PROFILE", "PUBLISHER", "REQUESTOR")) {
-      add(
-          entries,
-          "CA_" + kind + "_READ",
-          "CA",
-          kind + " associations",
-          true,
-          false,
-          false,
-          "CA_READ");
+      add(entries, "CA_" + kind + "_READ", "CA", kind + " associations",
+          true, false, false, "CA_READ");
       for (String action : List.of("BIND", "UNBIND")) {
-        add(
-            entries,
-            "CA_" + kind + "_" + action,
-            "CA",
-            kind + " associations",
-            false,
-            true,
-            kind.equals("REQUESTOR") && action.equals("BIND"),
+        add(entries, "CA_" + kind + "_" + action, "CA", kind + " associations",
+            false, true, kind.equals("REQUESTOR") && action.equals("BIND"),
             kind.equals("REQUESTOR") && action.equals("BIND")
                 ? "CA_REQUESTOR_ACCESS_UPDATE"
                 : "CA_" + kind + "_READ");
       }
     }
-    add(
-        entries,
-        "CA_REQUESTOR_ACCESS_READ",
-        "CA",
-        "REQUESTOR associations",
-        true,
-        true,
-        false,
-        "CA_REQUESTOR_READ");
-    add(
-        entries,
-        "CA_REQUESTOR_ACCESS_UPDATE",
-        "CA",
-        "REQUESTOR associations",
-        false,
-        true,
-        true,
-        "CA_REQUESTOR_ACCESS_READ");
+    add(entries, "CA_REQUESTOR_ACCESS_READ", "CA", "REQUESTOR associations",
+        true, true, false, "CA_REQUESTOR_READ");
+    add(entries, "CA_REQUESTOR_ACCESS_UPDATE", "CA", "REQUESTOR associations",
+        false, true, true, "CA_REQUESTOR_ACCESS_READ");
     add(entries, "CERT_READ", "CA", "Certificates", true, false, false, "CA_READ");
     add(entries, "CERT_READ_ALL", "CA", "Certificates", true, false, false, "CERT_READ");
     add(entries, "CERT_ISSUE", "CA", "Certificates", false, false, false, "CERT_READ");
@@ -212,16 +128,9 @@ public final class PermissionCatalog {
     map.put(
         code,
         new Permission(
-            code,
-            scope,
-            group,
-            Set.of(dependencies),
-            readOnly,
-            privileged,
-            highRisk,
-            ISSUANCE.contains(code),
-            false,
-            Set.of("ROLE_MANAGE", "USER_ROLE_ASSIGN").contains(code),
+            code, scope, group, Set.of(dependencies),
+            readOnly, privileged, highRisk, ISSUANCE.contains(code),
+            false, Set.of("ROLE_MANAGE", "USER_ROLE_ASSIGN").contains(code),
             recent(code, scope, readOnly),
             readOnly
                 && !Set.of("CONFIG_EXPORT", "TOKEN_READ", "CA_REQUESTOR_ACCESS_READ")
@@ -238,17 +147,9 @@ public final class PermissionCatalog {
     }
     return scope.equals("PLATFORM")
         || Set.of(
-                "CA_DELETE",
-                "CA_REVOKE",
-                "CA_UNREVOKE",
-                "CA_KEY_REPLACE",
-                "CA_CERT_REPLACE",
-                "CA_ENGINE_PERMISSIONS_UPDATE",
-                "CA_REQUESTOR_BIND",
-                "CA_REQUESTOR_UNBIND",
-                "CA_REQUESTOR_ACCESS_UPDATE",
-                "CERT_DELETE",
-                "CA_ISSUE_SUBCA")
+                "CA_DELETE", "CA_REVOKE", "CA_UNREVOKE", "CA_KEY_REPLACE", "CA_CERT_REPLACE",
+                "CA_ENGINE_PERMISSIONS_UPDATE", "CA_REQUESTOR_BIND", "CA_REQUESTOR_UNBIND",
+                "CA_REQUESTOR_ACCESS_UPDATE", "CERT_DELETE", "CA_ISSUE_SUBCA")
             .contains(code);
   }
 

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @author palos.chen@trustasia.com
  */
 class ControlValidationTest {
+
   @Test
   void preservesCrlSemanticValidation() {
     for (String c :
@@ -38,7 +39,7 @@ class ControlValidationTest {
   void preservesCtAndSuspensionValidation() {
     assertThrows(InvalidConfException.class, () -> new CtlogControl("enabled=true"));
     assertThrows(
-        IllegalArgumentException.class,
+        InvalidConfException.class,
         () -> new CtlogControl("enabled=yes,servers=https://ct.example"));
     assertThrows(IllegalArgumentException.class, () -> new RevokeSuspendedControl("enabled=yes"));
     assertThrows(

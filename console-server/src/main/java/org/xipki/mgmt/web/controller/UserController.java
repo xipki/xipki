@@ -45,19 +45,19 @@ public class UserController {
   public Reply<ApiResponse<Map<String, Object>>> create(Create body) {
     return Reply.ok()
         .header("Cache-Control", "no-store")
-        .body(ApiResponse.ok(accounts.create(body.username, body.displayName)));
+        .body(ApiResponse.ok(accounts.create(body.username(), body.displayName())));
   }
 
   public ApiResponse<Void> update(long id, Update body) {
-    accounts.update(id, body.displayName);
+    accounts.update(id, body.displayName());
     return ApiResponse.ok();
   }
 
   public ApiResponse<Void> status(long id, Status body) {
-    if (body.enabled == null) {
+    if (body.enabled() == null) {
       throw new IllegalArgumentException("Missing status");
     }
-    accounts.setEnabled(id, body.enabled);
+    accounts.setEnabled(id, body.enabled());
     return ApiResponse.ok();
   }
 
@@ -83,33 +83,33 @@ public class UserController {
               "profiles",
               profiles == null
                   ? List.of()
-                  : profiles.stream().map(p -> p.getProfileName()).sorted().toList()));
+                  : profiles.stream().map(p -> p.profileName()).sorted().toList()));
     }
     return ApiResponse.ok(result);
   }
 
   public ApiResponse<Void> bindings(long id, Bindings body) throws CaMgmtException {
-    if (body.bindings == null || body.bindings.size() > 100) {
+    if (body.bindings() == null || body.bindings().size() > 100) {
       throw new IllegalArgumentException("Invalid bindings");
     }
     var bindings = new ArrayList<RoleBinding>();
-    for (var item : body.bindings) {
+    for (var item : body.bindings()) {
       if (item == null) {
         throw new IllegalArgumentException("Invalid binding");
       }
       String name = null, fingerprint = null;
-      if ("NAMED_CA".equals(item.scope)) {
-        var identity = access.identity(item.caName);
+      if ("NAMED_CA".equals(item.scope())) {
+        var identity = access.identity(item.caName());
         name = identity.name();
         fingerprint = identity.fingerprint();
-        if (!fingerprint.equals(item.caFingerprint)) {
+        if (!fingerprint.equals(item.caFingerprint())) {
           throw new IllegalArgumentException("Review current CA identity before granting access");
         }
-      } else if (item.caName != null || item.caFingerprint != null) {
+      } else if (item.caName() != null || item.caFingerprint() != null) {
         throw new IllegalArgumentException("Unexpected CA");
       }
-      bindings.add(accounts.resolveBinding(item.role, item.scope, name, fingerprint,
-          Boolean.TRUE.equals(item.allProfiles), item.profiles));
+      bindings.add(accounts.resolveBinding(item.role(), item.scope(), name, fingerprint,
+          Boolean.TRUE.equals(item.allProfiles()), item.profiles()));
     }
     accounts.replaceBindings(id, bindings);
     return ApiResponse.ok();

@@ -5,11 +5,8 @@ package org.xipki.mgmt.web.service;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaStatus;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.Csr;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.core.Jdbc.DuplicateKeyException;
 import org.xipki.mgmt.web.core.Json;
@@ -22,6 +19,8 @@ import org.xipki.mgmt.web.security.EnrollmentKeyStore;
 import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.CaKeyMaterialService.Material;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
@@ -87,11 +86,12 @@ public class CaEnrollmentService {
         access.requireGlobal("CA_IMPORT");
       }
     }
-    if (op.data().parentCa != null) {
+    var data = op.data();
+    if (data.getParentCa() != null) {
       // Recovery consumes an existing certificate; parent runtime/profile availability
       // is a precondition for new issuance, not a substitute for scoped authorization.
-      var identity = access.require("CA_ISSUE_SUBCA", op.data().parentCa, op.data().profile);
-      if (!identity.fingerprint().equals(op.data().parentFingerprint)) {
+      var identity = access.require("CA_ISSUE_SUBCA", data.getParentCa(), data.getProfile());
+      if (!identity.fingerprint().equals(data.getParentFingerprint())) {
         throw new AccessDeniedException("Parent CA changed");
       }
     }
@@ -130,83 +130,83 @@ public class CaEnrollmentService {
   }
 
   public Operation prepare(Prepare r) throws Exception {
-    if (r.idempotencyKey == null || !r.idempotencyKey.matches("[a-zA-Z0-9_.-]{8,128}")) {
+    if (r.getIdempotencyKey() == null || !r.getIdempotencyKey().matches("[a-zA-Z0-9_.-]{8,128}")) {
       throw new IllegalArgumentException("Idempotency key required");
     }
-    if (!Set.of("SIGN_ONLY", "REGISTER_CA").contains(Objects.toString(r.purpose, ""))
-        || !Set.of("ONLINE", "EXTERNAL").contains(Objects.toString(r.mode, ""))) {
+    if (!Set.of("SIGN_ONLY", "REGISTER_CA").contains(Objects.toString(r.getPurpose(), ""))
+        || !Set.of("ONLINE", "EXTERNAL").contains(Objects.toString(r.getMode(), ""))) {
       throw new IllegalArgumentException("Invalid enrollment purpose or mode");
     }
     RecentAuthentication.require();
-    if (r.purpose.equals("REGISTER_CA")) {
+    if (r.getPurpose().equals("REGISTER_CA")) {
       access.requireGlobal("CA_IMPORT");
     }
-    if (r.purpose.equals("SIGN_ONLY")
-        && (!r.mode.equals("ONLINE")
-            || r.csr == null
-            || r.key != null
-            || r.config != null
-            || r.name != null)) {
+    if (r.getPurpose().equals("SIGN_ONLY")
+        && (!r.getMode().equals("ONLINE")
+            || r.getCsr() == null
+            || r.getKey() != null
+            || r.getConfig() != null
+            || r.getName() != null)) {
       throw new IllegalArgumentException("Sign-only requires an external CSR and a local parent");
     }
     var d = new Data();
-    d.mode = r.mode;
-    d.stage = "PREPARE";
-    if (r.mode.equals("ONLINE")) {
-      var grant = access.requireSubCaIssue(r.parentCa, r.profile);
-      d.parentCa = grant.ca().name();
-      d.parentFingerprint = grant.ca().fingerprint();
-      d.profile = grant.profile();
-      d.profileHash = profileHash(d.profile);
+    d.setMode(r.getMode());
+    d.setStage("PREPARE");
+    if (r.getMode().equals("ONLINE")) {
+      var grant = access.requireSubCaIssue(r.getParentCa(), r.getProfile());
+      d.setParentCa(grant.ca().name());
+      d.setParentFingerprint(grant.ca().fingerprint());
+      d.setProfile(grant.profile());
+      d.setProfileHash(profileHash(d.getProfile()));
       parent(d);
-    } else if (r.parentCa != null || r.profile != null) {
+    } else if (r.getParentCa() != null || r.getProfile() != null) {
       throw new IllegalArgumentException("External enrollment has no local issuing parent");
     }
-    if (r.purpose.equals("REGISTER_CA")) {
-      d.name = CaConfigurationMapper.name(r.name);
-      if (engine.getCaManager().getCaNames().contains(d.name)) {
+    if (r.getPurpose().equals("REGISTER_CA")) {
+      d.setName(CaConfigurationMapper.name(r.getName()));
+      if (engine.getCaManager().getCaNames().contains(d.getName())) {
         throw conflict();
       }
-      d.config = r.config;
-      if (d.config != null && d.config.status != null && !d.config.status.equals("inactive")) {
+      d.setConfig(r.getConfig());
+      if (d.getConfig() != null && d.getConfig().getStatus() != null
+          && !d.getConfig().getStatus().equals("inactive")) {
         throw new IllegalArgumentException("New CA must be inactive");
       }
-      new CaConfigurationMapper()
-          .create(
-              "PKCS12", d.config,
-              null); // Reject secret/pass-through configuration before storing metadata.
+      // Reject secret/pass-through configuration before storing metadata.
+      new CaConfigurationMapper().create("PKCS12", d.getConfig(), null);
     }
-    d.notBefore = r.notBefore;
-    d.notAfter = r.notAfter;
+    d.setNotBefore(r.getNotBefore());
+    d.setNotAfter(r.getNotAfter());
     CaConfigurationService.dates(
-        CaConfigurationService.instant(r.notBefore), CaConfigurationService.instant(r.notAfter));
+        CaConfigurationService.instant(r.getNotBefore()),
+        CaConfigurationService.instant(r.getNotAfter()));
     String hash = AccessControl.fingerprint(Json.bytes(r));
     long owner = AccountService.principal().id();
-    var existing = repository.idempotent(owner, r.idempotencyKey, hash);
+    var existing = repository.idempotent(owner, r.getIdempotencyKey(), hash);
     if (existing != null) {
       authorize(existing, false);
       return existing;
     }
     String id = UUID.randomUUID().toString();
     Material material = null;
-    if (r.purpose.equals("REGISTER_CA")) {
-      if (r.key == null || !"pkcs11".equals(r.key.mode)) {
+    if (r.getPurpose().equals("REGISTER_CA")) {
+      if (r.getKey() == null || !"pkcs11".equals(r.getKey().getMode())) {
         keys.requireAvailable();
       }
-      material = materials.prepare(r.key, null, true);
-      d.keyType = material.type();
+      material = materials.prepare(r.getKey(), null, true);
+      d.setKeyType(material.type());
       if (material.type().equals("PKCS11")) {
-        d.module = r.key.module;
-        d.slotIndex = r.key.slotIndex;
-        d.keyId = r.key.keyId;
-        d.keyLabel = r.key.keyLabel;
-        d.signatureAlgorithm = r.key.signatureAlgorithm;
+        d.setModule(r.getKey().getModule());
+        d.setSlotIndex(r.getKey().getSlotIndex());
+        d.setKeyId(r.getKey().getKeyId());
+        d.setKeyLabel(r.getKey().getKeyLabel());
+        d.setSignatureAlgorithm(r.getKey().getSignatureAlgorithm());
       }
     }
-    if (r.csr != null) {
-      d.csr = Base64.getEncoder().encodeToString(csr(r.csr).getEncoded());
+    if (r.getCsr() != null) {
+      d.setCsr(Base64.getEncoder().encodeToString(csr(r.getCsr()).getEncoded()));
     } else {
-      if (material == null || !material.type().equals("PKCS12") || r.subject == null) {
+      if (material == null || !material.type().equals("PKCS12") || r.getSubject() == null) {
         throw new IllegalArgumentException("CSR and external HSM key reference required");
       }
       var pairs = new ConfPairs(material.conf());
@@ -215,36 +215,33 @@ public class CaEnrollmentService {
       try {
         var key = (PrivateKey) store.getKey("main", password);
         var request =
-            Crypto.csr(
-                Crypto.csr(
-                    new X500Principal(r.subject),
-                    store.getCertificate("main").getPublicKey(),
-                    key,
-                    pairs.value("algo")));
-        d.csr = Base64.getEncoder().encodeToString(request.getEncoded());
+            EnrollmentKeys.verifyCsr(
+                EnrollmentKeys.createCsr(
+                    new X500Principal(r.getSubject()), store.getCertificate("main").getPublicKey(),
+                    key, pairs.value("algo")));
+        d.setCsr(Base64.getEncoder().encodeToString(request.getEncoded()));
       } finally {
         Arrays.fill(password, '\0');
       }
     }
-    var request = csr(d.csr);
-    if (d.profile != null) {
+    var request = csr(d.getCsr());
+    var publicKey = EnrollmentKeys.publicKey(request);
+    if (d.getProfile() != null) {
       CaEnrollmentSubjectOrder.requireMatch(
-          engine.getCaManager(), d.profile, request.getSubject(), caRdnOrder);
-      var allowed =
-          new ProfileCapabilitiesService(engine.getCaManager()).describe(d.profile).keyAlgorithms();
-      var spec = Crypto.keySpec(request.getSubjectPublicKeyInfo());
+          engine.getCaManager(), d.getProfile(), CertificateMaterial.subject(request), caRdnOrder);
+      var allowed = new ProfileCapabilitiesService(engine.getCaManager())
+          .describe(d.getProfile()).keyAlgorithms();
+      var spec = EnrollmentKeys.keySpec(publicKey);
       if (!allowed.isEmpty() && (spec == null || !allowed.contains(spec))) {
         throw new IllegalArgumentException("CSR key algorithm is not allowed by the profile");
       }
     }
-    d.csrFingerprint = AccessControl.fingerprint(request.getEncoded());
-    d.subjectKeyFingerprint =
-        AccessControl.fingerprint(request.getSubjectPublicKeyInfo().getEncoded());
+    d.setCsrFingerprint(AccessControl.fingerprint(request.getEncoded()));
+    d.setSubjectKeyFingerprint(AccessControl.fingerprint(publicKey.getEncoded()));
     if (material != null && material.type().equals("PKCS12")) {
       var pairs = new ConfPairs(material.conf());
-      if (!Arrays.equals(
-          store(pairs).getCertificate("main").getPublicKey().getEncoded(),
-          request.getSubjectPublicKeyInfo().getEncoded())) {
+      if (!Arrays.equals(store(pairs).getCertificate("main").getPublicKey().getEncoded(),
+          publicKey.getEncoded())) {
         throw new IllegalArgumentException("CSR does not match hosted key");
       }
     }
@@ -253,17 +250,12 @@ public class CaEnrollmentService {
     }
     try {
       return repository.create(
-          id,
-          owner,
-          r.idempotencyKey,
-          hash,
-          r.purpose,
-          r.mode.equals("ONLINE") ? Status.PREPARED : Status.AWAITING_CERTIFICATE,
-          d);
+          id, owner, r.getIdempotencyKey(), hash, r.getPurpose(),
+          r.getMode().equals("ONLINE") ? Status.PREPARED : Status.AWAITING_CERTIFICATE, d);
     } catch (DuplicateKeyException ex) {
       // Concurrent duplicate preparation may leave an encrypted orphan; never overwrite another
       // operation's key.
-      existing = repository.idempotent(owner, r.idempotencyKey, hash);
+      existing = repository.idempotent(owner, r.getIdempotencyKey(), hash);
       if (existing != null) {
         return existing;
       }
@@ -285,8 +277,8 @@ public class CaEnrollmentService {
     return store;
   }
 
-  private static Csr csr(String text) throws Exception {
-    return Crypto.csr(CaKeyMaterialService.decode(text));
+  private static CsrVariant csr(String text) throws Exception {
+    return EnrollmentKeys.verifyCsr(CaKeyMaterialService.decode(text));
   }
 
   private String profileHash(String profile) throws CaMgmtException {
@@ -295,37 +287,34 @@ public class CaEnrollmentService {
       throw new IllegalArgumentException("Profile unavailable");
     }
     return AccessControl.fingerprint(
-        (entry.getType() + "\n" + entry.getConf()).getBytes(StandardCharsets.UTF_8));
+        (entry.type() + "\n" + entry.conf()).getBytes(StandardCharsets.UTF_8));
   }
 
   private CaEntry parent(Data d) throws CaMgmtException {
-    var entry = configuration.required(d.parentCa);
-    if (!d.parentFingerprint.equals(CaCertificateValidationService.fingerprint(entry.getCert()))
-        || entry.getBase().getStatus() != CaStatus.active
-        || entry.getBase().getRevocationInfo() != null
-        || !engine.getCaManager().getSuccessfulCaNames().contains(d.parentCa)) {
+    var entry = configuration.required(d.getParentCa());
+    if (!d.getParentFingerprint().equals(CaCertificateValidationService.fingerprint(entry.cert()))
+        || entry.base().status() != CaStatus.active
+        || entry.base().revocationInfo() != null
+        || !engine.getCaManager().getSuccessfulCaNames().contains(d.getParentCa())) {
       throw new IllegalArgumentException("Parent CA is unavailable or changed");
     }
     var check =
         certificates.validate(
-            entry.getCert(),
-            entry.getCertchain(),
-            Optional.empty(),
-            Instant.now(),
+            entry.cert(), entry.certchain(), Optional.empty(), Instant.now(),
             ValidationPurpose.ACTIVATE);
     if (!check.valid()) {
       throw new IllegalArgumentException(check.diagnostic());
     }
-    var capability = new ProfileCapabilitiesService(engine.getCaManager()).describe(d.profile);
+    var capability = new ProfileCapabilitiesService(engine.getCaManager()).describe(d.getProfile());
     if (!capability.supportsSubCa()) {
       throw new IllegalArgumentException("Parent path length does not permit this SubCA profile");
     }
     for (int i = 0; i < check.chain().size(); i++) {
       long below =
           check.chain().subList(0, i).stream()
-              .filter(c -> !c.getSubject().equals(c.getIssuer()))
+              .filter(c -> !CertificateMaterial.subject(c).equals(CertificateMaterial.issuer(c)))
               .count();
-      if (below + 1 > check.chain().get(i).getBasicConstraints()) {
+      if (below + 1 > check.chain().get(i).basicConstraints()) {
         throw new IllegalArgumentException(
             "Ancestor CA path length does not permit another intermediate CA");
       }
@@ -344,40 +333,39 @@ public class CaEnrollmentService {
     var op = action(id, version);
     requireState(op.status(), Status.PREPARED);
     var d = op.data();
-    if (!d.mode.equals("ONLINE")) {
+    if (!d.getMode().equals("ONLINE")) {
       throw conflict();
     }
-    access.requireSubCaIssue(d.parentCa, d.profile);
+    access.requireSubCaIssue(d.getParentCa(), d.getProfile());
     var issuer = parent(d);
-    if (!profileHash(d.profile).equals(d.profileHash)) {
+    if (!profileHash(d.getProfile()).equals(d.getProfileHash())) {
       throw conflict();
     }
-    var request = csr(d.csr);
+    var request = csr(d.getCsr());
     CaEnrollmentSubjectOrder.requireMatch(
-        engine.getCaManager(), d.profile, request.getSubject(), caRdnOrder);
-    if (op.purpose().equals("REGISTER_CA") && "PKCS12".equals(d.keyType)) {
+        engine.getCaManager(), d.getProfile(), CertificateMaterial.subject(request), caRdnOrder);
+    if (op.purpose().equals("REGISTER_CA") && "PKCS12".equals(d.getKeyType())) {
       try {
         var hosted = store(new ConfPairs(material(op)));
-        if (!Arrays.equals(
-            hosted.getCertificate("main").getPublicKey().getEncoded(),
-            request.getSubjectPublicKeyInfo().getEncoded())) {
+        if (!Arrays.equals(hosted.getCertificate("main").getPublicKey().getEncoded(),
+            EnrollmentKeys.publicKey(request).getEncoded())) {
           throw new IllegalStateException();
         }
       } catch (Exception unavailable) {
         throw new IllegalStateException(
-            "Hosted enrollment key is unavailable or does not match CSR");
+            "Hosted enrollment key is unavailable or does not match CSR", unavailable);
       }
     }
-    d.stage = "ISSUE";
-    d.diagnostic = null;
-    X509Cert issued;
-    Instant notBefore = CaConfigurationService.instant(d.notBefore),
-        notAfter = CaConfigurationService.instant(d.notAfter);
-    if (notBefore == null || notBefore.isBefore(issuer.getCert().getNotBefore())) {
+    d.setStage("ISSUE");
+    d.setDiagnostic(null);
+    CertVariant issued;
+    Instant notBefore = CaConfigurationService.instant(d.getNotBefore()),
+        notAfter = CaConfigurationService.instant(d.getNotAfter());
+    if (notBefore == null || notBefore.isBefore(issuer.cert().notBefore())) {
       notBefore = Instant.now();
     }
-    if (notAfter == null || notAfter.isAfter(issuer.getCert().getNotAfter())) {
-      notAfter = issuer.getCert().getNotAfter();
+    if (notAfter == null || notAfter.isAfter(issuer.cert().notAfter())) {
+      notAfter = issuer.cert().notAfter();
     }
     if (!notBefore.isBefore(notAfter)) {
       throw new IllegalArgumentException("Requested validity is outside the parent CA validity");
@@ -388,35 +376,34 @@ public class CaEnrollmentService {
           engine
               .getCaManager()
               .generateCertificate(
-                  d.parentCa, d.profile, request.getEncoded(), notBefore, notAfter);
+                  d.getParentCa(), d.getProfile(), request.getEncoded(), notBefore, notAfter);
     } catch (Exception ex) {
-      d.diagnostic = "Issuance result unknown; reconcile with the parent CA before continuing";
+      d.setDiagnostic("Issuance result unknown; reconcile with the parent CA before continuing");
       return repository.move(op, Status.RESULT_UNKNOWN, d);
     }
     try {
-      var chain = new ArrayList<X509Cert>();
-      chain.add(issuer.getCert());
-      if (issuer.getCertchain() != null) {
-        chain.addAll(issuer.getCertchain());
+      var chain = new ArrayList<CertVariant>();
+      chain.add(issuer.cert());
+      if (issuer.certchain() != null) {
+        chain.addAll(issuer.certchain());
       }
-      accept(d, issued, chain, Optional.of(issuer.getCert()));
+      accept(d, issued, chain, Optional.of(issuer.cert()));
       return repository.move(op, Status.CERTIFICATE_READY, d);
     } catch (Exception ex) {
       // A certificate exists even if validation fails. Preserve it; do not send the CSR again.
-      d.certificate = Base64.getEncoder().encodeToString(issued.getEncoded());
-      d.diagnostic = "Issued certificate requires reconciliation and chain validation";
+      d.setCertificate(Base64.getEncoder().encodeToString(issued.getEncoded()));
+      d.setDiagnostic("Issued certificate requires reconciliation and chain validation");
       return repository.move(op, Status.RESULT_UNKNOWN, d);
     }
   }
 
   private void accept(
-      Data d, X509Cert cert, List<X509Cert> chain,
-      Optional<X509Cert> expectedParent) throws Exception {
-    var request = csr(d.csr);
-    if (!Arrays.equals(
-            request.getSubjectPublicKeyInfo().getEncoded(),
-            cert.getSubjectPublicKeyInfo().getEncoded())
-        || !request.getSubject().equals(cert.getSubject())) {
+      Data d, CertVariant cert, List<CertVariant> chain,
+      Optional<CertVariant> expectedParent) throws Exception {
+    var request = csr(d.getCsr());
+    if (!Arrays.equals(EnrollmentKeys.publicKey(request).getEncoded(),
+            CertificateMaterial.toJceCert(cert).getPublicKey().getEncoded())
+        || !CertificateMaterial.subject(request).equals(CertificateMaterial.subject(cert))) {
       throw new IllegalArgumentException("Certificate does not match CSR");
     }
     var check =
@@ -425,38 +412,36 @@ public class CaEnrollmentService {
       throw new IllegalArgumentException("A valid intermediate CA chain is required");
     }
     configuration.requireNotKnownRevoked(check.chain());
-    d.certificate = Base64.getEncoder().encodeToString(cert.getEncoded());
-    d.issuedSubject = cert.getSubject().toString();
-    d.issuedIssuer = cert.getIssuer().toString();
-    d.issuedNotBefore = cert.getNotBefore().toString();
-    d.issuedNotAfter = cert.getNotAfter().toString();
-    d.issuedPathLength = cert.getBasicConstraints();
-    d.certificateChain =
+    d.setCertificate(Base64.getEncoder().encodeToString(cert.getEncoded()));
+    d.setIssuedSubject(CertificateMaterial.subject(cert).toString());
+    d.setIssuedIssuer(CertificateMaterial.issuer(cert).toString());
+    d.setIssuedNotBefore(cert.notBefore().toString());
+    d.setIssuedNotAfter(cert.notAfter().toString());
+    d.setIssuedPathLength(cert.basicConstraints());
+    d.setCertificateChain(
         check.chain().subList(1, check.chain().size()).stream()
             .map(c -> Base64.getEncoder().encodeToString(c.getEncoded()))
-            .toList();
-    d.diagnostic = null;
+            .toList());
+    d.setDiagnostic(null);
   }
 
   public Operation receiveCertificate(String id, Certificate r) throws Exception {
-    var op = action(id, r.version);
+    var op = action(id, r.getVersion());
     requireState(op.status(), Status.AWAITING_CERTIFICATE, Status.RESULT_UNKNOWN);
     var d = op.data();
-    if (!Boolean.TRUE.equals(r.acceptUnknownRevocation)) {
+    if (!Boolean.TRUE.equals(r.getAcceptUnknownRevocation())) {
       throw new IllegalArgumentException(
           "Explicit acceptance of externally unverified revocation status is required");
     }
     var expected =
-        d.parentCa == null
-            ? Optional.<X509Cert>empty()
-            : Optional.of(configuration.required(d.parentCa).getCert());
+        d.getParentCa() == null
+            ? Optional.<CertVariant>empty()
+            : Optional.of(configuration.required(d.getParentCa()).cert());
     accept(
-        d,
-        CaKeyMaterialService.certificate(r.certificate),
-        CaKeyMaterialService.certificates(r.certificateChain),
-        expected);
-    d.acceptUnknownRevocation = true;
-    d.stage = "CERTIFICATE";
+        d, CaKeyMaterialService.certificate(r.getCertificate()),
+        CaKeyMaterialService.certificates(r.getCertificateChain()), expected);
+    d.setAcceptUnknownRevocation(true);
+    d.setStage("CERTIFICATE");
     return repository.move(op, Status.CERTIFICATE_READY, d);
   }
 
@@ -467,11 +452,11 @@ public class CaEnrollmentService {
     }
     requireState(op.status(), Status.CERTIFICATE_READY, Status.FAILED);
     var d = op.data();
-    if (d.certificate == null) {
+    if (d.getCertificate() == null) {
       throw conflict();
     }
-    var cert = CaKeyMaterialService.certificate(d.certificate);
-    var chain = CaKeyMaterialService.certificates(d.certificateChain);
+    var cert = CaKeyMaterialService.certificate(d.getCertificate());
+    var chain = CaKeyMaterialService.certificates(d.getCertificateChain());
     var check =
         certificates.validate(
             cert, chain, Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
@@ -480,25 +465,24 @@ public class CaEnrollmentService {
     }
     configuration.requireNotKnownRevoked(check.chain());
     var material = material(op);
-    if ("PKCS12".equals(d.keyType)) {
+    if ("PKCS12".equals(d.getKeyType())) {
       material = materials.complete(material, cert, chain).conf();
     }
     var entry = new CaEntry(
-        new CaConfigurationMapper().create(d.keyType, d.config, null),
-        new NameId(null, d.name),
-        material);
+        new CaConfigurationMapper().create(d.getKeyType(), d.getConfig(), null),
+        new NameId(null, d.getName()), material);
     entry.setCert(cert);
     entry.setCertchain(chain);
-    if (engine.getCaManager().getCaNames().contains(d.name)) {
+    if (engine.getCaManager().getCaNames().contains(d.getName())) {
       throw conflict();
     }
-    d.stage = "REGISTER";
-    d.diagnostic = null;
+    d.setStage("REGISTER");
+    d.setDiagnostic(null);
     op = repository.move(op, Status.REGISTERING, d);
     try {
       engine.getCaManager().addCa(entry);
     } catch (Exception ex) {
-      d.diagnostic = "Registration result unknown; reconcile before retrying registration";
+      d.setDiagnostic("Registration result unknown; reconcile before retrying registration");
       return repository.move(op, Status.RESULT_UNKNOWN, d);
     }
     return confirmRegistration(op);
@@ -506,27 +490,27 @@ public class CaEnrollmentService {
 
   private Operation confirmRegistration(Operation op) throws Exception {
     var d = op.data();
-    var current = configuration.required(d.name);
+    var current = configuration.required(d.getName());
     if (!Objects.equals(
-            CaCertificateValidationService.fingerprint(current.getCert()),
+            CaCertificateValidationService.fingerprint(current.cert()),
             CaCertificateValidationService.fingerprint(
-                CaKeyMaterialService.certificate(d.certificate)))
-        || !Objects.equals(current.getBase().getSignerType(), d.keyType)) {
+                CaKeyMaterialService.certificate(d.getCertificate())))
+        || !Objects.equals(current.base().signerType(), d.getKeyType())) {
       throw conflict();
     }
-    if ("PKCS11".equals(d.keyType)) {
+    if ("PKCS11".equals(d.getKeyType())) {
       var expected = new ConfPairs(material(op));
-      var actual = new ConfPairs(current.getSignerConf());
+      var actual = new ConfPairs(current.signerConf());
       for (String field : List.of("module", "slot", "key-id", "key-label")) {
         if (!Objects.equals(expected.value(field), actual.value(field))) {
           throw conflict();
         }
       }
     }
-    d.diagnostic = null;
+    d.setDiagnostic(null);
     var registered = repository.move(op, Status.REGISTERED, d);
-    if ("PKCS12".equals(d.keyType) && !keys.remove(op.operationId())) {
-      d.diagnostic = "CA registered; encrypted temporary key cleanup is pending";
+    if ("PKCS12".equals(d.getKeyType()) && !keys.remove(op.operationId())) {
+      d.setDiagnostic("CA registered; encrypted temporary key cleanup is pending");
       registered = repository.move(registered, Status.REGISTERED, d);
     }
     return registered;
@@ -537,30 +521,30 @@ public class CaEnrollmentService {
     var op = action(id, version);
     requireState(op.status(), Status.RESULT_UNKNOWN, Status.ISSUING, Status.REGISTERING);
     var d = op.data();
-    if (d.stage.equals("REGISTER")) {
-      if (engine.getCaManager().getCaNames().contains(d.name)) {
-        var current = configuration.required(d.name);
-        if (!CaCertificateValidationService.fingerprint(current.getCert())
+    if (d.getStage().equals("REGISTER")) {
+      if (engine.getCaManager().getCaNames().contains(d.getName())) {
+        var current = configuration.required(d.getName());
+        if (!CaCertificateValidationService.fingerprint(current.cert())
             .equals(
                 CaCertificateValidationService.fingerprint(
-                    CaKeyMaterialService.certificate(d.certificate)))) {
+                    CaKeyMaterialService.certificate(d.getCertificate())))) {
           throw conflict();
         }
         return confirmRegistration(op);
       }
       if (confirmRegistrationNotCompleted && op.status() == Status.RESULT_UNKNOWN) {
-        d.diagnostic =
-            "Registration confirmed incomplete; retry uses the existing certificate and key";
+        d.setDiagnostic(
+            "Registration confirmed incomplete; retry uses the existing certificate and key");
         return repository.move(op, Status.FAILED, d);
       }
       // A read does not prove a timed-out write cannot still complete. Never enable a retry
       // automatically.
-      d.diagnostic =
-          "CA not found yet; verify the engine completed the request before retrying registration";
+      d.setDiagnostic(
+          "CA not found yet; verify the engine completed the request before retrying registration");
     } else {
-      d.diagnostic =
+      d.setDiagnostic(
           "Upload the certificate located in the parent CA issuance records; do not resubmit this"
-              + " CSR";
+              + " CSR");
     }
     return repository.move(op, Status.RESULT_UNKNOWN, d);
   }
@@ -568,30 +552,30 @@ public class CaEnrollmentService {
   public Operation cancel(String id, Long version) throws Exception {
     var op = action(id, version);
     requireState(op.status(), Status.PREPARED, Status.AWAITING_CERTIFICATE, Status.FAILED);
-    if (op.data().certificate != null) {
+    if (op.data().getCertificate() != null) {
       throw conflict();
     }
-    op.data().diagnostic = "Cancelled before issuance";
+    op.data().setDiagnostic("Cancelled before issuance");
     var cancelled = repository.move(op, Status.CANCELLED, op.data());
-    if ("PKCS12".equals(op.data().keyType) && !keys.remove(op.operationId())) {
-      op.data().diagnostic = "Cancelled; encrypted temporary key cleanup is pending";
+    if ("PKCS12".equals(op.data().getKeyType()) && !keys.remove(op.operationId())) {
+      op.data().setDiagnostic("Cancelled; encrypted temporary key cleanup is pending");
       cancelled = repository.move(cancelled, Status.CANCELLED, op.data());
     }
     return cancelled;
   }
 
   private String material(Operation op) {
-    if (!"PKCS11".equals(op.data().keyType)) {
+    if (!"PKCS11".equals(op.data().getKeyType())) {
       return keys.get(op.operationId());
     }
     var d = op.data();
     var key = new CaKeyRequest();
-    key.mode = "pkcs11";
-    key.module = d.module;
-    key.slotIndex = d.slotIndex;
-    key.keyId = d.keyId;
-    key.keyLabel = d.keyLabel;
-    key.signatureAlgorithm = d.signatureAlgorithm;
+    key.setMode("pkcs11");
+    key.setModule(d.getModule());
+    key.setSlotIndex(d.getSlotIndex());
+    key.setKeyId(d.getKeyId());
+    key.setKeyLabel(d.getKeyLabel());
+    key.setSignatureAlgorithm(d.getSignatureAlgorithm());
     return materials.prepare(key, null, false).conf();
   }
 
@@ -604,13 +588,13 @@ public class CaEnrollmentService {
       var identity = access.identity(name);
       var profiles = new ArrayList<Map<String, Object>>();
       for (var binding : engine.getCaManager().getCertprofilesForCa(name)) {
-        var p = binding.getProfileName();
+        var p = binding.profileName();
         var capability = new ProfileCapabilitiesService(engine.getCaManager()).describe(p);
         if (access.allows("CA_ISSUE_SUBCA", identity, p) && capability.supportsSubCa()) {
           var candidate = new Data();
-          candidate.parentCa = name;
-          candidate.parentFingerprint = identity.fingerprint();
-          candidate.profile = p;
+          candidate.setParentCa(name);
+          candidate.setParentFingerprint(identity.fingerprint());
+          candidate.setProfile(p);
           try {
             parent(candidate);
           } catch (IllegalArgumentException unavailable) {

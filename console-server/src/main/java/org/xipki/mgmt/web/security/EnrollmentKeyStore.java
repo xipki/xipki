@@ -3,9 +3,13 @@
 
 package org.xipki.mgmt.web.security;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +28,8 @@ import java.util.UUID;
  * @author palos.chen@trustasia.com
  */
 public class EnrollmentKeyStore {
+  private static final Logger LOG = LoggerFactory.getLogger(EnrollmentKeyStore.class);
+
   private final String secretFile, directory;
 
   public EnrollmentKeyStore(String secretFile, String directory) {
@@ -53,7 +59,8 @@ public class EnrollmentKeyStore {
       Arrays.fill(key, (byte) 0);
     } catch (Exception ex) {
       throw new IllegalStateException(
-          "Hosted enrollment requires a 32-byte secret and a persistent writable key directory");
+          "Hosted enrollment requires a 32-byte secret and a persistent writable key directory",
+          ex);
     }
   }
 
@@ -68,7 +75,7 @@ public class EnrollmentKeyStore {
       key = secret();
       var target = path(id);
       if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-        throw new IllegalStateException();
+        throw new IllegalStateException("Enrollment key material already exists");
       }
       byte[] nonce = new byte[12];
       new SecureRandom().nextBytes(nonce);
@@ -79,9 +86,7 @@ public class EnrollmentKeyStore {
       byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
       temporary =
           Files.createTempFile(
-              Path.of(directory),
-              ".enrollment-",
-              ".tmp",
+              Path.of(directory), ".enrollment-", ".tmp",
               PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
       try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
         var buffer =
@@ -99,7 +104,7 @@ public class EnrollmentKeyStore {
         dir.force(true);
       }
     } catch (Exception ex) {
-      throw new IllegalStateException("Cannot protect enrollment key material");
+      throw new IllegalStateException("Cannot protect enrollment key material", ex);
     } finally {
       if (key != null) {
         Arrays.fill(key, (byte) 0);
@@ -107,7 +112,8 @@ public class EnrollmentKeyStore {
       if (temporary != null) {
         try {
           Files.deleteIfExists(temporary);
-        } catch (Exception ignored) {
+        } catch (IOException | SecurityException ex) {
+          LOG.warn("Could not delete temporary enrollment key file", ex);
         }
       }
     }
@@ -120,22 +126,21 @@ public class EnrollmentKeyStore {
       var file = path(id);
       if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
           || Files.size(file) > 4 * 1024 * 1024) {
-        throw new IllegalStateException();
+        throw new IllegalStateException("Enrollment key file is unavailable or too large");
       }
       byte[] bytes = Files.readAllBytes(file);
       if (bytes.length < 28) {
-        throw new IllegalStateException();
+        throw new IllegalStateException("Enrollment key file is truncated");
       }
       var cipher = Cipher.getInstance("AES/GCM/NoPadding");
       cipher.init(
-          Cipher.DECRYPT_MODE,
-          new SecretKeySpec(key, "AES"),
+          Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
           new GCMParameterSpec(128, Arrays.copyOf(bytes, 12)));
       cipher.updateAAD(id.getBytes(StandardCharsets.US_ASCII));
       return new String(cipher.doFinal(bytes, 12, bytes.length - 12), StandardCharsets.UTF_8);
     } catch (Exception ex) {
       throw new IllegalStateException(
-          "Enrollment key material is unavailable or cannot be authenticated");
+          "Enrollment key material is unavailable or cannot be authenticated", ex);
     } finally {
       if (key != null) {
         Arrays.fill(key, (byte) 0);
@@ -153,6 +158,7 @@ public class EnrollmentKeyStore {
       }
       return true;
     } catch (Exception ex) {
+      LOG.warn("Could not remove enrollment key material", ex);
       return false;
     }
   }

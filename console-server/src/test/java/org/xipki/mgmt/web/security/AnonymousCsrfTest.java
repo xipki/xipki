@@ -28,11 +28,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @author palos.chen@trustasia.com
  */
 class AnonymousCsrfTest {
+
   private final DataSource source =
       (DataSource)
           Proxy.newProxyInstance(
-              getClass().getClassLoader(),
-              new Class[] {DataSource.class},
+              getClass().getClassLoader(), new Class[] {DataSource.class},
               (p, m, a) -> {
                 throw new AssertionError(
                     "Anonymous CSRF bootstrap must not access the database: " + m.getName());
@@ -93,8 +93,7 @@ class AnonymousCsrfTest {
     HttpServletRequest request() {
       return (HttpServletRequest)
           Proxy.newProxyInstance(
-              getClass().getClassLoader(),
-              new Class[] {HttpServletRequest.class},
+              getClass().getClassLoader(), new Class[] {HttpServletRequest.class},
               (p, m, a) ->
                   switch (m.getName()) {
                     case "getCookies" -> cookie == null ? null : new Cookie[] {cookie};
@@ -109,8 +108,7 @@ class AnonymousCsrfTest {
     HttpServletResponse response() {
       return (HttpServletResponse)
           Proxy.newProxyInstance(
-              getClass().getClassLoader(),
-              new Class[] {HttpServletResponse.class},
+              getClass().getClassLoader(), new Class[] {HttpServletResponse.class},
               (p, m, a) -> {
                 if (m.getName().equals("addHeader") && a[0].equals("Set-Cookie")) {
                   cookies.add((String) a[1]);

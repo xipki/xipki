@@ -3,10 +3,10 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.CaProfileEntry;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.NameTypeConfDto;
@@ -59,10 +59,10 @@ public class ProfileController {
 
   private NameTypeConfDto toDto(CertprofileEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getIdent().name());
-    dto.setType(entry.getType());
-    dto.setConf(access.has("PROFILE_CONFIG_READ") ? entry.getConf() : null);
-    dto.setFaulty(entry.isFaulty());
+    dto.setName(entry.ident().name());
+    dto.setType(entry.type());
+    dto.setConf(access.has("PROFILE_CONFIG_READ") ? entry.conf() : null);
+    dto.setFaulty(entry.faulty());
     return dto;
   }
 
@@ -112,7 +112,7 @@ public class ProfileController {
     List<Map<String, Object>> result = new ArrayList<>();
     for (CaProfileEntry entry : service.getCaManager().getCertprofilesForCa(ca)) {
       result.add(
-          Map.of("profileName", entry.getProfileName(), "aliases", entry.getProfileAliases()));
+          Map.of("profileName", entry.profileName(), "aliases", entry.profileAliases()));
     }
     return ApiResponse.ok(result);
   }

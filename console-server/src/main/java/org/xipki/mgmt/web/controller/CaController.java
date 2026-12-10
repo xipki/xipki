@@ -3,10 +3,10 @@
 
 package org.xipki.mgmt.web.controller;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.CaProfileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
+import org.xipki.ca.api.mgmt.CaProfileEntry;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Reply;
 import org.xipki.mgmt.web.dto.ApiResponse;
@@ -26,10 +26,9 @@ import org.xipki.mgmt.web.service.CaConfigurationService;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository;
 import org.xipki.mgmt.web.service.CaKeyMaterialService;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.util.misc.PemEncoder;
-import org.xipki.util.misc.PemEncoder.PemLabel;
 
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
@@ -101,7 +100,7 @@ public class CaController {
         access.allows("CA_PROFILE_READ", identity, null) ? mgr.getCertprofilesForCa(name) : null;
     if (profiles != null) {
       dto.setProfiles(
-          profiles.stream().map(CaProfileEntry::getProfileName).collect(Collectors.toList()));
+          profiles.stream().map(CaProfileEntry::profileName).collect(Collectors.toList()));
     }
 
     Set<String> publishers = access.allows("CA_PUBLISHER_READ", identity, null)
@@ -121,22 +120,22 @@ public class CaController {
   public ApiResponse<Map<String, Object>> preflight(CaCertificateRequest request)
       throws CaMgmtException {
     access.requireGlobal("CA_IMPORT");
-    var cert = CaKeyMaterialService.certificate(request.certificate);
+    var cert = CaKeyMaterialService.certificate(request.certificate());
     var check = new CaCertificateValidationService().validate(
-        cert, CaKeyMaterialService.certificates(request.certificateChain),
+        cert, CaKeyMaterialService.certificates(request.certificateChain()),
         Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
     var result = new LinkedHashMap<String, Object>();
     result.put("valid", check.valid());
     result.put("diagnostic", check.diagnostic());
-    result.put("subject", cert.getSubject().toString());
+    result.put("subject", CertificateMaterial.subject(cert).toString());
     result.put("issuer", check.issuer());
     result.put("selfSigned", check.selfSigned());
     result.put("certificateFingerprint", check.certificateFingerprint());
     result.put("pathLength", check.pathLength());
     result.put("chainFingerprints",
         check.chain().stream().map(CaCertificateValidationService::fingerprint).toList());
-    result.put("notBefore", cert.getNotBefore().toString());
-    result.put("notAfter", cert.getNotAfter().toString());
+    result.put("notBefore", cert.notBefore().toString());
+    result.put("notAfter", cert.notAfter().toString());
     if (check.valid()) {
       try {
         result.put("revocationCheck",
@@ -169,25 +168,27 @@ public class CaController {
   public Reply<byte[]> certificates(String name, String format) throws CaMgmtException {
     name = access.require("CA_READ", name, null).name();
     var entry = configuration.required(name);
-    if (entry.getCert() == null) {
+    if (entry.cert() == null) {
       throw new ApiException(404, "CA certificate not found");
     }
+    if (!"der".equals(format) && !"pem".equals(format)) {
+      throw new IllegalArgumentException("Unsupported certificate format");
+    }
+    CertificateMaterial.requireDownloadable(entry.cert());
     if ("der".equals(format)) {
       return Reply.ok()
           .contentType("application/pkix-cert")
           .header("Content-Disposition", "attachment; filename=\"ca-certificate.der\"")
-          .body(entry.getCert().getEncoded());
-    }
-    if (!"pem".equals(format)) {
-      throw new IllegalArgumentException("Unsupported certificate format");
+          .body(entry.cert().getEncoded());
     }
     var certs = service.getCaManager().getCaCerts(name);
     if (certs == null || certs.isEmpty()) {
-      certs = List.of(entry.getCert());
+      certs = List.of(entry.cert());
     }
     var output = new ByteArrayOutputStream();
     for (var cert : certs) {
-      output.writeBytes(PemEncoder.encode(cert.getEncoded(), PemLabel.CERTIFICATE));
+      CertificateMaterial.requireDownloadable(cert);
+      output.writeBytes(cert.pemEncode());
     }
     return Reply.ok()
         .contentType("application/x-pem-file")
@@ -292,7 +293,7 @@ public class CaController {
             "namedGrantCount", accounts.caBindingCount(name, identity.fingerprint()),
             "profiles",
             manager.getCertprofilesForCa(name).stream()
-                .map(CaProfileEntry::getProfileName)
+                .map(CaProfileEntry::profileName)
                 .toList(),
             "publishers", manager.getPublisherNamesForCa(name),
             "aliases", manager.getAliasesForCa(name),

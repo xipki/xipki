@@ -39,18 +39,18 @@ public class RoleController {
 
   public ApiResponse<RoleDefinition> create(Create body) {
     return ApiResponse.ok(
-        service.save(body.name, null, body.displayName, body.description,
-            body.scope, true, body.permissions, Boolean.TRUE.equals(body.confirmed)));
+        service.save(body.name(), null, body.displayName(), body.description(),
+            body.scope(), true, body.permissions(), Boolean.TRUE.equals(body.confirmed())));
   }
 
   public ApiResponse<RoleDefinition> update(String name, Update body) {
-    if (body.revision == null || body.revision < 1 || body.enabled == null) {
+    if (body.revision() == null || body.revision() < 1 || body.enabled() == null) {
       throw new RoleValidationException("Missing role revision or state");
     }
     return ApiResponse.ok(
-        service.save(name, body.revision, body.displayName, body.description,
-            roles.find(name).scope(), body.enabled, body.permissions,
-            Boolean.TRUE.equals(body.confirmed)));
+        service.save(name, body.revision(), body.displayName(), body.description(),
+            roles.find(name).scope(), body.enabled(), body.permissions(),
+            Boolean.TRUE.equals(body.confirmed())));
   }
 
   public ApiResponse<Void> delete(String name, long revision) {

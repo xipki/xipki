@@ -4,7 +4,7 @@
 package org.xipki.mgmt.web.controller;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.SignerEntry;
+import org.xipki.ca.api.mgmt.entry.SignerEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.EntityConfiguration;
@@ -48,9 +48,9 @@ public class SignerController {
 
   private static NameTypeConfDto toDto(SignerEntry entry) {
     NameTypeConfDto dto = new NameTypeConfDto();
-    dto.setName(entry.getName());
-    dto.setType(entry.getType());
-    EntityConfiguration.read(dto, entry.getConf(), false);
+    dto.setName(entry.name());
+    dto.setType(entry.type());
+    EntityConfiguration.read(dto, entry.conf(), false);
     dto.setFaulty(entry.isFaulty());
     dto.setBase64Cert(entry.base64Cert());
     return dto;

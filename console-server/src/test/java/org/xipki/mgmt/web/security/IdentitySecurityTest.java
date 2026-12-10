@@ -20,39 +20,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class IdentitySecurityTest {
+
   @Test
   void forcedPasswordChangeRestrictsEvenSuperAdministratorsToRecoveryRoutes() {
     var role =
         new RoleDefinition(
-            "SUPER_ADMIN",
-            "Super",
-            "",
-            "PLATFORM",
-            true,
-            true,
-            false,
-            1,
-            PermissionCatalog.codes());
+            "SUPER_ADMIN", "Super", "", "PLATFORM",
+            true, true, false, 1, PermissionCatalog.codes());
     var principal =
         new WebPrincipal(
-            1,
-            "admin",
-            "hash",
-            true,
-            null,
-            1,
-            true,
+            1, "admin", "hash",
+            true, null, 1, true,
             List.of(
                 new RoleBinding("SUPER_ADMIN", "PLATFORM", null, null, false, List.of(), role)));
     for (var rule : ManagementApiPolicy.rules()) {
       var request =
           (HttpServletRequest)
               Proxy.newProxyInstance(
-                  getClass().getClassLoader(),
-                  new Class<?>[] {HttpServletRequest.class},
+                  getClass().getClassLoader(), new Class<?>[] {HttpServletRequest.class},
                   (p, m, args) ->
                       switch (m.getName()) {
                         case "getMethod" -> rule.method();
+                        case "getContextPath" -> "";
                         case "getRequestURI" -> rule.path();
                         default -> null;
                       });
@@ -61,8 +50,7 @@ class IdentitySecurityTest {
               || Set.of("/api/auth/me", "/api/auth/csrf", "/api/auth/password", "/api/auth/logout")
                   .contains(rule.path());
       assertEquals(
-          expected,
-          ManagementApiPolicy.authorized(request, principal),
+          expected, ManagementApiPolicy.authorized(request, principal),
           rule.method() + " " + rule.path());
     }
   }
@@ -85,13 +73,8 @@ class IdentitySecurityTest {
         new RoleDefinition("READER", "Reader", "", "CA", false, false, false, 1, Set.of("CA_READ"));
     var principal =
         new WebPrincipal(
-            1,
-            "alice",
-            "hash",
-            true,
-            null,
-            1,
-            false,
+            1, "alice", "hash",
+            true, null, 1, false,
             List.of(new RoleBinding("READER", "ALL_CAS", null, null, false, List.of(), role)));
     assertTrue(principal.getAuthorities().isEmpty());
     assertFalse(principal.isSuperAdmin());

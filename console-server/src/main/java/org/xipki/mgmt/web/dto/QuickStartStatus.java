@@ -5,7 +5,11 @@ package org.xipki.mgmt.web.dto;
 
 import java.util.List;
 
-/** Public, non-secret progress derived from the resources managed by Quick Start. */
+/**
+ * Public, non-secret progress derived from the resources managed by Quick Start.
+ *
+ * @author palos.chen@trustasia.com
+ */
 public record QuickStartStatus(
     State state, boolean available, String caName, List<Step> steps, String message) {
   public enum State {

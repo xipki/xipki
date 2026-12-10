@@ -3,12 +3,12 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.mgmt.web.ca.CaDomain.CertprofileEntry;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 
 import javax.naming.ldap.LdapName;
@@ -30,36 +30,15 @@ import java.util.Map;
 public final class CaEnrollmentSubjectOrder {
   private static final List<String> DEFAULT_ORDER =
       List.of(
-          "2.5.4.6",
-          "0.9.2342.19200300.100.1.25",
-          "2.5.4.8",
-          "2.5.4.7",
-          "2.5.4.17",
-          "2.5.4.9",
+          "2.5.4.6", "0.9.2342.19200300.100.1.25", "2.5.4.8", "2.5.4.7", "2.5.4.17", "2.5.4.9",
           "2.5.4.16",
-          "1.3.6.1.4.1.311.60.2.1.3",
-          "1.3.6.1.4.1.311.60.2.1.2",
-          "1.3.6.1.4.1.311.60.2.1.1",
-          "2.5.4.10",
-          "2.5.4.97",
-          "1.3.6.1.4.1.18838.1.1",
-          "1.3.6.1.4.1.4710.1.3.2",
-          "2.5.4.11",
-          "2.5.4.5",
-          "2.5.4.4",
-          "2.5.4.43",
-          "2.5.4.42",
-          "2.5.4.12",
-          "2.5.4.65",
-          "2.5.4.41",
+          "1.3.6.1.4.1.311.60.2.1.3", "1.3.6.1.4.1.311.60.2.1.2", "1.3.6.1.4.1.311.60.2.1.1",
+          "2.5.4.10", "2.5.4.97", "1.3.6.1.4.1.18838.1.1", "1.3.6.1.4.1.4710.1.3.2", "2.5.4.11",
+          "2.5.4.5", "2.5.4.4", "2.5.4.43", "2.5.4.42", "2.5.4.12", "2.5.4.65", "2.5.4.41",
           "2.5.4.3",
-          "0.9.2342.19200300.100.1.1",
-          "2.5.4.54",
-          "1.2.840.113549.1.9.1",
-          "1.2.840.113549.1.9.2",
-          "1.2.840.113549.1.9.8",
-          "2.5.4.20",
-          "2.5.4.15");
+          "0.9.2342.19200300.100.1.1", "2.5.4.54",
+          "1.2.840.113549.1.9.1", "1.2.840.113549.1.9.2", "1.2.840.113549.1.9.8",
+          "2.5.4.20", "2.5.4.15");
   private static final Map<String, String> TYPES = types();
 
   private CaEnrollmentSubjectOrder() {}
@@ -88,11 +67,11 @@ public final class CaEnrollmentSubjectOrder {
       CaManager manager, String profile, X500Principal subject,
       List<String> caOrder) throws CaMgmtException {
     CertprofileEntry entry = manager.getCertprofile(profile);
-    if (entry == null || entry.isFaulty() || !"xijson".equalsIgnoreCase(entry.getType())) {
+    if (entry == null || entry.faulty() || !"xijson".equalsIgnoreCase(entry.type())) {
       throw new ApiException(400, "Cannot validate certificate profile subject order");
     }
     try {
-      JsonMap config = JsonParser.parseMap(entry.getConf(), false);
+      JsonMap config = JsonParser.parseMap(entry.conf(), false);
       Object raw = config.getObject("subject");
       JsonList fields;
       boolean keepOrder;
@@ -146,7 +125,7 @@ public final class CaEnrollmentSubjectOrder {
     } catch (ApiException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new ApiException(400, "Cannot validate certificate profile subject order");
+      throw new ApiException(400, "Cannot validate certificate profile subject order", ex);
     }
   }
 

@@ -18,15 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * @author palos.chen@trustasia.com
  */
 class AuditFilterTest {
+
   private static final List<String> DOWNLOADS =
       List.of(
-          "/api/audit/export",
-          "/api/system/export",
+          "/api/audit/export", "/api/system/export",
           "/api/ca/example/certificates",
           "/api/ca-enrollments/example/csr",
           "/api/cert/example/123/download",
-          "/api/crl/example/current",
-          "/api/crl/example/123");
+          "/api/crl/example/current", "/api/crl/example/123");
 
   @Test
   void skipsReadRequestsExceptExplicitGetDownloadsAndExports() {
@@ -76,11 +75,11 @@ class AuditFilterTest {
     Map<String, Object> attributes = new HashMap<>();
     return (HttpServletRequest)
         Proxy.newProxyInstance(
-            HttpServletRequest.class.getClassLoader(),
-            new Class<?>[] {HttpServletRequest.class},
+            HttpServletRequest.class.getClassLoader(), new Class<?>[] {HttpServletRequest.class},
             (proxy, call, args) ->
                 switch (call.getName()) {
                   case "getMethod" -> method;
+                  case "getContextPath" -> "";
                   case "getRequestURI" -> path;
                   case "getRemoteAddr" -> "127.0.0.1";
                   case "getAttribute" -> attributes.get(args[0]);

@@ -29,11 +29,7 @@ public final class BuiltinRoles {
     roles.put(
         "CERT_OPERATOR",
         Set.of(
-            "CA_READ",
-            "CERT_READ",
-            "CERT_READ_ALL",
-            "CERT_REVOKE",
-            "CRL_MANAGE",
+            "CA_READ", "CERT_READ", "CERT_READ_ALL", "CERT_REVOKE", "CRL_MANAGE",
             "CERT_REPUBLISH"));
     roles.put("AUDITOR", Set.of("AUDIT_READ", "AUDIT_EXPORT", "AUDIT_CONTEXT_READ", "ROLE_READ"));
     roles.put("VIEWER", Set.of("CA_READ"));
@@ -41,14 +37,8 @@ public final class BuiltinRoles {
     roles.values().forEach(all::addAll);
     all.addAll(
         Set.of(
-            "ROLE_MANAGE",
-            "CA_DELETE",
-            "CERT_DELETE",
-            "CERT_KEYGEN",
-            "CERT_CROSS",
-            "SYSTEM_ADMIN",
-            "CONFIG_EXPORT",
-            "CONFIG_IMPORT"));
+            "ROLE_MANAGE", "CA_DELETE", "CERT_DELETE", "CERT_KEYGEN", "CERT_CROSS", "SYSTEM_ADMIN",
+            "CONFIG_EXPORT", "CONFIG_IMPORT"));
     var ordered = new LinkedHashMap<String, Set<String>>();
     ordered.put("SUPER_ADMIN", Collections.unmodifiableSet(all));
     ordered.putAll(roles);

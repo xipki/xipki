@@ -21,41 +21,42 @@ public final class CaFieldPermissions {
       throw new IllegalArgumentException("Configuration required");
     }
     var actions = new TreeSet<String>();
-    if (r.status != null) {
+    if (r.getStatus() != null) {
       actions.add("CA_STATUS_UPDATE");
     }
-    if (Boolean.TRUE.equals(r.acceptUnknownRevocation)) {
+    if (Boolean.TRUE.equals(r.getAcceptUnknownRevocation())) {
       actions.add("CA_STATUS_UPDATE");
     }
-    if (r.key != null
-        || r.signerType != null
-        || r.signerConf != null
-        || Boolean.TRUE.equals(r.replaceSigner)) {
+    if (r.getKey() != null
+        || r.getSignerType() != null
+        || r.getSignerConf() != null
+        || Boolean.TRUE.equals(r.getReplaceSigner())) {
       actions.add("CA_KEY_REPLACE");
     }
-    if (r.encodedCert != null
-        || r.encodedCertchain != null
-        || Boolean.TRUE.equals(r.replaceCertificates)) {
+    if (r.getEncodedCert() != null
+        || r.getEncodedCertchain() != null
+        || Boolean.TRUE.equals(r.getReplaceCertificates())) {
       actions.add("CA_CERT_REPLACE");
     }
-    if (r.crlSignerName != null || r.keypairGenNames != null || r.saveKeypair != null) {
+    if (r.getCrlSignerName() != null || r.getKeypairGenNames() != null
+        || r.getSaveKeypair() != null) {
       actions.add("CA_CRYPTO_CONFIG_UPDATE");
     }
-    if (r.permissions != null) {
+    if (r.getPermissions() != null) {
       actions.add("CA_ENGINE_PERMISSIONS_UPDATE");
     }
-    if (r.maxValidity != null
-        || r.validityMode != null
-        || r.crlControl != null
-        || r.ctlogControl != null
-        || r.revokeSuspendedControl != null
-        || r.saveCert != null
-        || r.keepExpiredCertDays != null
-        || r.expirationPeriod != null
-        || r.extraControl != null
-        || r.caUris != null
-        || r.numCrls != null
-        || r.serialNoLen != null) {
+    if (r.getMaxValidity() != null
+        || r.getValidityMode() != null
+        || r.getCrlControl() != null
+        || r.getCtlogControl() != null
+        || r.getRevokeSuspendedControl() != null
+        || r.getSaveCert() != null
+        || r.getKeepExpiredCertDays() != null
+        || r.getExpirationPeriod() != null
+        || r.getExtraControl() != null
+        || r.getCaUris() != null
+        || r.getNumCrls() != null
+        || r.getSerialNoLen() != null) {
       actions.add("CA_CONFIG_UPDATE");
     }
     return Set.copyOf(actions);
@@ -77,15 +78,15 @@ public final class CaFieldPermissions {
         RecentAuthentication.require();
       }
     }
-    if (Boolean.TRUE.equals(request.replaceSigner) && request.key == null) {
+    if (Boolean.TRUE.equals(request.getReplaceSigner()) && request.getKey() == null) {
       throw new IllegalArgumentException("Signer replacement requires structured key material");
     }
-    if (Boolean.TRUE.equals(request.replaceCertificates)
-        && request.encodedCert == null
-        && request.encodedCertchain == null) {
+    if (Boolean.TRUE.equals(request.getReplaceCertificates())
+        && request.getEncodedCert() == null
+        && request.getEncodedCertchain() == null) {
       throw new IllegalArgumentException("Certificate replacement requires certificate material");
     }
-    if (Boolean.TRUE.equals(request.acceptUnknownRevocation)) {
+    if (Boolean.TRUE.equals(request.getAcceptUnknownRevocation())) {
       RecentAuthentication.require();
     }
     return identity.name();

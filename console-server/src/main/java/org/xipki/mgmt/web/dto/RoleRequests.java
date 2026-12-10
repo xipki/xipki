@@ -9,22 +9,11 @@ import java.util.List;
  * @author palos.chen@trustasia.com
  */
 public final class RoleRequests {
-  public static class Fields extends StrictRequest {
-    public String displayName;
-    public String description;
-    public List<String> permissions;
-    public Boolean confirmed;
-  }
+  public record Create(String name, String scope, String displayName, String description,
+      List<String> permissions, Boolean confirmed) {}
 
-  public static class Create extends Fields {
-    public String name;
-    public String scope;
-  }
-
-  public static class Update extends Fields {
-    public Long revision;
-    public Boolean enabled;
-  }
+  public record Update(Long revision, Boolean enabled, String displayName, String description,
+      List<String> permissions, Boolean confirmed) {}
 
   private RoleRequests() {}
 }

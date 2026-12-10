@@ -3,26 +3,33 @@
 
 package org.xipki.mgmt.web.service;
 
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.CaDomain.KeyCertBytesPair;
-import org.xipki.mgmt.web.ca.CaManager;
-import org.xipki.mgmt.web.ca.Crypto;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
-import org.xipki.mgmt.web.ca.Crypto.X509Util;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.codec.asn1.Asn1StreamParser;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Upload;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CsrVariant;
+import org.xipki.pkix.cert.KeyCertBytesPair;
+import org.xipki.pkix.util.X509Util;
 
+import javax.security.auth.x500.X500Principal;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -32,6 +39,99 @@ import java.util.List;
  */
 public final class CertificateMaterial {
   private CertificateMaterial() {}
+
+  public static void requireDownloadable(CertVariant cert) throws CaMgmtException {
+    if (!cert.hasX509()) {
+      throw new CaMgmtException("Console certificate downloads require an X.509 certificate");
+    }
+  }
+
+  static byte[] decodePem(byte[] bytes, String label) {
+    if (bytes == null || bytes.length > CaKeyMaterialService.MATERIAL_LIMIT) {
+      throw new IllegalArgumentException("Oversized material");
+    }
+    if (bytes.length == 0 || bytes[0] == 48) {
+      return bytes;
+    }
+    String text = new String(bytes, StandardCharsets.US_ASCII).strip(),
+        begin = "-----BEGIN " + label + "-----",
+        end = "-----END " + label + "-----";
+    if (!text.startsWith(begin) || !text.endsWith(end)) {
+      throw new IllegalArgumentException("Invalid PEM label");
+    }
+    String data =
+        text.substring(begin.length(), text.length() - end.length()).replaceAll("[\\r\\n\\t ]", "");
+    return Base64.getDecoder().decode(data);
+  }
+
+  public static List<CertVariant> parseCertificates(byte[] bytes) throws CertificateException {
+    if (bytes.length > CaKeyMaterialService.MATERIAL_LIMIT) {
+      throw new CertificateException("Oversized certificates");
+    }
+    var list = new ArrayList<CertVariant>();
+    String text = new String(bytes, StandardCharsets.US_ASCII).strip();
+    while (!text.isEmpty()) {
+      String end = "-----END CERTIFICATE-----";
+      if (!text.startsWith("-----BEGIN CERTIFICATE-----")) {
+        throw new CertificateException("Invalid certificate bundle");
+      }
+      int i = text.indexOf(end);
+      if (i < 0) {
+        throw new CertificateException("Incomplete PEM");
+      }
+      String pem = text.substring(0, i + end.length());
+      list.add(parseCertificate(pem.getBytes(StandardCharsets.US_ASCII)));
+      if (list.size() > 32) {
+        throw new CertificateException("Too many certificates");
+      }
+      text = text.substring(i + end.length()).strip();
+    }
+    return list;
+  }
+
+  public static CertVariant parseCertificate(byte[] input) throws CertificateException {
+    byte[] der = decodePem(input, "CERTIFICATE");
+    checkDerSequence(der);
+    return CertVariant.ofX509(X509Util.parseCert(der));
+  }
+
+  static void checkDerSequence(byte[] der) {
+    if (der.length < 2 || der.length > CaKeyMaterialService.MATERIAL_LIMIT || der[0] != 0x30) {
+      throw new IllegalArgumentException("Invalid DER sequence");
+    }
+    var input = new ByteArrayInputStream(der, 1, der.length - 1);
+    var size = new Asn1StreamParser.MyInt();
+    try {
+      int length = Asn1StreamParser.readLength(size, input);
+      int min = length < 128 ? 1 : length <= 255 ? 2 : length <= 65535 ? 3 : 4;
+      if (size.get() != min || length != input.available()) {
+        throw new IllegalArgumentException("Invalid DER sequence length");
+      }
+    } catch (IOException ex) {
+      throw new IllegalArgumentException("Invalid DER sequence length", ex);
+    }
+  }
+
+  public static X500Principal subject(CsrVariant csr) {
+    return new X500Principal(csr.x509Csr().getSubject().getEncoded());
+  }
+
+  public static X500Principal subject(CertVariant cert) {
+    return new X500Principal(cert.x509Cert().subject().getEncoded());
+  }
+
+  public static X500Principal issuer(CertVariant cert) {
+    return new X500Principal(cert.x509Cert().issuer().getEncoded());
+  }
+
+  public static X509Certificate toJceCert(CertVariant cert) {
+    try {
+      return (X509Certificate) CertificateFactory.getInstance("X.509")
+          .generateCertificate(new ByteArrayInputStream(cert.getEncoded()));
+    } catch (CertificateException ex) {
+      throw new IllegalArgumentException("Invalid X.509 certificate", ex);
+    }
+  }
 
   public static void checkRequestSize(long length) {
     if (length > 8L * 1024 * 1024) {
@@ -49,35 +149,33 @@ public final class CertificateMaterial {
     try {
       return file.getBytes();
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid certificate material");
+      throw new IllegalArgumentException("Invalid certificate material", ex);
     }
   }
 
   public static byte[] csr(Upload file) {
     byte[] bytes = upload(file);
     try {
-      var csr = Crypto.csr(bytes);
+      var csr = EnrollmentKeys.verifyCsr(bytes);
       return csr.getEncoded();
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid CSR");
+      throw new IllegalArgumentException("Invalid CSR", ex);
     }
   }
 
   public static byte[] certificate(Upload file, byte[] csrBytes) {
     byte[] bytes = upload(file);
     try {
-      var target = X509Util.parseCert(bytes);
-      var csr = Crypto.csr(csrBytes);
-      var holder = target;
-      if (!csr.getSubject().equals(holder.getSubject())
-          || !Arrays.equals(
-              csr.getSubjectPublicKeyInfo().getEncoded(),
-              holder.getSubjectPublicKeyInfo().getEncoded())) {
+      var target = parseCertificate(bytes);
+      var csr = EnrollmentKeys.verifyCsr(csrBytes);
+      if (!subject(csr).equals(subject(target))
+          || !Arrays.equals(EnrollmentKeys.publicKey(csr).getEncoded(),
+              toJceCert(target).getPublicKey().getEncoded())) {
         throw new IllegalArgumentException("CSR and target certificate mismatch");
       }
       return target.getEncoded();
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid target certificate or mismatched CSR");
+      throw new IllegalArgumentException("Invalid target certificate or mismatched CSR", ex);
     }
   }
 
@@ -91,7 +189,7 @@ public final class CertificateMaterial {
       }
       return Instant.parse(value);
     } catch (Exception ex) {
-      throw new IllegalArgumentException("Invalid UTC time");
+      throw new IllegalArgumentException("Invalid UTC time", ex);
     }
   }
 
@@ -111,8 +209,8 @@ public final class CertificateMaterial {
   public static void requireKeypairGenerator(CaManager manager, String ca) throws CaMgmtException {
     CaEntry entry = manager.getCa(ca);
     if (entry == null
-        || entry.getBase().getKeypairGenNames() == null
-        || entry.getBase().getKeypairGenNames().stream()
+        || entry.base().keypairGenNames() == null
+        || entry.base().keypairGenNames().stream()
             .noneMatch(name -> name != null && !name.isBlank())) {
       throw new ApiException(
           409,
@@ -132,14 +230,14 @@ public final class CertificateMaterial {
     return serial;
   }
 
-  public static byte[] pkcs12(KeyCertBytesPair pair, List<X509Cert> caChain, char[] password)
+  public static byte[] pkcs12(KeyCertBytesPair pair, List<CertVariant> caChain, char[] password)
       throws Exception {
     try {
-      var key = Crypto.privateKey(pair.getKey());
+      var key = EnrollmentKeys.privateKey(pair.key());
       var certificates = new ArrayList<Certificate>();
-      var leaf = X509Util.parseCert(pair.getCert());
-      String algorithm = Crypto.signatureAlgorithm(key);
-      var proof = Crypto.signature(algorithm);
+      var leaf = toJceCert(parseCertificate(pair.cert()));
+      String algorithm = EnrollmentKeys.signatureAlgorithm(key);
+      var proof = EnrollmentKeys.signature(algorithm);
       byte[] challenge = new byte[32];
       new SecureRandom().nextBytes(challenge);
       proof.initSign(key);
@@ -150,11 +248,10 @@ public final class CertificateMaterial {
       if (!proof.verify(signed)) {
         throw new IllegalArgumentException("Private key and certificate mismatch");
       }
-      var factory = CertificateFactory.getInstance("X.509");
-      certificates.add(factory.generateCertificate(new ByteArrayInputStream(pair.getCert())));
+      certificates.add(leaf);
       if (caChain != null) {
         for (var ca : caChain) {
-          var certificate = factory.generateCertificate(new ByteArrayInputStream(ca.getEncoded()));
+          var certificate = toJceCert(ca);
           if (!certificates.contains(certificate)) {
             certificates.add(certificate);
           }
@@ -168,7 +265,7 @@ public final class CertificateMaterial {
       return output.toByteArray();
     } finally {
       Arrays.fill(password, '\0');
-      Arrays.fill(pair.getKey(), (byte) 0);
+      Arrays.fill(pair.key(), (byte) 0);
     }
   }
 }

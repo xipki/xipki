@@ -9,8 +9,17 @@ import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.xipki.asn1.x509.BasicConstraints;
+import org.xipki.asn1.x509.Extension;
+import org.xipki.asn1.x509.GeneralName;
+import org.xipki.asn1.x509.GeneralNames;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaSystemStatus;
+import org.xipki.codec.asn1.Asn1BitString;
+import org.xipki.codec.asn1.Asn1Encodable;
+import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.mgmt.web.service.CertificateMaterial;
+import org.xipki.mgmt.web.service.EnrollmentKeys;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -41,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class ManagementTlsTest {
+
   @TempDir Path directory;
 
   @Test
@@ -51,41 +61,30 @@ class ManagementTlsTest {
     var leafKey = generator.generateKeyPair();
     Instant now = Instant.now();
     var root =
-        Crypto.issue(
-            rootKey.getPublic(),
-            rootKey.getPrivate(),
-            "CN=Test Root",
-            "CN=Test Root",
-            BigInteger.ONE,
-            now.minusSeconds(60),
-            now.plusSeconds(3600),
+        EnrollmentKeys.issue(
+            rootKey.getPublic(), rootKey.getPrivate(),
+            "CN=Test Root", "CN=Test Root", BigInteger.ONE,
+            now.minusSeconds(60), now.plusSeconds(3600),
             List.of(
                 extension(
-                    "2.5.29.19",
-                    Der.sequence(
-                        Der.tagged(1, new byte[] {(byte) 255}), Der.integer(BigInteger.ONE))),
-                extension("2.5.29.15", Der.tagged(3, new byte[] {1, 6}))));
+                    "2.5.29.19", new BasicConstraints(1)),
+                extension("2.5.29.15", new Asn1BitString(new int[] {5, 6}))));
     var leaf =
-        Crypto.issue(
-            leafKey.getPublic(),
-            rootKey.getPrivate(),
-            "CN=Management Endpoint",
-            "CN=Test Root",
-            BigInteger.TWO,
-            now.minusSeconds(60),
-            now.plusSeconds(3600),
+        EnrollmentKeys.issue(
+            leafKey.getPublic(), rootKey.getPrivate(),
+            "CN=Management Endpoint", "CN=Test Root", BigInteger.TWO,
+            now.minusSeconds(60), now.plusSeconds(3600),
             List.of(
-                extension("2.5.29.19", Der.sequence()),
-                extension("2.5.29.15", Der.tagged(3, new byte[] {5, (byte) 160})),
-                extension("2.5.29.17", Der.sequence(Der.tagged(135, new byte[] {127, 0, 0, 1})))));
+                extension("2.5.29.19", new BasicConstraints(false)),
+                extension("2.5.29.15", new Asn1BitString(new int[] {0, 2})),
+                extension("2.5.29.17", new GeneralNames(GeneralName.ofIPAddress("127.0.0.1")))));
     char[] password = "test-only credential".toCharArray();
     var store = KeyStore.getInstance("PKCS12");
     store.load(null, password);
     store.setKeyEntry(
-        "main",
-        leafKey.getPrivate(),
-        password,
-        new Certificate[] {leaf.toJceCert(), root.toJceCert()});
+        "main", leafKey.getPrivate(), password,
+        new Certificate[] {
+            CertificateMaterial.toJceCert(leaf), CertificateMaterial.toJceCert(root)});
     Path identity = directory.resolve("client.p12");
     try (var out = Files.newOutputStream(identity)) {
       store.store(out, password);
@@ -99,7 +98,7 @@ class ManagementTlsTest {
         StandardCharsets.US_ASCII);
     var trust = KeyStore.getInstance("PKCS12");
     trust.load(null, null);
-    trust.setCertificateEntry("root", root.toJceCert());
+    trust.setCertificateEntry("root", CertificateMaterial.toJceCert(root));
     var km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
     km.init(store, password);
     var tm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
@@ -156,18 +155,16 @@ class ManagementTlsTest {
       assertEquals("15000", System.getProperty("sun.net.client.defaultConnectTimeout"));
       assertEquals("60000", System.getProperty("sun.net.client.defaultReadTimeout"));
       assertEquals("false", System.getProperty("sun.net.http.retryPost"));
-      assertEquals(
-          org.xipki.ca.api.mgmt.CaSystemStatus.STARTED_AS_MASTER,
-          official.getCaSystemStatus());
+      assertEquals(CaSystemStatus.STARTED_AS_MASTER, official.getCaSystemStatus());
       assertTrue(authenticated.get());
       assertEquals("POST", method.get());
       assertEquals(1, requests.get());
-      assertThrows(org.xipki.ca.api.mgmt.CaMgmtException.class, official::restartCaSystem);
+      assertThrows(CaMgmtException.class, official::restartCaSystem);
       assertEquals(2, requests.get(), "Official client must not follow a mutation redirect");
       var mismatch =
           OfficialCaMgmtClientFactory.create(
               "https://localhost:" + port + "/ca/mgmt", identity, password, anchors);
-      assertThrows(org.xipki.ca.api.mgmt.CaMgmtException.class, mismatch::getCaSystemStatus);
+      assertThrows(CaMgmtException.class, mismatch::getCaSystemStatus);
       assertEquals(2, requests.get(), "Hostname rejection must happen before request delivery");
       assertThrows(
           IllegalArgumentException.class,
@@ -175,21 +172,15 @@ class ManagementTlsTest {
               OfficialCaMgmtClientFactory.create(
                   "http://127.0.0.1:" + port + "/ca/mgmt", identity, password, anchors));
 
-      var adapter =
-          new OfficialCaMgmtClientAdapter(
-              "https://127.0.0.1:" + port + "/ca/mgmt", identity, password, anchors);
-      assertEquals(CaSystemStatus.STARTED_AS_MASTER, adapter.getCaSystemStatus());
-      assertEquals(Set.of("business-ca"), adapter.getCaNames());
-      assertEquals(4, requests.get());
-      assertThrows(CaMgmtException.class, adapter::restartCaSystem);
-      assertEquals(5, requests.get(), "Adapter mutations must retain hardened transport");
+      assertEquals(Set.of("business-ca"), official.getCaNames());
+      assertEquals(3, requests.get());
     } finally {
       server.stop(0);
       Arrays.fill(password, '\0');
     }
   }
 
-  private static byte[] extension(String oid, byte[] value) {
-    return Der.sequence(Der.oid(oid), Der.tagged(1, new byte[] {(byte) 255}), Der.tagged(4, value));
+  private static byte[] extension(String oid, Asn1Encodable value) {
+    return Extension.createNoParse(new Asn1Oid(oid), true, value).getEncoded();
   }
 }

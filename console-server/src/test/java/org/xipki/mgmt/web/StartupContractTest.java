@@ -9,16 +9,25 @@ import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.mgmt.web.Main.LiteServlet;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
+import org.xipki.mgmt.web.security.EnrollmentKeyStore;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class StartupContractTest {
+
   @TempDir Path directory;
 
   @Test
@@ -37,16 +47,44 @@ class StartupContractTest {
 
   @Test
   void exposesValidatedSubjectErrorsButHidesUnexpectedArguments() {
-    var error =
-        LiteServlet.error(
-            new ApiException(400, "CSR subject order does not match the certificate profile"),
-            null);
+    var cause = new IllegalArgumentException("sensitive profile detail");
+    var failure = new ApiException(
+        400, "CSR subject order does not match the certificate profile", cause);
+    assertSame(cause, failure.getCause());
+    var error = LiteServlet.error(failure, null);
     assertEquals(400, error.status());
     assertEquals(
         Map.of("error", "CSR subject order does not match the certificate profile"), error.body());
     assertEquals(
         Map.of("error", "Invalid request fields or format"),
         LiteServlet.error(new IllegalArgumentException("secret"), null).body());
+  }
+
+  @Test
+  void logsUnexpectedFailureStackWithoutExposingExceptionMessages() {
+    var cause = new IOException("secret-marker-cause");
+    var failure = new IllegalStateException("secret-marker-outer", cause);
+    cause.initCause(failure);
+    failure.addSuppressed(new IllegalArgumentException("secret-marker-suppressed"));
+    var output = new ByteArrayOutputStream();
+    var handler = new StreamHandler(output, new SimpleFormatter());
+    var logger = Logger.getLogger(Main.class.getName());
+    logger.addHandler(handler);
+    try {
+      var response = LiteServlet.error(failure, null);
+      assertEquals(500, response.status());
+      assertEquals(Map.of("error", "Internal server error"), response.body());
+    } finally {
+      logger.removeHandler(handler);
+      handler.close();
+    }
+    String log = output.toString();
+    assertTrue(log.contains(IllegalStateException.class.getName()));
+    assertTrue(log.contains(IOException.class.getName()));
+    assertTrue(log.contains(IllegalArgumentException.class.getName()));
+    assertTrue(log.contains(failure.getStackTrace()[0].toString()));
+    assertTrue(log.contains(cause.getStackTrace()[0].toString()));
+    assertFalse(log.contains("secret-marker-"));
   }
 
   @Test
@@ -67,11 +105,27 @@ class StartupContractTest {
   }
 
   @Test
+  void enrollmentKeyFailuresRetainTheFileErrorAndHideItFromHttp() {
+    Path secret = directory.resolve("missing");
+    var keys = new EnrollmentKeyStore(secret.toString(), directory.toString());
+    String id = "a6c4e100-157c-4f48-bbd2-1622079fee38";
+    var startup = assertThrows(IllegalStateException.class, keys::requireAvailable);
+    var write = assertThrows(IllegalStateException.class, () -> keys.put(id, "value"));
+    var read = assertThrows(IllegalStateException.class, () -> keys.get(id));
+    for (var failure : new IllegalStateException[] {startup, write, read}) {
+      assertInstanceOf(NoSuchFileException.class, failure.getCause());
+      var response = LiteServlet.error(failure, null);
+      assertEquals(500, response.status());
+      assertEquals(Map.of("error", "Internal server error"), response.body());
+    }
+  }
+
+  @Test
   void bundlesExistingFrontendAndEveryReferencedAsset() throws Exception {
     try (var index = Main.class.getResourceAsStream("/static/index.html")) {
       assertNotNull(index, "Build the existing frontend before packaging the lite backend");
       var matcher =
-          Pattern.compile("(?:src|href)=\"(/assets/[^\"]+)\"")
+          Pattern.compile("(?:src|href)=\"\\.(/assets/[^\"]+)\"")
               .matcher(new String(index.readAllBytes(), StandardCharsets.UTF_8));
       int count = 0;
       while (matcher.find()) {
@@ -84,7 +138,7 @@ class StartupContractTest {
 
   @Test
   void multipartParserHasExplicitPartAndHeaderBudgets() throws Exception {
-    var tomcat = Main.server(0, directory, new LiteServlet(null, null, null));
+    var tomcat = TestContainer.server(0, directory, new LiteServlet(null, null, null));
     try {
       var connector = tomcat.getConnector();
       assertEquals("17", connector.getProperty("maxPartCount"));

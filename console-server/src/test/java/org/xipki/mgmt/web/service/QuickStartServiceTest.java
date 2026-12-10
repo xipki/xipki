@@ -4,15 +4,18 @@
 package org.xipki.mgmt.web.service;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CaProfileEntry;
 import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
-import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
+import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.mgmt.web.ca.CaDomain;
-import org.xipki.mgmt.web.ca.CaDomain.*;
-import org.xipki.mgmt.web.ca.CaManager;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Json;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
@@ -22,19 +25,26 @@ import org.xipki.mgmt.web.dto.QuickStartRequest;
 import org.xipki.mgmt.web.dto.QuickStartStatus;
 import org.xipki.util.misc.NameId;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies the deployment-wide Quick Start orchestration interface. */
+/**
+ * Verifies the deployment-wide Quick Start orchestration interface.
+ *
+ * @author palos.chen@trustasia.com
+ */
 class QuickStartServiceTest {
+
   /** A clean deployment reaches a usable state, and an identical retry performs no writes. */
   @Test
   void emptyDeploymentBecomesImmediatelyUsableAndRetryIsIdempotent() throws Exception {
@@ -43,10 +53,10 @@ class QuickStartServiceTest {
     var configuration = new Configuration(management, engine);
     var quickStart = new QuickStartService(management, configuration);
     var request = new QuickStartRequest();
-    request.caName = "evaluation-ca";
-    request.organization = "Example Organization";
-    request.country = "CN";
-    request.confirmed = true;
+    request.setCaName("evaluation-ca");
+    request.setOrganization("Example Organization");
+    request.setCountry("CN");
+    request.setConfirmed(true);
 
     QuickStartStatus result = quickStart.execute(request);
 
@@ -60,16 +70,17 @@ class QuickStartServiceTest {
         Set.of("quickstart-tls-server", "quickstart-tls-client"),
         engine.associations.get("evaluation-ca"));
     assertTrue(engine.successful.contains("evaluation-ca"));
-    assertEquals("RSA3072", configuration.created.key.algorithm);
-    assertEquals("397d", configuration.created.config.maxValidity);
-    assertEquals("CN=Evaluation CA,O=Example Organization,C=CN", configuration.created.subject);
+    assertEquals("RSA3072", configuration.created.getKey().getAlgorithm());
+    assertEquals("397d", configuration.created.getConfig().getMaxValidity());
+    assertEquals(
+        "CN=Evaluation CA,O=Example Organization,C=CN", configuration.created.getSubject());
     assertEquals(
         "10y",
-        Json.read(engine.profiles.get("quickstart-root").getConf(), Map.class).get("validity"));
+        Json.read(engine.profiles.get("quickstart-root").conf(), Map.class).get("validity"));
     assertEquals(
         "397d",
         Json.read(
-                engine.profiles.get("quickstart-tls-server").getConf(), Map.class)
+                engine.profiles.get("quickstart-tls-server").conf(), Map.class)
             .get("validity"));
     assertEquals(
         Boolean.FALSE,
@@ -135,8 +146,7 @@ class QuickStartServiceTest {
     var management = new CaManagementService(engine.manager());
     var quickStart =
         new QuickStartService(
-            management,
-            new Configuration(management, engine),
+            management, new Configuration(management, engine),
             GatewayRequestorProvisioner.fromDer(new byte[] {1, 2, 3, 4}));
 
     QuickStartStatus first = quickStart.execute(request());
@@ -147,16 +157,17 @@ class QuickStartServiceTest {
     assertEquals(1, engine.requestorCreates);
     assertEquals(1, engine.requestorAssociationCreates);
     RequestorEntry requestor = engine.requestors.get("gateway-ra");
-    assertEquals("cert", requestor.getType());
+    assertEquals("cert", requestor.type());
     CaHasRequestorEntry association =
         engine.requestorAssociations.get("evaluation-ca").iterator().next();
     assertEquals(
         PermissionConstants.ENROLL_CERT
             | PermissionConstants.REVOKE_CERT
             | PermissionConstants.UNSUSPEND_CERT,
-        association.getPermissions().value());
+        association.permissions().value());
     assertEquals(
-        Set.of("quickstart-tls-server", "quickstart-tls-client"), association.getProfiles());
+        Set.of("quickstart-tls-server", "quickstart-tls-client"),
+        Set.copyOf(association.profiles()));
   }
 
   /** A same-name operator requestor must stop Quick Start rather than being overwritten. */
@@ -168,24 +179,23 @@ class QuickStartServiceTest {
     var management = new CaManagementService(engine.manager());
     var quickStart =
         new QuickStartService(
-            management,
-            new Configuration(management, engine),
+            management, new Configuration(management, engine),
             GatewayRequestorProvisioner.fromDer(new byte[] {1, 2, 3, 4}));
 
     ApiException error = assertThrows(ApiException.class, () -> quickStart.execute(request()));
 
     assertEquals(409, error.status());
     assertTrue(engine.cas.isEmpty());
-    assertEquals("different", engine.requestors.get("gateway-ra").getConf());
+    assertEquals("different", engine.requestors.get("gateway-ra").conf());
   }
 
   /** Builds the confirmed default request shared by failure-path tests. */
   private QuickStartRequest request() {
     var request = new QuickStartRequest();
-    request.caName = "evaluation-ca";
-    request.organization = "Example Organization";
-    request.country = "CN";
-    request.confirmed = true;
+    request.setCaName("evaluation-ca");
+    request.setOrganization("Example Organization");
+    request.setCountry("CN");
+    request.setConfirmed(true);
     return request;
   }
 
@@ -196,7 +206,7 @@ class QuickStartServiceTest {
   private Map<String, Object> extension(Engine engine, String profile, String type)
       throws Exception {
     Map<String, Object> conf =
-        Json.read(engine.profiles.get(profile).getConf(), Map.class);
+        Json.read(engine.profiles.get(profile).conf(), Map.class);
     return extension(conf, type);
   }
 
@@ -228,20 +238,21 @@ class QuickStartServiceTest {
       creates++;
       BaseCaInfo base = new BaseCaInfo("PKCS12", new Permissions(PermissionConstants.ALL));
       base.setStatus(CaStatus.inactive);
-      base.setExtraControl(new ConfPairs(request.config.extraControl));
-      engine.cas.put(request.name, new CaEntry(base, new NameId(null, request.name), "generated"));
+      base.setExtraControl(new ConfPairs(request.getConfig().getExtraControl()));
+      engine.cas.put(request.getName(),
+          new CaEntry(base, new NameId(null, request.getName()), "generated"));
       var result = new CaDto();
-      result.name = request.name;
-      result.status = "inactive";
+      result.setName(request.getName());
+      result.setStatus("inactive");
       return result;
     }
 
     /** Records final activation without generating test certificates. */
     @Override
     public void update(String name, CaConfigurationRequest request) {
-      assertEquals("active", request.status);
+      assertEquals("active", request.getStatus());
       activations++;
-      engine.cas.get(name).getBase().setStatus(CaStatus.active);
+      engine.cas.get(name).base().setStatus(CaStatus.active);
       engine.successful.add(name);
     }
   }
@@ -268,8 +279,7 @@ class QuickStartServiceTest {
     }
 
     /** Emulates the small official management-client surface used by Quick Start. */
-    private Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args)
-        throws Throwable {
+    private Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
       return switch (method.getName()) {
         case "getCaNames" -> Set.copyOf(cas.keySet());
         case "getCa" -> required(cas, args[0], "CA");
@@ -284,7 +294,7 @@ class QuickStartServiceTest {
         case "getCertprofile" -> required(profiles, args[0], "Certprofile");
         case "addCertprofile" -> {
           var entry = (CertprofileEntry) args[0];
-          profiles.put(entry.getIdent().name(), entry);
+          profiles.put(entry.ident().name(), entry);
           profileCreates++;
           yield null;
         }
@@ -294,7 +304,7 @@ class QuickStartServiceTest {
             aliases.entrySet().stream()
                 .filter(e -> e.getValue().equals(args[0]))
                 .map(Map.Entry::getKey)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         case "addCaAlias" -> {
           // The official endpoint resolves aliases only against its running-CA registry.
           if (!successful.contains(args[1])) {
@@ -305,8 +315,8 @@ class QuickStartServiceTest {
         }
         case "getCertprofilesForCa" ->
             associations.getOrDefault(args[0], Set.of()).stream()
-                .map(name -> new CaProfileEntry(name, Set.of()))
-                .collect(java.util.stream.Collectors.toSet());
+                .map(name -> new CaProfileEntry(name, List.of()))
+                .collect(Collectors.toSet());
         case "addCertprofileToCa" -> {
           if (failAssociationOnce) {
             failAssociationOnce = false;
@@ -323,7 +333,7 @@ class QuickStartServiceTest {
         case "getRequestor" -> required(requestors, args[0], "Requestor");
         case "addRequestor" -> {
           var entry = (RequestorEntry) args[0];
-          requestors.put(entry.getIdent().name(), entry);
+          requestors.put(entry.ident().name(), entry);
           requestorCreates++;
           yield null;
         }

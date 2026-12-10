@@ -19,8 +19,13 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** Verifies the additional deployment-owner boundary around Quick Start. */
+/**
+ * Verifies the additional deployment-owner boundary around Quick Start.
+ *
+ * @author palos.chen@trustasia.com
+ */
 class QuickStartControllerTest {
+
   /** Clears thread-local identity after each authorization test. */
   @AfterEach
   void clearIdentity() {
@@ -56,15 +61,8 @@ class QuickStartControllerTest {
   private WebPrincipal principal(String roleName) {
     var role =
         new RoleDefinition(
-            roleName,
-            roleName,
-            "",
-            "PLATFORM",
-            roleName.equals("SUPER_ADMIN"),
-            true,
-            false,
-            1,
-            Set.of("CA_CREATE_ROOT"));
+            roleName, roleName, "", "PLATFORM", roleName.equals("SUPER_ADMIN"),
+            true, false, 1, Set.of("CA_CREATE_ROOT"));
     var binding =
         new RoleBinding(roleName, "PLATFORM", null, null, false, List.of(), role);
     return new WebPrincipal(1, "admin", "hash", true, null, 1, false, List.of(binding));

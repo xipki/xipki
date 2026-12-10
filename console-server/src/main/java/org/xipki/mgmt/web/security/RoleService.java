@@ -44,26 +44,16 @@ public class RoleService {
     var result =
         new LinkedHashMap<String, Object>(
             Map.of(
-                "name",
-                role.name(),
-                "displayName",
-                role.displayName(),
-                "description",
-                role.description(),
-                "scope",
-                role.scope(),
-                "builtin",
-                role.builtin(),
-                "enabled",
-                role.enabled(),
-                "revision",
-                role.revision(),
-                "permissions",
-                new TreeSet<>(role.permissions()),
-                "needsProfiles",
-                role.needsProfiles(),
-                "userCount",
-                roles.userCount(role.name())));
+                "name", role.name(),
+                "displayName", role.displayName(),
+                "description", role.description(),
+                "scope", role.scope(),
+                "builtin", role.builtin(),
+                "enabled", role.enabled(),
+                "revision", role.revision(),
+                "permissions", new TreeSet<>(role.permissions()),
+                "needsProfiles", role.needsProfiles(),
+                "userCount", roles.userCount(role.name())));
     return result;
   }
 
@@ -150,18 +140,12 @@ public class RoleService {
                     + " web_role(name,display_name,description,role_type,builtin,"
                     + "enabled,deleted,revision)"
                     + " VALUES (?,?,?,?,FALSE,TRUE,FALSE,1)",
-                name,
-                displayName,
-                description,
-                scope);
+                name, displayName, description, scope);
           } else {
             jdbc.update(
                 "UPDATE web_role SET display_name=?,description=?,enabled=?,revision=revision+1"
                     + " WHERE name=?",
-                displayName,
-                description,
-                enabled,
-                name);
+                displayName, description, enabled, name);
           }
           jdbc.update(
               "DELETE FROM web_role_permission WHERE role_id IN (SELECT id FROM web_role WHERE"
@@ -171,14 +155,12 @@ public class RoleService {
             jdbc.update(
                 "INSERT INTO web_role_permission(role_id,permission_id) SELECT r.id,p.id FROM"
                     + " web_role r,web_permission p WHERE r.name=? AND p.code=?",
-                name,
-                permission);
+                name, permission);
           }
           var affected =
               jdbc.queryForList(
                   "SELECT DISTINCT user_id FROM web_role_binding WHERE role_name=?",
-                  Long.class,
-                  name);
+                  Long.class, name);
           for (long id : affected) {
             AccountService.validateSeparation(users.bindings(id));
             if (changed) {

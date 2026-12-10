@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class RoutesCoverageTest {
+
   @Test
   void registeredEndpointsAndFailClosedPermissionPolicyHaveExactTwoWayCoverage() {
     var routes = new Routes();

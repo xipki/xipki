@@ -11,14 +11,14 @@ package org.xipki.mgmt.web.dto;
  */
 public class NameTypeConfDto extends StrictRequest {
 
-  public String name;
-  public String type;
-  public String conf;
-  public boolean replaceConf;
-  public boolean confHidden;
-  public boolean faulty;
+  private String name;
+  private String type;
+  private String conf;
+  private boolean replaceConf;
+  private boolean confHidden;
+  private boolean faulty;
   // For signer only
-  public String base64Cert;
+  private String base64Cert;
 
   public String getName() {
     return name;

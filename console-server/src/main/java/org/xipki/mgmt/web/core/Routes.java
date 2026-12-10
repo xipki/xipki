@@ -68,7 +68,7 @@ public final class Routes {
 
   public Object dispatch(HttpServletRequest request, HttpServletResponse response)
       throws Exception {
-    String path = request.getRequestURI().substring(request.getContextPath().length());
+    String path = RequestContext.path(request);
     List<Candidate> candidates = new ArrayList<>();
     for (Route route : routes) {
       if (!route.method().equalsIgnoreCase(request.getMethod())) {
@@ -146,7 +146,7 @@ public final class Routes {
     try {
       return URLDecoder.decode(value, StandardCharsets.UTF_8);
     } catch (Exception ex) {
-      throw new ApiException(400, "Invalid path");
+      throw new ApiException(400, "Invalid path", ex);
     }
   }
 
@@ -212,7 +212,7 @@ public final class Routes {
       try {
         return Integer.parseInt(value);
       } catch (NumberFormatException ex) {
-        throw new ApiException(400, "Invalid request parameter");
+        throw new ApiException(400, "Invalid request parameter", ex);
       }
     }
 
@@ -248,7 +248,7 @@ public final class Routes {
       try {
         bytes = bodyBytes();
       } catch (IOException ex) {
-        throw new ApiException(400, "Invalid request body");
+        throw new ApiException(400, "Invalid request body", ex);
       }
       if (bytes.length == 0) {
         throw new ApiException(400, "Request body is required");
@@ -278,9 +278,9 @@ public final class Routes {
           }
         }
       } catch (IllegalStateException ex) {
-        throw new ApiException(413, "Upload too large");
+        throw new ApiException(413, "Upload too large", ex);
       } catch (Exception ex) {
-        throw new ApiException(400, "Invalid upload");
+        throw new ApiException(400, "Invalid upload", ex);
       }
       throw new ApiException(400, "Uploaded file is required");
     }

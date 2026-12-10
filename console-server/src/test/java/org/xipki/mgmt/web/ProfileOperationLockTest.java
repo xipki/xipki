@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class ProfileOperationLockTest {
+
   @Test
   void profileMutationWaitsForIssuanceToComplete() throws Exception {
     var executor = Executors.newSingleThreadExecutor();

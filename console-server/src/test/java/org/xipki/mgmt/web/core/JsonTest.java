@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class JsonTest {
+
   public static class Input {
     public String text;
     public Integer number;

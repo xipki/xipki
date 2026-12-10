@@ -5,8 +5,7 @@ package org.xipki.mgmt.web.service;
 
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaStatus;
-import org.xipki.mgmt.web.ca.CaDomain.CaEntry;
-import org.xipki.mgmt.web.ca.Crypto.X509Cert;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaDto;
@@ -14,6 +13,7 @@ import org.xipki.mgmt.web.dto.CreateRootCaRequest;
 import org.xipki.mgmt.web.dto.ImportCaRequest;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.ProfileCapabilities.CertLevel;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.misc.NameId;
 
 import javax.security.auth.x500.X500Principal;
@@ -59,58 +59,60 @@ public class CaConfigurationService {
   }
 
   private CaDto rootLocked(CreateRootCaRequest r) throws CaMgmtException {
-    requireInactiveCreation(r.config);
-    String name = CaConfigurationMapper.name(r.name);
-    if (r.subject == null || r.subject.isBlank() || r.subject.length() > 4096) {
+    requireInactiveCreation(r.getConfig());
+    String name = CaConfigurationMapper.name(r.getName());
+    if (r.getSubject() == null || r.getSubject().isBlank() || r.getSubject().length() > 4096) {
       throw new IllegalArgumentException("Subject required");
     }
-    new X500Principal(r.subject);
-    String profile = CaConfigurationMapper.name(r.profile);
+    new X500Principal(r.getSubject());
+    String profile = CaConfigurationMapper.name(r.getProfile());
     if (new ProfileCapabilitiesService(service.getCaManager()).describe(profile).level()
         != CertLevel.ROOT_CA) {
       throw new IllegalArgumentException("A supported RootCA profile is required");
     }
-    Instant before = instant(r.notBefore), after = instant(r.notAfter);
+    Instant before = instant(r.getNotBefore()), after = instant(r.getNotAfter());
     dates(before, after);
-    if (r.serialNumber != null
-        && !r.serialNumber.matches("(?:[1-9][0-9]*|0[xX][0-9a-fA-F]+|RANDOM:[1-9][0-9]?)")) {
+    if (r.getSerialNumber() != null
+        && !r.getSerialNumber().matches("(?:[1-9][0-9]*|0[xX][0-9a-fA-F]+|RANDOM:[1-9][0-9]?)")) {
       throw new IllegalArgumentException("Invalid serial number");
     }
     available(name);
     // Validate all public configuration before expensive key generation or the first write.
-    mapper.create("PKCS12", r.config, r.nextCrlNo);
-    var key = materials.prepare(r.key, null, true);
+    mapper.create("PKCS12", r.getConfig(), r.getNextCrlNo());
+    var key = materials.prepare(r.getKey(), null, true);
     var entry = new CaEntry(
-        mapper.create(key.type(), r.config, r.nextCrlNo), new NameId(null, name), key.conf());
-    X509Cert cert = service.getCaManager()
-        .generateRootCa(entry, profile, r.subject, r.serialNumber, before, after);
+        mapper.create(key.type(), r.getConfig(), r.getNextCrlNo()),
+        new NameId(null, name), key.conf());
+    CertVariant cert = service.getCaManager()
+        .generateRootCa(entry, profile, r.getSubject(), r.getSerialNumber(), before, after);
     entry.setCert(cert);
     return describe(entry);
   }
 
   public CaDto importCa(ImportCaRequest r) throws CaMgmtException {
-    requireInactiveCreation(r.config);
-    String name = CaConfigurationMapper.name(r.name);
-    X509Cert cert = CaKeyMaterialService.certificate(r.certificate);
+    requireInactiveCreation(r.config());
+    String name = CaConfigurationMapper.name(r.name());
+    CertVariant cert = CaKeyMaterialService.certificate(r.certificate());
     CaKeyMaterialService.requireCa(cert);
-    List<X509Cert> chain = CaKeyMaterialService.certificates(r.certificateChain);
+    List<CertVariant> chain = CaKeyMaterialService.certificates(r.certificateChain());
     var validation = certificates.validate(
         cert, chain, Optional.empty(), Instant.now(), ValidationPurpose.IMPORT);
     if (!validation.valid()) {
       throw new IllegalArgumentException(validation.diagnostic());
     }
     if (!requireNotKnownRevoked(validation.chain())
-        && !Boolean.TRUE.equals(r.acceptUnknownRevocation)) {
+        && !Boolean.TRUE.equals(r.acceptUnknownRevocation())) {
       throw new IllegalArgumentException(
           "Explicit acceptance of externally unverified revocation status is required");
     }
     chain = validation.chain().subList(1, validation.chain().size());
     available(name);
-    mapper.create("PKCS12", r.config, r.nextCrlNo);
-    var key = materials.prepare(r.key, cert, false);
+    mapper.create("PKCS12", r.config(), r.nextCrlNo());
+    var key = materials.prepare(r.key(), cert, false);
     var entry =
         new CaEntry(
-            mapper.create(key.type(), r.config, r.nextCrlNo), new NameId(null, name), key.conf());
+            mapper.create(key.type(), r.config(), r.nextCrlNo()),
+            new NameId(null, name), key.conf());
     entry.setCert(cert);
     entry.setCertchain(chain);
     service.getCaManager().addCa(entry);
@@ -119,15 +121,12 @@ public class CaConfigurationService {
 
   public CaDto describe(CaEntry entry) {
     var dto = CaDto.fromEntry(entry);
-    if (entry.getCert() == null) {
+    if (entry.cert() == null) {
       return dto;
     }
     var result =
         certificates.validate(
-            entry.getCert(),
-            entry.getCertchain(),
-            Optional.empty(),
-            Instant.now(),
+            entry.cert(), entry.certchain(), Optional.empty(), Instant.now(),
             ValidationPurpose.IMPORT);
     dto.setChainStatus(
         result.valid()
@@ -152,7 +151,8 @@ public class CaConfigurationService {
   }
 
   private static void requireInactiveCreation(CaConfigurationRequest config) {
-    if (config != null && config.status != null && !"inactive".equalsIgnoreCase(config.status)) {
+    if (config != null && config.getStatus() != null
+        && !"inactive".equalsIgnoreCase(config.getStatus())) {
       throw new IllegalArgumentException(
           "New CA must be registered inactive; activate it after configuring associations");
     }
@@ -165,43 +165,40 @@ public class CaConfigurationService {
   public void update(String name, CaConfigurationRequest request) throws CaMgmtException {
     var change = mapper.change(name, request);
     CaEntry current = required(name);
-    if ("active".equalsIgnoreCase(request.status)
-        || request.encodedCert != null
-        || request.encodedCertchain != null) {
+    if ("active".equalsIgnoreCase(request.getStatus())
+        || request.getEncodedCert() != null
+        || request.getEncodedCertchain() != null) {
       var cert =
-          request.encodedCert == null
-              ? current.getCert()
-              : CaKeyMaterialService.certificate(request.encodedCert);
+          request.getEncodedCert() == null
+              ? current.cert()
+              : CaKeyMaterialService.certificate(request.getEncodedCert());
       var chain =
-          request.encodedCertchain == null
-              ? current.getCertchain()
-              : CaKeyMaterialService.certificates(request.encodedCertchain);
+          request.getEncodedCertchain() == null
+              ? current.certchain()
+              : CaKeyMaterialService.certificates(request.getEncodedCertchain());
       var check =
           certificates.validate(
-              cert,
-              chain,
-              Optional.empty(),
-              Instant.now(),
-              "active".equalsIgnoreCase(request.status)
-                      || current.getBase().getStatus() == CaStatus.active
+              cert, chain, Optional.empty(), Instant.now(),
+              "active".equalsIgnoreCase(request.getStatus())
+                      || current.base().status() == CaStatus.active
                   ? ValidationPurpose.ACTIVATE
                   : ValidationPurpose.IMPORT);
-      if (!check.valid() || current.getBase().getRevocationInfo() != null) {
+      if (!check.valid() || current.base().revocationInfo() != null) {
         throw new IllegalArgumentException(
             "CA chain or revocation status does not permit activation/replacement");
       }
       if (!requireNotKnownRevoked(check.chain())
-          && !Boolean.TRUE.equals(request.acceptUnknownRevocation)) {
+          && !Boolean.TRUE.equals(request.getAcceptUnknownRevocation())) {
         throw new IllegalArgumentException(
             "Explicit acceptance of externally unverified revocation status is required");
       }
     }
-    if (request.key != null) {
-      X509Cert cert =
-          request.encodedCert == null
-              ? current.getCert()
-              : CaKeyMaterialService.certificate(request.encodedCert);
-      var key = materials.prepare(request.key, cert, false);
+    if (request.getKey() != null) {
+      CertVariant cert =
+          request.getEncodedCert() == null
+              ? current.cert()
+              : CaKeyMaterialService.certificate(request.getEncodedCert());
+      var key = materials.prepare(request.getKey(), cert, false);
       change.setSignerType(key.type());
       change.setSignerConf(key.conf());
     }
@@ -209,7 +206,7 @@ public class CaConfigurationService {
   }
 
   /** Local engine evidence is authoritative; offline revocation status remains unknown. */
-  public boolean requireNotKnownRevoked(List<X509Cert> chain) throws CaMgmtException {
+  public boolean requireNotKnownRevoked(List<CertVariant> chain) throws CaMgmtException {
     return CaCertificateValidationService.requireNotKnownRevoked(service.getCaManager(), chain);
   }
 
@@ -223,7 +220,7 @@ public class CaConfigurationService {
     try {
       return Instant.parse(s);
     } catch (DateTimeException ex) {
-      throw new IllegalArgumentException("Invalid UTC ISO-8601 time");
+      throw new IllegalArgumentException("Invalid UTC ISO-8601 time", ex);
     }
   }
 
