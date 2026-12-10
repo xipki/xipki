@@ -58,7 +58,7 @@ public class SignerController {
 
   public ApiResponse<Void> addSigner(NameTypeConfDto request) throws CaMgmtException {
     SignerEntry entry = new SignerEntry(
-        request.getName(), request.getType(), request.getConf(), request.getBase64Cert());
+        request.requestName(), request.requestType(), request.getConf(), request.getBase64Cert());
     service.getCaManager().addSigner(entry);
     return ApiResponse.ok();
   }
@@ -66,7 +66,7 @@ public class SignerController {
   public ApiResponse<Void> updateSigner(String name, NameTypeConfDto request)
       throws CaMgmtException {
     String conf = EntityConfiguration.replacement(request);
-    service.getCaManager().changeSigner(name, request.getType(), conf, request.getBase64Cert());
+    service.getCaManager().changeSigner(name, request.requestType(), conf, request.getBase64Cert());
     return ApiResponse.ok();
   }
 

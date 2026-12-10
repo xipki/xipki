@@ -23,6 +23,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * Explicit target allowlist; never captures CSRs, passwords, subjects or private keys.
  *
@@ -57,7 +59,7 @@ public final class AuditTargetCapture {
       return;
     }
     for (String key : Set.of("ca", "profile")) {
-      identify(request, key, request.getParameter(key));
+      identify(request, key, strip(request.getParameter(key)));
     }
     if (!Set.of("GET", "HEAD", "OPTIONS").contains(request.getMethod())
         && !identifiers(request).isEmpty()) {
@@ -73,24 +75,24 @@ public final class AuditTargetCapture {
     if (body instanceof CaConfigurationRequest config) {
       req.setAttribute("web.permissionCodes", CaFieldPermissions.actions(config));
     } else if (body instanceof NameTypeConfDto e) {
-      identify(req, "name", e.getName());
+      identify(req, "name", e.requestName());
     } else if (body instanceof CreateRootCaRequest e) {
-      identify(req, "name", e.getName());
-      identify(req, "profile", e.getProfile());
+      identify(req, "name", strip(e.getName()));
+      identify(req, "profile", strip(e.getProfile()));
     } else if (body instanceof QuickStartRequest e) {
-      identify(req, "name", e.getCaName());
+      identify(req, "name", strip(e.getCaName()));
     } else if (body instanceof ImportCaRequest e) {
-      identify(req, "name", e.name());
+      identify(req, "name", strip(e.name()));
     } else if (body instanceof KeyCertDownloadRequest e) {
-      identify(req, "ca", e.getCa());
-      identify(req, "profile", e.getProfile());
+      identify(req, "ca", strip(e.getCa()));
+      identify(req, "profile", strip(e.getProfile()));
     } else if (body instanceof RepublishRequest e) {
-      identify(req, "caName", e.getCaName());
+      identify(req, "caName", strip(e.getCaName()));
     } else if (body instanceof Map<?, ?> values) {
       if (RequestContext.path(req).matches("/api/cert/[^/]+/[^/]+/revoke")) {
         try {
           var reason = CrlReason.forNameOrText(
-              values.get("reason") instanceof String s ? s : "unspecified");
+              values.get("reason") instanceof String s ? s.strip() : "unspecified");
           req.setAttribute(
               "web.permissionCodes",
               Set.of(reason == CrlReason.CERTIFICATE_HOLD ? "CERT_SUSPEND" : "CERT_REVOKE"));
@@ -99,12 +101,12 @@ public final class AuditTargetCapture {
       } else if (RequestContext.path(req).equals("/api/ca/aliases")) {
         for (String field : List.of("alias", "caName")) {
           if (values.get(field) instanceof String value) {
-            identify(req, field, value);
+            identify(req, field, value.strip());
           }
         }
       } else if (RequestContext.path(req).equals("/api/dbschema")
           && values.get("name") instanceof String name) {
-        identify(req, "name", name);
+        identify(req, "name", strip(name));
       }
     }
     if (!Set.of("GET", "HEAD", "OPTIONS").contains(req.getMethod())
@@ -117,11 +119,11 @@ public final class AuditTargetCapture {
   public void captureEnrollment(
       HttpServletRequest req, String id, String purpose, String ca, String profile, String name) {
     identify(req, "operation", id);
-    identify(req, "ca", ca);
-    identify(req, "profile", profile);
-    identify(req, "name", name);
+    identify(req, "ca", strip(ca));
+    identify(req, "profile", strip(profile));
+    identify(req, "name", strip(name));
     var permissions = new TreeSet<String>();
-    if ("REGISTER_CA".equals(purpose)) {
+    if ("REGISTER_CA".equals(strip(purpose))) {
       permissions.add("CA_IMPORT");
     }
     if (ca != null) {

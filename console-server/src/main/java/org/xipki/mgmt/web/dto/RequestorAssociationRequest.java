@@ -51,12 +51,13 @@ public class RequestorAssociationRequest extends StrictRequest {
       throw new IllegalArgumentException("Invalid permissions or profile restrictions");
     }
     try {
-      Permissions parsed = new Permissions(permissions);
+      Permissions parsed = new Permissions(permissions.stream().map(String::strip).toList());
       int allowed = new Permissions(List.of("all")).value();
       if ((parsed.value() & ~allowed) != 0) {
         throw new IllegalArgumentException("Unsupported permission bits");
       }
-      return new CaHasRequestorEntry(new NameId(null, name), parsed, profiles);
+      return new CaHasRequestorEntry(new NameId(null, name), parsed,
+          profiles.stream().map(String::strip).toList());
     } catch (IllegalArgumentException | InvalidConfException ex) {
       throw new IllegalArgumentException("Invalid permissions", ex);
     }

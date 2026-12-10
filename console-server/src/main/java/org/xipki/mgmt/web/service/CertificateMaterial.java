@@ -183,6 +183,7 @@ public final class CertificateMaterial {
     if (value == null || value.isBlank()) {
       return null;
     }
+    value = value.strip();
     try {
       if (!value.endsWith("Z")) {
         throw new IllegalArgumentException("UTC required");

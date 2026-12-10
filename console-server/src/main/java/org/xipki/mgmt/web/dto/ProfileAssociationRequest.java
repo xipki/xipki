@@ -7,6 +7,8 @@ import org.xipki.ca.api.mgmt.CaProfileEntry;
 
 import java.util.List;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * @author palos.chen@trustasia.com
  */
@@ -26,13 +28,14 @@ public class ProfileAssociationRequest extends StrictRequest {
     if (aliases == null) {
       throw new IllegalArgumentException("aliases must be a list");
     }
-    aliases.forEach(ProfileAssociationRequest::validName);
-    return new CaProfileEntry(name, aliases).getEncoded();
+    var names = aliases.stream().map(alias -> validName(strip(alias))).toList();
+    return new CaProfileEntry(name, names).getEncoded();
   }
 
-  private static void validName(String value) {
+  private static String validName(String value) {
     if (value == null || !value.matches("[A-Za-z0-9_.-]+")) {
       throw new IllegalArgumentException("Invalid profile name or alias");
     }
+    return value;
   }
 }

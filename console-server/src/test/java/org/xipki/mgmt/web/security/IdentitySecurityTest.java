@@ -5,6 +5,9 @@ package org.xipki.mgmt.web.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
+import org.xipki.mgmt.web.core.Json;
+import org.xipki.mgmt.web.dto.IdentityRequests;
+import org.xipki.mgmt.web.dto.RoleRequests;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -20,6 +23,45 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author palos.chen@trustasia.com
  */
 class IdentitySecurityTest {
+
+  @Test
+  void accountRequestsStripIdentifiersAndPreserveDisplayNamesAndFingerprints() {
+    var user = Json.read("""
+        {"username":" Alice ","displayName":" Alice Smith "}
+        """, IdentityRequests.Create.class);
+    assertEquals("Alice", user.username());
+    assertEquals(" Alice Smith ", user.displayName());
+
+    var binding = Json.read("""
+        {"role":" ISSUER ","scope":" NAMED_CA ","caName":" Ca1 ",
+         "caFingerprint":" abc ","profiles":[" TLS ","bad name"]}
+        """, IdentityRequests.Binding.class);
+    assertEquals("ISSUER", binding.role());
+    assertEquals("NAMED_CA", binding.scope());
+    assertEquals("Ca1", binding.caName());
+    assertEquals(" abc ", binding.caFingerprint());
+    assertEquals(List.of("TLS", "bad name"), binding.profiles());
+    assertNull(Json.read("{}", IdentityRequests.Binding.class).profiles());
+  }
+
+  @Test
+  void roleRequestsStripCodesAndRetainDuplicatePermissionsForValidation() {
+    var role = Json.read("""
+        {"name":" Reader ","scope":" CA ","displayName":" My reader ",
+         "description":" Summary ","permissions":[" CA_READ "]}
+        """, RoleRequests.Create.class);
+    assertEquals("Reader", role.name());
+    assertEquals("CA", role.scope());
+    assertEquals(" My reader ", role.displayName());
+    assertEquals(" Summary ", role.description());
+    assertEquals(List.of("CA_READ"), role.permissions());
+
+    var update = Json.read("""
+        {"permissions":[" CA_READ","CA_READ "]}
+        """, RoleRequests.Update.class);
+    assertEquals(List.of("CA_READ", "CA_READ"), update.permissions());
+    assertNull(Json.read("{}", RoleRequests.Update.class).permissions());
+  }
 
   @Test
   void forcedPasswordChangeRestrictsEvenSuperAdministratorsToRecoveryRoutes() {

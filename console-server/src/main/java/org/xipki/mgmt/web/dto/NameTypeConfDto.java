@@ -3,6 +3,8 @@
 
 package org.xipki.mgmt.web.dto;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * Generic DTO for entities with name/type/conf pattern: CertprofileEntry, PublisherEntry,
  * KeypairGenEntry, SignerEntry, RequestorEntry
@@ -19,6 +21,14 @@ public class NameTypeConfDto extends StrictRequest {
   private boolean faulty;
   // For signer only
   private String base64Cert;
+
+  public String requestName() {
+    return strip(name);
+  }
+
+  public String requestType() {
+    return strip(type);
+  }
 
   public String getName() {
     return name;

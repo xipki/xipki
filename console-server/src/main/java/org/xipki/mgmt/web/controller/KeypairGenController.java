@@ -57,7 +57,7 @@ public class KeypairGenController {
 
   public ApiResponse<Void> addKeypairGen(NameTypeConfDto request) throws CaMgmtException {
     KeypairGenEntry entry =
-        new KeypairGenEntry(request.getName(), request.getType(), request.getConf());
+        new KeypairGenEntry(request.requestName(), request.requestType(), request.getConf());
     service.getCaManager().addKeypairGen(entry);
     return ApiResponse.ok();
   }
@@ -65,7 +65,7 @@ public class KeypairGenController {
   public ApiResponse<Void> updateKeypairGen(String name, NameTypeConfDto request)
       throws CaMgmtException {
     String conf = EntityConfiguration.replacement(request);
-    service.getCaManager().changeKeypairGen(name, request.getType(), conf);
+    service.getCaManager().changeKeypairGen(name, request.requestType(), conf);
     return ApiResponse.ok();
   }
 

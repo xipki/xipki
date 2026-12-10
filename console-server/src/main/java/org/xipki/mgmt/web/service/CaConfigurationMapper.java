@@ -13,6 +13,7 @@ import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.mgmt.web.core.Routes.Request;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest.CaUrisRequest;
 import org.xipki.pkix.ca.CaUris;
@@ -37,20 +38,21 @@ public class CaConfigurationMapper {
     try {
       ChangeCaEntry c = new ChangeCaEntry(new NameId(null, name(name)));
       if (r.getStatus() != null) {
-        c.setStatus(CaStatus.forName(r.getStatus()));
+        c.setStatus(CaStatus.forName(r.getStatus().strip()));
       }
       if (r.getMaxValidity() != null) {
-        c.setMaxValidity(validity(r.getMaxValidity()));
+        c.setMaxValidity(validity(r.getMaxValidity().strip()));
       }
       if (r.getValidityMode() != null) {
-        c.setValidityMode(ValidityMode.forName(r.getValidityMode()));
+        c.setValidityMode(ValidityMode.forName(r.getValidityMode().strip()));
       }
       if (r.getPermissions() != null) {
-        int bits = new Permissions(r.getPermissions()).value();
+        List<String> permissions = tokens(r.getPermissions());
+        int bits = new Permissions(permissions).value();
         if ((bits & ~PermissionConstants.ALL) != 0) {
           throw new IllegalArgumentException("Unsupported permission bits");
         }
-        c.setPermissions(r.getPermissions());
+        c.setPermissions(permissions);
       }
       if (r.getSerialNoLen() != null) {
         c.setSerialNoLen(r.getSerialNoLen());
@@ -69,8 +71,8 @@ public class CaConfigurationMapper {
       c.setKeepExpiredCertDays(r.getKeepExpiredCertDays());
       c.setSaveCert(r.getSaveCert());
       c.setSaveKeypair(r.getSaveKeypair());
-      c.setKeypairGenNames(r.getKeypairGenNames());
-      c.setCrlSignerName(r.getCrlSignerName());
+      c.setKeypairGenNames(tokens(r.getKeypairGenNames()));
+      c.setCrlSignerName(Request.strip(r.getCrlSignerName()));
       if (r.getCrlControl() != null && !"NULL".equalsIgnoreCase(r.getCrlControl())) {
         new CrlControl(r.getCrlControl());
       }
@@ -90,8 +92,8 @@ public class CaConfigurationMapper {
       c.setExtraControl(r.getExtraControl());
       if (r.getCaUris() != null) {
         var uris = r.getCaUris();
-        c.setCaUris(new CaUris(uris.getCacertUris(), uris.getOcspUris(),
-            uris.getCrlUris(), uris.getDeltaCrlUris()));
+        c.setCaUris(new CaUris(tokens(uris.getCacertUris()), tokens(uris.getOcspUris()),
+            tokens(uris.getCrlUris()), tokens(uris.getDeltaCrlUris())));
       }
       if (r.getSignerType() != null || r.getSignerConf() != null || r.getKey() != null) {
         if (!Boolean.TRUE.equals(r.getReplaceSigner())) {
@@ -137,7 +139,7 @@ public class CaConfigurationMapper {
     }
     ChangeCaEntry c = change("validation", r);
     try {
-      List<String> permissions = r.getPermissions() == null ? List.of("all") : r.getPermissions();
+      List<String> permissions = c.permissions() == null ? List.of("all") : c.permissions();
       var b = new BaseCaInfo(signerType, new Permissions(permissions));
       b.setStatus(c.status() == null ? CaStatus.inactive : c.status());
       b.setMaxValidity(c.maxValidity() == null ? validity("365d") : c.maxValidity());
@@ -217,6 +219,10 @@ public class CaConfigurationMapper {
       r.getCaUris().setDeltaCrlUris(b.caUris().deltaCrlUris());
     }
     return r;
+  }
+
+  private static List<String> tokens(List<String> values) {
+    return values == null ? null : values.stream().map(Request::strip).toList();
   }
 
   private static Validity validity(String s) {

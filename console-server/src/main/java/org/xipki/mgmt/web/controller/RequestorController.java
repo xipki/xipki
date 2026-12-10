@@ -67,7 +67,7 @@ public class RequestorController {
 
   public ApiResponse<Void> addRequestor(NameTypeConfDto request) throws CaMgmtException {
     RequestorEntry entry = new RequestorEntry(
-        new NameId(null, request.getName()), request.getType(), request.getConf());
+        new NameId(null, request.requestName()), request.requestType(), request.getConf());
     service.getCaManager().addRequestor(entry);
     return ApiResponse.ok();
   }
@@ -79,7 +79,7 @@ public class RequestorController {
     if (current == null) {
       throw new ApiException(404, "Resource not found");
     }
-    String type = request.getType() == null ? current.type() : request.getType();
+    String type = request.requestType() == null ? current.type() : request.requestType();
     boolean sameType = type.equalsIgnoreCase(current.type());
     boolean publicConf = "cert".equalsIgnoreCase(current.type()) && sameType;
     String conf;

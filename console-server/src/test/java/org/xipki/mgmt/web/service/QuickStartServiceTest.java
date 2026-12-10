@@ -53,9 +53,9 @@ class QuickStartServiceTest {
     var configuration = new Configuration(management, engine);
     var quickStart = new QuickStartService(management, configuration);
     var request = new QuickStartRequest();
-    request.setCaName("evaluation-ca");
+    request.setCaName("  evaluation-ca\t");
     request.setOrganization("Example Organization");
-    request.setCountry("CN");
+    request.setCountry(" cn ");
     request.setConfirmed(true);
 
     QuickStartStatus result = quickStart.execute(request);

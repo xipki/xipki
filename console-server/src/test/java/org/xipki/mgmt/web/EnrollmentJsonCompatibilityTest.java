@@ -4,6 +4,7 @@
 package org.xipki.mgmt.web;
 
 import org.junit.jupiter.api.Test;
+import org.xipki.codec.util.ConfPairs;
 import org.xipki.mgmt.web.core.Json;
 import org.xipki.mgmt.web.dto.CaConfigurationRequest;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Action;
@@ -12,9 +13,11 @@ import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
 import org.xipki.mgmt.web.dto.CaKeyRequest;
 import org.xipki.mgmt.web.dto.ProfileAssociationRequest;
 import org.xipki.mgmt.web.dto.RequestorAssociationRequest;
+import org.xipki.mgmt.web.service.CaConfigurationMapper;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Operation;
 import org.xipki.mgmt.web.service.CaEnrollmentRepository.Status;
+import org.xipki.mgmt.web.service.CaKeyMaterialService;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -68,6 +71,21 @@ class EnrollmentJsonCompatibilityTest {
     p.getKey().setKeyLabel("CA-key");
     assertEquals(LEGACY, Json.write(p));
     assertArrayEquals(LEGACY.getBytes(StandardCharsets.UTF_8), Json.bytes(p));
+  }
+
+  @Test
+  void consumingPaddedEnrollmentFieldsPreservesOriginalHashInput() {
+    String json = LEGACY.replace("enroll_cert", " enroll_cert ")
+        .replace("pkcs11", " pkcs11 ").replace("default", " default ")
+        .replace("CA-key", " CA-key ");
+    var request = Json.read(json, Prepare.class);
+    var config = new CaConfigurationMapper().create("PKCS11", request.getConfig(), null);
+    assertEquals(List.of("enroll_cert"), config.permissions().toPermissionTexts());
+    var material = new CaKeyMaterialService().prepare(request.getKey(), null, false);
+    var pairs = new ConfPairs(material.conf());
+    assertEquals("default", pairs.value("module"));
+    assertEquals(" CA-key ", pairs.value("key-label"));
+    assertArrayEquals(json.getBytes(StandardCharsets.UTF_8), Json.bytes(request));
   }
 
   @Test
@@ -128,5 +146,14 @@ class EnrollmentJsonCompatibilityTest {
         () -> Json.read("{\"confirmNonAtomic\":1}", RequestorAssociationRequest.class));
     var profile = Json.read("{\"aliases\":[\"server\"]}", ProfileAssociationRequest.class);
     assertEquals(List.of("server"), profile.getAliases());
+    profile.setAliases(List.of(" tls ", " server "));
+    assertEquals("profile:server,tls", profile.encoded("profile"));
+    profile.setAliases(List.of(" ser ver "));
+    assertThrows(IllegalArgumentException.class, () -> profile.encoded("profile"));
+    request.setProfiles(List.of(" server "));
+    request.setPermissions(List.of(" enroll_cert "));
+    var entry = request.entry("requestor");
+    assertEquals(List.of("server"), entry.profiles());
+    assertEquals(List.of("enroll_cert"), entry.permissions().toPermissionTexts());
   }
 }

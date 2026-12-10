@@ -61,7 +61,7 @@ public class PublisherController {
 
   public ApiResponse<Void> addPublisher(NameTypeConfDto request) throws CaMgmtException {
     PublisherEntry entry = new PublisherEntry(
-        new NameId(null, request.getName()), request.getType(), request.getConf());
+        new NameId(null, request.requestName()), request.requestType(), request.getConf());
     service.getCaManager().addPublisher(entry);
     return ApiResponse.ok();
   }
@@ -69,7 +69,7 @@ public class PublisherController {
   public ApiResponse<Void> updatePublisher(String name, NameTypeConfDto request)
       throws CaMgmtException {
     String conf = EntityConfiguration.replacement(request);
-    service.getCaManager().changePublisher(name, request.getType(), conf);
+    service.getCaManager().changePublisher(name, request.requestType(), conf);
     return ApiResponse.ok();
   }
 

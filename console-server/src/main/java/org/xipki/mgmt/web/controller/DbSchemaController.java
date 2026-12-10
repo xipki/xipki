@@ -25,7 +25,11 @@ public class DbSchemaController {
   }
 
   public ApiResponse<Void> addDbSchema(Map<String, String> request) throws CaMgmtException {
-    service.getCaManager().addDbSchema(request.get("name"), request.get("value"));
+    String name = request.get("name");
+    if (name == null || name.isBlank()) {
+      throw new IllegalArgumentException("Schema name required");
+    }
+    service.getCaManager().addDbSchema(name.strip(), request.get("value"));
     return ApiResponse.ok();
   }
 

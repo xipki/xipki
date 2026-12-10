@@ -31,6 +31,7 @@ import java.security.PrivateKey;
 import java.time.Instant;
 import java.util.*;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
 import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Data;
 import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Operation;
 import static org.xipki.mgmt.web.service.CaEnrollmentRepository.Status;
@@ -133,16 +134,17 @@ public class CaEnrollmentService {
     if (r.getIdempotencyKey() == null || !r.getIdempotencyKey().matches("[a-zA-Z0-9_.-]{8,128}")) {
       throw new IllegalArgumentException("Idempotency key required");
     }
-    if (!Set.of("SIGN_ONLY", "REGISTER_CA").contains(Objects.toString(r.getPurpose(), ""))
-        || !Set.of("ONLINE", "EXTERNAL").contains(Objects.toString(r.getMode(), ""))) {
+    String purpose = strip(r.getPurpose()), mode = strip(r.getMode());
+    if (!("SIGN_ONLY".equals(purpose) || "REGISTER_CA".equals(purpose))
+        || !("ONLINE".equals(mode) || "EXTERNAL".equals(mode))) {
       throw new IllegalArgumentException("Invalid enrollment purpose or mode");
     }
     RecentAuthentication.require();
-    if (r.getPurpose().equals("REGISTER_CA")) {
+    if (purpose.equals("REGISTER_CA")) {
       access.requireGlobal("CA_IMPORT");
     }
-    if (r.getPurpose().equals("SIGN_ONLY")
-        && (!r.getMode().equals("ONLINE")
+    if (purpose.equals("SIGN_ONLY")
+        && (!mode.equals("ONLINE")
             || r.getCsr() == null
             || r.getKey() != null
             || r.getConfig() != null
@@ -150,10 +152,10 @@ public class CaEnrollmentService {
       throw new IllegalArgumentException("Sign-only requires an external CSR and a local parent");
     }
     var d = new Data();
-    d.setMode(r.getMode());
+    d.setMode(mode);
     d.setStage("PREPARE");
-    if (r.getMode().equals("ONLINE")) {
-      var grant = access.requireSubCaIssue(r.getParentCa(), r.getProfile());
+    if (mode.equals("ONLINE")) {
+      var grant = access.requireSubCaIssue(strip(r.getParentCa()), strip(r.getProfile()));
       d.setParentCa(grant.ca().name());
       d.setParentFingerprint(grant.ca().fingerprint());
       d.setProfile(grant.profile());
@@ -162,24 +164,25 @@ public class CaEnrollmentService {
     } else if (r.getParentCa() != null || r.getProfile() != null) {
       throw new IllegalArgumentException("External enrollment has no local issuing parent");
     }
-    if (r.getPurpose().equals("REGISTER_CA")) {
-      d.setName(CaConfigurationMapper.name(r.getName()));
+    if (purpose.equals("REGISTER_CA")) {
+      d.setName(CaConfigurationMapper.name(strip(r.getName())));
       if (engine.getCaManager().getCaNames().contains(d.getName())) {
         throw conflict();
       }
       d.setConfig(r.getConfig());
       if (d.getConfig() != null && d.getConfig().getStatus() != null
-          && !d.getConfig().getStatus().equals("inactive")) {
+          && !d.getConfig().getStatus().strip().equals("inactive")) {
         throw new IllegalArgumentException("New CA must be inactive");
       }
       // Reject secret/pass-through configuration before storing metadata.
       new CaConfigurationMapper().create("PKCS12", d.getConfig(), null);
     }
-    d.setNotBefore(r.getNotBefore());
-    d.setNotAfter(r.getNotAfter());
+    d.setNotBefore(strip(r.getNotBefore()));
+    d.setNotAfter(strip(r.getNotAfter()));
     CaConfigurationService.dates(
-        CaConfigurationService.instant(r.getNotBefore()),
-        CaConfigurationService.instant(r.getNotAfter()));
+        CaConfigurationService.instant(d.getNotBefore()),
+        CaConfigurationService.instant(d.getNotAfter()));
+    // Existing idempotency hashes depend on the original field values, including whitespace.
     String hash = AccessControl.fingerprint(Json.bytes(r));
     long owner = AccountService.principal().id();
     var existing = repository.idempotent(owner, r.getIdempotencyKey(), hash);
@@ -189,18 +192,18 @@ public class CaEnrollmentService {
     }
     String id = UUID.randomUUID().toString();
     Material material = null;
-    if (r.getPurpose().equals("REGISTER_CA")) {
-      if (r.getKey() == null || !"pkcs11".equals(r.getKey().getMode())) {
+    if (purpose.equals("REGISTER_CA")) {
+      if (r.getKey() == null || !"pkcs11".equals(strip(r.getKey().getMode()))) {
         keys.requireAvailable();
       }
       material = materials.prepare(r.getKey(), null, true);
       d.setKeyType(material.type());
       if (material.type().equals("PKCS11")) {
-        d.setModule(r.getKey().getModule());
+        d.setModule(strip(r.getKey().getModule()));
         d.setSlotIndex(r.getKey().getSlotIndex());
-        d.setKeyId(r.getKey().getKeyId());
+        d.setKeyId(strip(r.getKey().getKeyId()));
         d.setKeyLabel(r.getKey().getKeyLabel());
-        d.setSignatureAlgorithm(r.getKey().getSignatureAlgorithm());
+        d.setSignatureAlgorithm(strip(r.getKey().getSignatureAlgorithm()));
       }
     }
     if (r.getCsr() != null) {
@@ -250,8 +253,8 @@ public class CaEnrollmentService {
     }
     try {
       return repository.create(
-          id, owner, r.getIdempotencyKey(), hash, r.getPurpose(),
-          r.getMode().equals("ONLINE") ? Status.PREPARED : Status.AWAITING_CERTIFICATE, d);
+          id, owner, r.getIdempotencyKey(), hash, purpose,
+          mode.equals("ONLINE") ? Status.PREPARED : Status.AWAITING_CERTIFICATE, d);
     } catch (DuplicateKeyException ex) {
       // Concurrent duplicate preparation may leave an encrypted orphan; never overwrite another
       // operation's key.

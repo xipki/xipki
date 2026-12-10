@@ -68,7 +68,8 @@ public final class IdentityRoutes {
     routes.add("POST", "/api/auth/logout", r -> auth.logout(r.req(), r.resp()));
     routes.add("PUT", "/api/auth/profile", r -> auth.profile(r.body(Update.class), r.resp()));
     routes.add("GET", "/api/users",
-        r -> users.list(r.param("search", ""), r.integer("page", 0), r.integer("size", 25)));
+        r -> users.list(
+            r.param("search", "").strip(), r.integer("page", 0), r.integer("size", 25)));
     routes.add("GET", "/api/users/{id}", r -> users.get(id(r.path("id"))));
     routes.add("POST", "/api/users", r -> users.create(r.body(Create.class)));
     routes.add("PUT", "/api/users/{id}", r -> users.update(id(r.path("id")), r.body(Update.class)));
@@ -86,7 +87,7 @@ public final class IdentityRoutes {
     routes.add("PUT", "/api/roles/{name}",
         r -> roles.update(r.path("name"), r.body(RoleRequests.Update.class)));
     routes.add("DELETE", "/api/roles/{name}",
-        r -> roles.delete(r.path("name"), id(r.required("revision"))));
+        r -> roles.delete(r.path("name"), id(r.required("revision").strip())));
     routes.add("GET", "/api/audit", r -> audit.list(
         r.integer("page", 0), r.integer("size", 50), new AuditFilterCriteria(r)));
     routes.add("GET", "/api/audit/export", r -> audit.export(new AuditFilterCriteria(r)));

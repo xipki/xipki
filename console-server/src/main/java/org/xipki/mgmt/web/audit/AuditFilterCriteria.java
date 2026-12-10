@@ -23,12 +23,13 @@ public final class AuditFilterCriteria {
   private final String resourceId;
 
   public AuditFilterCriteria(Routes.Request request) {
+    // A bootstrap account can have significant whitespace in its stored username.
     actor = request.param("actor");
-    action = request.param("action");
-    result = request.param("result");
-    from = instant(request.param("from"));
-    to = instant(request.param("to"));
-    resourceType = request.param("resourceType");
+    action = request.strippedParam("action");
+    result = request.strippedParam("result");
+    from = instant(request.strippedParam("from"));
+    to = instant(request.strippedParam("to"));
+    resourceType = request.strippedParam("resourceType");
     resourceId = request.param("resourceId");
     if (from != null && to != null && from.isAfter(to)) {
       throw new IllegalArgumentException("Invalid time range");

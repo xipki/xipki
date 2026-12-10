@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * @author palos.chen@trustasia.com
  */
@@ -43,9 +45,9 @@ public class CaEnrollmentController {
   }
 
   public ApiResponse<Operation> prepare(Prepare body, HttpServletRequest request) throws Exception {
-    AuditTargetCapture.identify(request, "name", body.getName());
-    AuditTargetCapture.identify(request, "ca", body.getParentCa());
-    AuditTargetCapture.identify(request, "profile", body.getProfile());
+    AuditTargetCapture.identify(request, "name", strip(body.getName()));
+    AuditTargetCapture.identify(request, "ca", strip(body.getParentCa()));
+    AuditTargetCapture.identify(request, "profile", strip(body.getProfile()));
     var op = service.prepare(body);
     AuditTargetCapture.identify(request, "operation", op.operationId());
     return ApiResponse.ok(op);

@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CertListInfo;
-import org.xipki.ca.api.mgmt.CertListOrderBy;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
@@ -19,6 +18,9 @@ import org.xipki.mgmt.web.core.Routes;
 import org.xipki.mgmt.web.core.Upload;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.CertDto;
+import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
+import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.CertificateOwnership;
@@ -32,15 +34,12 @@ import org.xipki.pkix.cert.NameVariant;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.misc.PemEncoder.PemLabel;
 
-import javax.naming.InvalidNameException;
-import javax.naming.ldap.LdapName;
 import javax.security.auth.x500.X500Principal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,59 +66,18 @@ public class CertController {
     this.ownership = ownership;
   }
 
-  /** Filters and pagination for a certificate list request. */
-  public static final class CertListQuery {
-    private final String ca;
-    private final X500Principal subject;
-    private final String subjectGlob;
-    private final Instant validFrom;
-    private final Instant validTo;
-    private final String orderBy;
-    private final CertListOrderBy order;
-    private final int limit;
-    private final boolean paged;
-    private final String cursor;
-
-    public CertListQuery(Routes.Request request) {
-      ca = request.required("ca");
-      String subjectDn = request.param("subject");
-      String from = request.param("validFrom");
-      String to = request.param("validTo");
-      orderBy = request.param("orderBy", "notBefore");
-      limit = request.integer("limit", 20);
-      paged = request.bool("paged", false);
-      cursor = request.param("cursor");
-
-      if (limit < 1 || limit > 1000) {
-        throw new IllegalArgumentException("Invalid query limit");
-      }
-      subject = subjectDn == null || subjectDn.isEmpty() ? null : new X500Principal(subjectDn);
-      subjectGlob = subject == null ? null : subjectGlob(subject);
-      if (subjectGlob != null && subjectGlob.indexOf('%') >= 0) {
-        throw new IllegalArgumentException("Invalid subject pattern");
-      }
-      validFrom = CertificateMaterial.time(from);
-      validTo = CertificateMaterial.time(to);
-      CertificateMaterial.range(validFrom, validTo);
-      order = CertListOrderBy.forValue(orderBy);
-      if (order == null) {
-        throw new IllegalArgumentException("Invalid query order");
-      }
-    }
-  }
-
   public ApiResponse<List<CertDto>> listCerts(HttpServletResponse response, CertListQuery query)
       throws CaMgmtException {
-    var identity = access.require("CERT_READ", query.ca, null);
+    var identity = access.require("CERT_READ", query.ca(), null);
     String ca = identity.name();
     service.requireStarted(ca);
     if (!access.allows("CERT_READ_ALL", identity, null)) {
-      if (!query.paged && query.cursor != null) {
+      if (!query.paged() && query.cursor() != null) {
         throw new IllegalArgumentException("Cursor requires paged search");
       }
       List<String> serials;
-      if (query.paged) {
-        var page = ownership.page(identity, query.cursor);
+      if (query.paged()) {
+        var page = ownership.page(identity, query.cursor());
         if (page.nextCursor() != null) {
           response.setHeader("X-Next-Cursor", page.nextCursor());
         }
@@ -138,36 +96,38 @@ public class CertController {
           continue;
         }
         var cert = info.cert().cert();
-        if (query.subjectGlob != null
-            && !matchesSubject(query.subjectGlob, CertificateMaterial.subject(cert).getName())) {
+        if (query.subjectGlob() != null
+            && !matchesSubject(query.subjectGlob(), CertificateMaterial.subject(cert).getName())) {
           continue;
         }
         // Match XiPKI's listCertificates predicates, including its second-level bounds.
-        if (query.validFrom != null
-            && cert.notBefore().getEpochSecond() >= query.validFrom.getEpochSecond() - 1) {
+        if (query.validFrom() != null
+            && cert.notBefore().getEpochSecond() >= query.validFrom().getEpochSecond() - 1) {
           continue;
         }
-        if (query.validTo != null
-            && cert.notAfter().getEpochSecond() <= query.validTo.getEpochSecond()) {
+        if (query.validTo() != null
+            && cert.notAfter().getEpochSecond() <= query.validTo().getEpochSecond()) {
           continue;
         }
         own.add(CertDto.fromCertWithRevocation(info));
       }
-      Comparator<CertDto> comparator =
-          query.orderBy.startsWith("subject")
-              ? Comparator.comparing(CertDto::getSubject)
-              : query.orderBy.startsWith("notAfter")
-                  ? Comparator.comparing(CertDto::getNotAfter)
-                  : Comparator.comparing(CertDto::getNotBefore);
-      own.sort(query.orderBy.endsWith("-desc") ? comparator.reversed() : comparator);
-      return ApiResponse.ok(own.stream().limit(query.limit).toList());
+      own.sort(switch (query.order()) {
+        case NOT_BEFORE -> Comparator.comparing(CertDto::getNotBefore);
+        case NOT_BEFORE_DESC -> Comparator.comparing(CertDto::getNotBefore).reversed();
+        case NOT_AFTER -> Comparator.comparing(CertDto::getNotAfter);
+        case NOT_AFTER_DESC -> Comparator.comparing(CertDto::getNotAfter).reversed();
+        case SUBJECT -> Comparator.comparing(CertDto::getSubject);
+        case SUBJECT_DESC -> Comparator.comparing(CertDto::getSubject).reversed();
+      });
+      return ApiResponse.ok(own.stream().limit(query.limit()).toList());
     }
-    if (query.cursor != null) {
+    if (query.cursor() != null) {
       throw new IllegalArgumentException("Cursor is only valid for personal certificates");
     }
 
     List<CertListInfo> certs = service.getCaManager().listCertificates(
-        ca, subjectName(query.subject), query.validFrom, query.validTo, query.order, query.limit);
+        ca, subjectName(query.subject()), query.validFrom(), query.validTo(),
+        query.order(), query.limit());
     List<CertDto> result =
         certs.stream().map(CertDto::fromCertListInfo).collect(Collectors.toList());
     return ApiResponse.ok(result);
@@ -180,19 +140,6 @@ public class CertController {
       return NameVariant.ofX509(X500Name.fromEncoded(principal.getEncoded()));
     } catch (CodecException ex) {
       throw new CaMgmtException("Invalid subject name", ex);
-    }
-  }
-
-  private static String subjectGlob(X500Principal principal) {
-    try {
-      var rdns = new ArrayList<>(new LdapName(principal.getName(X500Principal.RFC2253)).getRdns());
-      Collections.reverse(rdns);
-      return rdns.stream()
-          .map(Object::toString)
-          .collect(Collectors.joining("*"))
-          .toLowerCase(Locale.ROOT);
-    } catch (InvalidNameException ex) {
-      throw new IllegalArgumentException("Invalid subject pattern", ex);
     }
   }
 
@@ -231,31 +178,14 @@ public class CertController {
     return ApiResponse.ok(CertDto.fromCertWithRevocation(info));
   }
 
-  public record EnrollmentTarget(String ca, String profile) {
-    public EnrollmentTarget {
-      CertificateMaterial.required(ca);
-      CertificateMaterial.required(profile);
-    }
-
-    public EnrollmentTarget(Routes.Request request) {
-      this(request.required("ca"), request.required("profile"));
-    }
-  }
-
-  public record RequestedValidity(String notBefore, String notAfter) {
-    public RequestedValidity(Routes.Request request) {
-      this(request.param("notBefore"), request.param("notAfter"));
-    }
-
-    private Validity parse() {
-      Instant from = CertificateMaterial.time(notBefore);
-      Instant to = CertificateMaterial.time(notAfter);
+  private record Validity(Instant notBefore, Instant notAfter) {
+    private static Validity parse(RequestedValidity requested) {
+      Instant from = CertificateMaterial.time(requested.notBefore());
+      Instant to = CertificateMaterial.time(requested.notAfter());
       CertificateMaterial.range(from, to);
       return new Validity(from, to);
     }
   }
-
-  private record Validity(Instant notBefore, Instant notAfter) {}
 
   public ApiResponse<CertDto> enrollCert(
       HttpServletRequest request, EnrollmentTarget target, Upload csrFile,
@@ -264,7 +194,7 @@ public class CertController {
     CertificateMaterial.checkRequestSize(request.getContentLengthLong());
     try (var guard = ProfileOperationLock.issuance()) {
       byte[] csrBytes = CertificateMaterial.csr(csrFile);
-      var validity = requestedValidity.parse();
+      var validity = Validity.parse(requestedValidity);
       var grant = access.requireIssue("CERT_ISSUE", target.ca(), target.profile());
       String ca = grant.ca().name();
       String profile = grant.profile();
@@ -284,7 +214,7 @@ public class CertController {
       CertificateMaterial.checkRequestSize(request.getContentLengthLong());
       byte[] csrDer = CertificateMaterial.csr(csr);
       byte[] targetDer = CertificateMaterial.certificate(targetCert, csrDer);
-      var validity = requestedValidity.parse();
+      var validity = Validity.parse(requestedValidity);
       var grant = access.requireIssue("CERT_CROSS", target.ca(), target.profile());
       String ca = grant.ca().name();
       String profile = grant.profile();
@@ -312,8 +242,8 @@ public class CertController {
       throws Exception {
     try (var guard = ProfileOperationLock.issuance()) {
       CertificateMaterial.checkRequestSize(request.getContentLengthLong());
-      CertificateMaterial.required(body.getCa());
-      CertificateMaterial.required(body.getProfile());
+      String ca = CertificateMaterial.required(body.getCa()).strip();
+      String profile = CertificateMaterial.required(body.getProfile()).strip();
       new X500Principal(CertificateMaterial.required(body.getSubject()));
       if (body.getDownloadPassword() == null || body.getDownloadPassword().length() < 12) {
         throw new IllegalArgumentException("Download password must contain at least 12 characters");
@@ -321,7 +251,7 @@ public class CertController {
       Instant nb = CertificateMaterial.time(body.getNotBefore());
       Instant na = CertificateMaterial.time(body.getNotAfter());
       CertificateMaterial.range(nb, na);
-      var grant = access.requireIssue("CERT_KEYGEN", body.getCa(), body.getProfile());
+      var grant = access.requireIssue("CERT_KEYGEN", ca, profile);
       var manager = service.getCaManager();
       CertificateMaterial.requireKeypairGenerator(manager, grant.ca().name());
       var chain = manager.getCaCerts(grant.ca().name());
@@ -349,7 +279,7 @@ public class CertController {
     try (var guard = ProfileOperationLock.issuance()) {
       response.setHeader("Cache-Control", "no-store");
       new X500Principal(CertificateMaterial.required(subject));
-      var validity = requestedValidity.parse();
+      var validity = Validity.parse(requestedValidity);
       var grant = access.requireIssue("CERT_KEYGEN", target.ca(), target.profile());
       String ca = grant.ca().name();
       String profile = grant.profile();
@@ -373,7 +303,7 @@ public class CertController {
     if (!Set.of("reason", "invalidityTime").containsAll(request.keySet())) {
       throw new IllegalArgumentException("Unsupported revoke field");
     }
-    String reasonStr = request.getOrDefault("reason", "unspecified");
+    String reasonStr = Routes.Request.strip(request.getOrDefault("reason", "unspecified"));
     CrlReason reason = CrlReason.forNameOrText(reasonStr);
     ca =
         access
@@ -384,8 +314,7 @@ public class CertController {
     if (reason == CrlReason.REMOVE_FROM_CRL) {
       throw new IllegalArgumentException("Use unsuspend for held certificates");
     }
-    String invTimeStr = request.get("invalidityTime");
-    Instant invalidityTime = CertificateMaterial.time(invTimeStr);
+    Instant invalidityTime = CertificateMaterial.time(request.get("invalidityTime"));
     if (invalidityTime != null && invalidityTime.isAfter(Instant.now())) {
       throw new IllegalArgumentException("Future invalidity time");
     }

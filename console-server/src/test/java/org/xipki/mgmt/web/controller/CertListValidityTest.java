@@ -8,10 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
 import org.xipki.mgmt.web.ca.CaManagerTestProxy;
-import org.xipki.mgmt.web.controller.CertController.CertListQuery;
 import org.xipki.mgmt.web.core.ApiException;
-import org.xipki.mgmt.web.core.RouteRequests;
 import org.xipki.mgmt.web.dto.CertDto;
+import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
+import org.xipki.mgmt.web.dto.CertRequests.ListOptions;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
 import org.xipki.mgmt.web.security.CertificateOwnership;
@@ -39,24 +39,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class CertListValidityTest {
 
   @Test
-  void certificateQueryPreservesParameterErrors() {
-    var missing = assertThrows(ApiException.class, () -> query(Map.of()));
-    assertEquals(400, missing.status());
-    assertEquals("Missing request parameter", missing.getMessage());
-
-    for (var parameters : List.of(
-        Map.of("ca", "running", "limit", "x"), Map.of("ca", "running", "paged", "1"))) {
-      var invalid = assertThrows(ApiException.class, () -> query(parameters));
-      assertEquals(400, invalid.status());
-      assertEquals("Invalid request parameter", invalid.getMessage());
-    }
-    for (String limit : List.of("0", "1001")) {
+  void certificateQueryChecksLimitsAndSortOrder() {
+    for (int limit : List.of(0, 1001)) {
       var error = assertThrows(IllegalArgumentException.class,
-          () -> query(Map.of("ca", "running", "limit", limit)));
+          () -> query(new ListOptions("notBefore", limit, false, null)));
       assertEquals("Invalid query limit", error.getMessage());
     }
     var invalidOrder = assertThrows(IllegalArgumentException.class,
-        () -> query(Map.of("ca", "running", "orderBy", "")));
+        () -> query(new ListOptions("", 20, false, null)));
     assertEquals("Invalid query order", invalidOrder.getMessage());
   }
 
@@ -96,8 +86,8 @@ class CertListValidityTest {
           }
         };
 
-    var query = query(Map.of(
-        "ca", "running", "validFrom", from.toString(), "validTo", to.toString(), "paged", "TRUE"));
+    var query = new CertListQuery("running", null, from.toString(), to.toString(),
+        new ListOptions("notBefore", 20, true, null));
     var result = new CertController(service, access, ownership)
         .listCerts(response(new HashMap<>()), query);
 
@@ -134,7 +124,8 @@ class CertListValidityTest {
           }
         };
 
-    var query = query(Map.of("ca", "running", "subject", "CN=Al*", "paged", "true"));
+    var query = new CertListQuery("running", "CN=Al*", null, null,
+        new ListOptions("notBefore", 20, true, null));
     var result = new CertController(service, access, ownership)
         .listCerts(response(new HashMap<>()), query);
 
@@ -171,7 +162,8 @@ class CertListValidityTest {
           }
         };
 
-    var query = query(Map.of("ca", "running", "subject", "CN=Alice,O=Example", "paged", "true"));
+    var query = new CertListQuery("running", "CN=Alice,O=Example", null, null,
+        new ListOptions("notBefore", 20, true, null));
     var result = new CertController(service, access, ownership)
         .listCerts(response(new HashMap<>()), query);
 
@@ -179,14 +171,14 @@ class CertListValidityTest {
   }
 
   @Test
-  void legacyCertificateQueryReturnsAllOwnedMatchesWithinItsExistingCap() throws Exception {
+  void legacyCertificateQueryReturnsAllOwnedMatchesInTheRequestedOrder() throws Exception {
     var from = Instant.parse("2026-01-01T00:00:00Z");
     var to = Instant.parse("2027-01-01T00:00:00Z");
-    var client =
-        new Client(
-            Map.of(
-                BigInteger.ONE, certificate(BigInteger.ONE, from, to),
-                BigInteger.TWO, certificate(BigInteger.TWO, from, to)));
+    var three = BigInteger.valueOf(3);
+    var client = new Client(Map.of(
+        BigInteger.ONE, certificate(BigInteger.ONE, from, to.plusSeconds(1), "CN=C"),
+        BigInteger.TWO, certificate(BigInteger.TWO, from.plusSeconds(1), to.plusSeconds(2), "CN=A"),
+        three, certificate(three, from.plusSeconds(2), to, "CN=B")));
     var service = new CaManagementService(client.manager());
     var access =
         new AccessControl(service) {
@@ -204,23 +196,37 @@ class CertListValidityTest {
         new CertificateOwnership(null) {
           @Override
           public List<String> serials(CaIdentity ca, int limit) {
-            return List.of("1", "2");
+            return List.of("3", "2", "1");
           }
 
           @Override
           public Page page(CaIdentity ca, String cursor) {
+            assertEquals(" opaque ", cursor);
             return new Page(List.of("1"), "second-page");
           }
         };
 
     var headers = new HashMap<String, String>();
-    var result =
-        new CertController(service, access, ownership)
-            .listCerts(response(headers), query(Map.of("ca", "running")));
-
+    var controller = new CertController(service, access, ownership);
+    var result = controller.listCerts(response(headers),
+        query(new ListOptions("notBefore", 20, false, null)));
     assertEquals(
-        List.of("1", "2"), result.getData().stream().map(CertDto::getSerialNumber).toList());
+        List.of("1", "2", "3"), result.getData().stream().map(CertDto::getSerialNumber).toList());
     assertEquals(null, headers.get("X-Next-Cursor"));
+    controller.listCerts(response(headers),
+        query(new ListOptions("notBefore", 20, true, " opaque ")));
+    assertEquals("second-page", headers.get("X-Next-Cursor"));
+
+    var orders = Map.of(
+        "NOT_BEFORE", List.of("1", "2", "3"), "notBefore-DESC", List.of("3", "2", "1"),
+        "notAFTER", List.of("3", "1", "2"), "NOT_AFTER_DESC", List.of("2", "1", "3"),
+        "sUbJeCt", List.of("2", "3", "1"), "SUBJECT_DESC", List.of("1", "3", "2"));
+    for (var entry : orders.entrySet()) {
+      var sorted = controller.listCerts(response(headers),
+          query(new ListOptions(entry.getKey(), 20, false, null)));
+      assertEquals(entry.getValue(), sorted.getData().stream().map(CertDto::getSerialNumber)
+          .toList(), entry.getKey());
+    }
   }
 
   @Test
@@ -247,12 +253,10 @@ class CertListValidityTest {
           }
         };
 
-    var error =
-        assertThrows(
-            ApiException.class,
-            () ->
-                new CertController(service, access, ownership)
-                    .listCerts(response(new HashMap<>()), query(Map.of("ca", "running"))));
+    var controller = new CertController(service, access, ownership);
+    var query = query(new ListOptions("notBefore", 20, false, null));
+    var error = assertThrows(ApiException.class,
+        () -> controller.listCerts(response(new HashMap<>()), query));
 
     assertEquals(409, error.status());
     assertEquals(0, client.certReads);
@@ -297,9 +301,8 @@ class CertListValidityTest {
     int pages = 0;
     do {
       var headers = new HashMap<String, String>();
-      var parameters = new HashMap<>(Map.of("ca", "running", "limit", "1", "paged", "true"));
-      parameters.put("cursor", cursor);
-      var result = controller.listCerts(response(headers), query(parameters));
+      var query = query(new ListOptions("notBefore", 1, true, cursor));
+      var result = controller.listCerts(response(headers), query);
       found.addAll(result.getData().stream().map(CertDto::getSerialNumber).toList());
       cursor = headers.get("X-Next-Cursor");
       pages++;
@@ -309,8 +312,8 @@ class CertListValidityTest {
     assertEquals(List.of(serial.toString(16)), found);
   }
 
-  private static CertListQuery query(Map<String, String> parameters) {
-    return new CertListQuery(RouteRequests.query(parameters));
+  private static CertListQuery query(ListOptions options) {
+    return new CertListQuery("running", null, null, null, options);
   }
 
   private static HttpServletResponse response(Map<String, String> headers) {

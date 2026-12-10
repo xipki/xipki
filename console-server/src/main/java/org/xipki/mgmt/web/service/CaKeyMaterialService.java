@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * Creates canonical, in-memory signer configuration; never resolves client file references.
  *
@@ -48,14 +50,15 @@ public class CaKeyMaterialService {
     if (request == null || request.getMode() == null) {
       throw new IllegalArgumentException("Signer material required");
     }
+    String mode = request.getMode().strip();
     try {
-      if ("pkcs11".equals(request.getMode())) {
+      if ("pkcs11".equals(mode)) {
         return pkcs11(request);
       }
       KeyStore store;
       char[] inputPassword;
-      if ("generate".equals(request.getMode()) && allowGenerate) {
-        String algorithm = Objects.requireNonNullElse(request.getAlgorithm(), "RSA3072");
+      if ("generate".equals(mode) && allowGenerate) {
+        String algorithm = Objects.requireNonNullElse(strip(request.getAlgorithm()), "RSA3072");
         KeyPairGenerator generator;
         if (Set.of("RSA2048", "RSA3072", "RSA4096").contains(algorithm)) {
           generator = KeyPairGenerator.getInstance("RSA");
@@ -74,7 +77,7 @@ public class CaKeyMaterialService {
         store.setKeyEntry(
             "main", pair.getPrivate(), inputPassword,
             new Certificate[] {CertificateMaterial.toJceCert(EnrollmentKeys.placeholder(pair))});
-      } else if ("pkcs12".equals(request.getMode())) {
+      } else if ("pkcs12".equals(mode)) {
         inputPassword = Objects.requireNonNullElse(request.getPassword(), "").toCharArray();
         store = KeyStore.getInstance("PKCS12");
         store.load(new ByteArrayInputStream(decode(request.getPkcs12())), inputPassword);
@@ -158,7 +161,7 @@ public class CaKeyMaterialService {
   private static String signatureAlgorithm(String keyAlgorithm, String requested) {
     String defaultAlgorithm =
         "RSA".equalsIgnoreCase(keyAlgorithm) ? "SHA256withRSA" : "SHA256withECDSA";
-    String algorithm = requested == null ? defaultAlgorithm : requested;
+    String algorithm = requested == null ? defaultAlgorithm : requested.strip();
     Set<String> permitted =
         "RSA".equalsIgnoreCase(keyAlgorithm)
             ? Set.of("SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
@@ -212,8 +215,9 @@ public class CaKeyMaterialService {
   private static Material pkcs11(CaKeyRequest r) {
     // Module names refer exclusively to the CA's preinstalled module registry; no paths/PIN
     // loading.
-    if (r.getModule() == null
-        || !r.getModule().matches("[a-zA-Z0-9_.-]{1,64}")
+    String module = strip(r.getModule());
+    if (module == null
+        || !module.matches("[a-zA-Z0-9_.-]{1,64}")
         || r.getSlotIndex() == null
         || r.getSlotIndex() < 0) {
       throw new IllegalArgumentException("Invalid module/slot");
@@ -221,9 +225,10 @@ public class CaKeyMaterialService {
     if ((r.getKeyId() == null) == (r.getKeyLabel() == null)) {
       throw new IllegalArgumentException("Select key ID or label");
     }
-    var pairs = new ConfPairs().putPair("module", r.getModule())
+    var pairs = new ConfPairs().putPair("module", module)
         .putPair("slot", r.getSlotIndex().toString());
-    String algorithm = Objects.requireNonNullElse(r.getSignatureAlgorithm(), "SHA256withRSA");
+    String algorithm =
+        Objects.requireNonNullElse(strip(r.getSignatureAlgorithm()), "SHA256withRSA");
     if (!Set.of(
             "SHA256withRSA", "SHA384withRSA", "SHA512withRSA", "SHA256withECDSA", "SHA384withECDSA")
         .contains(algorithm)) {
@@ -231,10 +236,11 @@ public class CaKeyMaterialService {
     }
     pairs.putPair("algo", algorithm);
     if (r.getKeyId() != null) {
-      if (!r.getKeyId().matches("[0-9a-fA-F]+") || r.getKeyId().length() % 2 != 0) {
+      String keyId = r.getKeyId().strip();
+      if (!keyId.matches("[0-9a-fA-F]+") || keyId.length() % 2 != 0) {
         throw new IllegalArgumentException("Invalid key ID");
       }
-      pairs.putPair("key-id", r.getKeyId());
+      pairs.putPair("key-id", keyId);
     } else {
       if (r.getKeyLabel().isBlank() || r.getKeyLabel().length() > 256) {
         throw new IllegalArgumentException("Invalid key label");

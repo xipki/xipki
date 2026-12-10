@@ -147,14 +147,17 @@ class HttpIntegrationTest {
     String credentials = Json.write(Map.of("username", username, "password", PASSWORD));
     assertEquals(200, post("/api/auth/login", credentials, csrf()).statusCode());
 
-    String filters = "?actor=" + username + "&action=test-query&result=SUCCESS"
-        + "&resourceType=ca&resourceId=root&from=2025-01-01T00:00:00Z&to=2025-01-03T00:00:00Z";
+    String actor = " " + username;
+    String filters = "?actor=%20" + username + "&action=%20test-query&result=SUCCESS%20"
+        + "&resourceType=%20ca%20&resourceId=root"
+        + "&from=%202025-01-01T00:00:00Z&to=2025-01-03T00:00:00Z%20";
     jdbc.update("INSERT INTO web_audit_event"
         + " (actor_username,action,result,resource_type,resource_id,event_time,request_id) VALUES"
         + " (?,'test-query','SUCCESS','ca','root','2025-01-02','match'),"
         + " (?,'test-query','SUCCESS','ca','other','2025-01-02','wrong-ca'),"
-        + " (?,'test-query','SUCCESS','ca','root','2025-02-01','outside-range')",
-        username, username, username);
+        + " (?,'test-query','SUCCESS','ca','root','2025-02-01','outside-range'),"
+        + " (?,'test-query','SUCCESS','ca','root','2025-01-02','other-actor')",
+        actor, actor, actor, username);
     var list = get("/api/audit" + filters);
     assertEquals(200, list.statusCode());
     var data = (Map<?, ?>) Json.read(list.body(), Map.class).get("data");
@@ -163,7 +166,7 @@ class HttpIntegrationTest {
     var items = (List<?>) data.get("items");
     assertEquals(1, items.size());
     assertEquals("match", ((Map<?, ?>) items.get(0)).get("request_id"));
-    var page = get("/api/audit" + filters + "&page=1&size=1");
+    var page = get("/api/audit" + filters + "&page=%201%20&size=%201%20");
     assertEquals(200, page.statusCode());
     var next = (Map<?, ?>) Json.read(page.body(), Map.class).get("data");
     assertEquals(List.of(), next.get("items"));

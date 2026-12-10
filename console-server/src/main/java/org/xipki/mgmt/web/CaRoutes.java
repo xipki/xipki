@@ -5,15 +5,16 @@ package org.xipki.mgmt.web;
 
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
 import org.xipki.mgmt.web.controller.*;
-import org.xipki.mgmt.web.controller.CertController.CertListQuery;
-import org.xipki.mgmt.web.controller.CertController.EnrollmentTarget;
-import org.xipki.mgmt.web.controller.CertController.RequestedValidity;
 import org.xipki.mgmt.web.core.Routes;
 import org.xipki.mgmt.web.dto.*;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Action;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Certificate;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Reconcile;
+import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
+import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.ListOptions;
+import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.security.CertificateOwnership;
@@ -56,7 +57,7 @@ public final class CaRoutes {
     routes.add("PUT", "/api/ca/{name}/config",
         r -> ca.updateCa(r.path("name"), r.body(CaConfigurationRequest.class)));
     routes.add("GET", "/api/ca/{name}/certificates",
-        r -> ca.certificates(r.path("name"), r.param("format", "pem")));
+        r -> ca.certificates(r.path("name"), r.param("format", "pem").strip()));
     routes.add("DELETE", "/api/ca/{name}",
         r -> ca.removeCa(r.path("name"), r.required("confirmName")));
     routes.add("POST", "/api/ca/{name}/revoke",
@@ -69,9 +70,9 @@ public final class CaRoutes {
     routes.add("GET", "/api/ca/{name}/delete-impact", r -> ca.deleteImpact(r.path("name")));
 
     var options = new CaOptionsController(service, access);
-    routes.add("GET", "/api/ca-options", r -> options.options(r.param("ca")));
+    routes.add("GET", "/api/ca-options", r -> options.options(r.strippedParam("ca")));
     routes.add("GET", "/api/ca/{name}/association-options",
-        r -> options.associations(r.path("name"), r.required("kind")));
+        r -> options.associations(r.path("name"), r.required("kind").strip()));
     routes.add("GET", "/api/ca/{name}/crypto-options", r -> options.crypto(r.path("name")));
 
     var operations = new CaEnrollmentController(enrollment, audit);
@@ -93,16 +94,15 @@ public final class CaRoutes {
         r -> operations.cancel(r.path("id"), r.body(Action.class), r.req()));
 
     var cert = new CertController(service, access, ownership);
-    routes.add("GET", "/api/cert", r -> cert.listCerts(r.resp(), new CertListQuery(r)));
+    routes.add("GET", "/api/cert", r -> cert.listCerts(r.resp(), certListQuery(r)));
     routes.add("GET", "/api/cert/{ca}/{serial}", r -> cert.getCert(r.path("ca"), r.path("serial")));
     routes.add("POST", "/api/cert/enroll", r -> cert.enrollCert(
-        r.req(), new EnrollmentTarget(r), r.upload("csr"), new RequestedValidity(r)));
+        r.req(), enrollmentTarget(r), r.upload("csr"), requestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-cross", r -> cert.enrollCross(
-        r.req(), new EnrollmentTarget(r), r.upload("csr"), r.upload("targetCert"),
-        new RequestedValidity(r)));
+        r.req(), enrollmentTarget(r), r.upload("csr"), r.upload("targetCert"),
+        requestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-key", r -> cert.enrollKeyCert(
-        r.req(), r.resp(), new EnrollmentTarget(r), r.required("subject"),
-        new RequestedValidity(r)));
+        r.req(), r.resp(), enrollmentTarget(r), r.required("subject"), requestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-key/download",
         r -> cert.downloadKeyCert(r.req(), r.body(KeyCertDownloadRequest.class)));
     routes.add("POST", "/api/cert/{ca}/{serial}/revoke",
@@ -112,7 +112,7 @@ public final class CaRoutes {
     routes.add("DELETE", "/api/cert/{ca}/{serial}",
         r -> cert.removeCert(r.path("ca"), r.path("serial")));
     routes.add("GET", "/api/cert/{ca}/{serial}/download",
-        r -> cert.downloadCert(r.path("ca"), r.path("serial"), r.param("format", "pem")));
+        r -> cert.downloadCert(r.path("ca"), r.path("serial"), r.param("format", "pem").strip()));
 
     var crl = new CrlController(service, access);
     routes.add("POST", "/api/crl/{ca}/generate", r -> crl.generateCrl(r.path("ca")));
@@ -128,7 +128,7 @@ public final class CaRoutes {
         r -> profiles.updateProfile(r.path("name"), r.body(NameTypeConfDto.class)));
     routes.add("DELETE", "/api/profile/{name}", r -> profiles.removeProfile(r.path("name")));
     routes.add("GET", "/api/profile/ca/{ca}",
-        r -> profiles.getProfilesForCa(r.path("ca"), r.param("operation")));
+        r -> profiles.getProfilesForCa(r.path("ca"), r.strippedParam("operation")));
     routes.add("GET", "/api/profile/ca/{ca}/associations",
         r -> profiles.getProfileAssociations(r.path("ca")));
     routes.add("POST", "/api/profile/{name}/ca/{ca}", r -> profiles.addProfileToCa(
@@ -211,10 +211,28 @@ public final class CaRoutes {
     routes.add("GET", "/api/dashboard", r -> dashboard.dashboard());
   }
 
+  static CertListQuery certListQuery(Routes.Request request) {
+    String ca = request.required("ca");
+    var options = new ListOptions(
+        request.param("orderBy", "notBefore"), request.integer("limit", 20),
+        request.bool("paged", false), request.param("cursor"));
+    return new CertListQuery(ca, request.param("subject"),
+        request.param("validFrom"), request.param("validTo"), options);
+  }
+
+  static EnrollmentTarget enrollmentTarget(Routes.Request request) {
+    return new EnrollmentTarget(request.required("ca"), request.required("profile"));
+  }
+
+  static RequestedValidity requestedValidity(Routes.Request request) {
+    return new RequestedValidity(request.param("notBefore"), request.param("notAfter"));
+  }
+
   private static List<String> names(String[] values) {
     if (values == null) {
       return null;
     }
-    return Arrays.stream(values).flatMap(v -> Arrays.stream(v.split(","))).toList();
+    return Arrays.stream(values).flatMap(v -> Arrays.stream(v.split(",")))
+        .map(String::strip).toList();
   }
 }

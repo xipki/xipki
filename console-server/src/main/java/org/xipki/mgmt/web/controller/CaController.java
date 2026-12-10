@@ -40,6 +40,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * CA management controller.
  *
@@ -213,7 +215,7 @@ public class CaController {
       throws CaMgmtException {
     name = access.require("CA_REVOKE", name, null).name();
     String reasonStr = request.getOrDefault("reason", "unspecified");
-    CrlReason reason = CrlReason.forNameOrText(reasonStr);
+    CrlReason reason = CrlReason.forNameOrText(strip(reasonStr));
     if (reason == CrlReason.REMOVE_FROM_CRL) {
       throw new IllegalArgumentException("Use unrevoke instead");
     }
@@ -254,8 +256,9 @@ public class CaController {
   }
 
   public ApiResponse<Void> addAlias(Map<String, String> request) throws CaMgmtException {
-    String name = access.require("CA_ALIAS_CREATE", request.get("caName"), null).name();
-    service.getCaManager().addCaAlias(CaConfigurationMapper.name(request.get("alias")), name);
+    String name = access.require("CA_ALIAS_CREATE", strip(request.get("caName")), null).name();
+    String alias = CaConfigurationMapper.name(strip(request.get("alias")));
+    service.getCaManager().addCaAlias(alias, name);
     return ApiResponse.ok();
   }
 

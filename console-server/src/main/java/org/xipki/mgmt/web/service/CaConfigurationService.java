@@ -22,6 +22,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * @author palos.chen@trustasia.com
  */
@@ -60,20 +62,21 @@ public class CaConfigurationService {
 
   private CaDto rootLocked(CreateRootCaRequest r) throws CaMgmtException {
     requireInactiveCreation(r.getConfig());
-    String name = CaConfigurationMapper.name(r.getName());
+    String name = CaConfigurationMapper.name(strip(r.getName()));
     if (r.getSubject() == null || r.getSubject().isBlank() || r.getSubject().length() > 4096) {
       throw new IllegalArgumentException("Subject required");
     }
     new X500Principal(r.getSubject());
-    String profile = CaConfigurationMapper.name(r.getProfile());
+    String profile = CaConfigurationMapper.name(strip(r.getProfile()));
     if (new ProfileCapabilitiesService(service.getCaManager()).describe(profile).level()
         != CertLevel.ROOT_CA) {
       throw new IllegalArgumentException("A supported RootCA profile is required");
     }
     Instant before = instant(r.getNotBefore()), after = instant(r.getNotAfter());
     dates(before, after);
-    if (r.getSerialNumber() != null
-        && !r.getSerialNumber().matches("(?:[1-9][0-9]*|0[xX][0-9a-fA-F]+|RANDOM:[1-9][0-9]?)")) {
+    String serial = strip(r.getSerialNumber());
+    if (serial != null
+        && !serial.matches("(?:[1-9][0-9]*|0[xX][0-9a-fA-F]+|RANDOM:[1-9][0-9]?)")) {
       throw new IllegalArgumentException("Invalid serial number");
     }
     available(name);
@@ -84,14 +87,14 @@ public class CaConfigurationService {
         mapper.create(key.type(), r.getConfig(), r.getNextCrlNo()),
         new NameId(null, name), key.conf());
     CertVariant cert = service.getCaManager()
-        .generateRootCa(entry, profile, r.getSubject(), r.getSerialNumber(), before, after);
+        .generateRootCa(entry, profile, r.getSubject(), serial, before, after);
     entry.setCert(cert);
     return describe(entry);
   }
 
   public CaDto importCa(ImportCaRequest r) throws CaMgmtException {
     requireInactiveCreation(r.config());
-    String name = CaConfigurationMapper.name(r.name());
+    String name = CaConfigurationMapper.name(strip(r.name()));
     CertVariant cert = CaKeyMaterialService.certificate(r.certificate());
     CaKeyMaterialService.requireCa(cert);
     List<CertVariant> chain = CaKeyMaterialService.certificates(r.certificateChain());
@@ -152,7 +155,7 @@ public class CaConfigurationService {
 
   private static void requireInactiveCreation(CaConfigurationRequest config) {
     if (config != null && config.getStatus() != null
-        && !"inactive".equalsIgnoreCase(config.getStatus())) {
+        && !"inactive".equalsIgnoreCase(config.getStatus().strip())) {
       throw new IllegalArgumentException(
           "New CA must be registered inactive; activate it after configuring associations");
     }
@@ -165,7 +168,7 @@ public class CaConfigurationService {
   public void update(String name, CaConfigurationRequest request) throws CaMgmtException {
     var change = mapper.change(name, request);
     CaEntry current = required(name);
-    if ("active".equalsIgnoreCase(request.getStatus())
+    if (change.status() == CaStatus.active
         || request.getEncodedCert() != null
         || request.getEncodedCertchain() != null) {
       var cert =
@@ -179,7 +182,7 @@ public class CaConfigurationService {
       var check =
           certificates.validate(
               cert, chain, Optional.empty(), Instant.now(),
-              "active".equalsIgnoreCase(request.getStatus())
+              change.status() == CaStatus.active
                       || current.base().status() == CaStatus.active
                   ? ValidationPurpose.ACTIVATE
                   : ValidationPurpose.IMPORT);
@@ -214,6 +217,7 @@ public class CaConfigurationService {
     if (s == null || s.isBlank()) {
       return null;
     }
+    s = s.strip();
     if (!s.endsWith("Z")) {
       throw new IllegalArgumentException("Use UTC ISO-8601 time");
     }

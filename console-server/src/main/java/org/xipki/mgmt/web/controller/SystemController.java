@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * @author palos.chen@trustasia.com
  */
@@ -55,7 +57,7 @@ public class SystemController {
   }
 
   public ApiResponse<Void> republish(RepublishRequest request) throws CaMgmtException {
-    String caName = request.getCaName();
+    String caName = strip(request.getCaName());
     CertificateMaterial.required(caName);
     caName = access.require("CERT_REPUBLISH", caName, null).name();
     service.requireStarted(caName);
@@ -68,9 +70,10 @@ public class SystemController {
       throw new IllegalArgumentException("Invalid thread count");
     }
     if (publisherNames != null) {
+      publisherNames = publisherNames.stream().map(CertificateMaterial::required)
+          .map(String::strip).toList();
       var associated = service.getCaManager().getPublisherNamesForCa(caName);
       for (String name : publisherNames) {
-        CertificateMaterial.required(name);
         if (associated == null || !associated.contains(name)) {
           throw new IllegalArgumentException("Publisher is not associated with this CA");
         }

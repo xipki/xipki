@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import static org.xipki.mgmt.web.core.Routes.Request.strip;
+
 /**
  * Owns the complete Quick Start workflow behind a small idempotent interface. Progress is derived
  * from marked XiPKI resources so an ambiguous remote result can be reconciled without shadow state.
@@ -311,10 +313,10 @@ public class QuickStartService {
     if (request == null || !Boolean.TRUE.equals(request.getConfirmed())) {
       throw new IllegalArgumentException("Quick Start confirmation is required");
     }
-    String name = CaConfigurationMapper.name(request.getCaName());
+    String name = CaConfigurationMapper.name(strip(request.getCaName()));
     String organization = text(request.getOrganization(), "Organization", 128);
     String country = request.getCountry() == null
-        ? "" : request.getCountry().trim().toUpperCase(Locale.ROOT);
+        ? "" : request.getCountry().strip().toUpperCase(Locale.ROOT);
     if (!country.isEmpty() && !country.matches("[A-Z]{2}")) {
       throw new IllegalArgumentException("Country must be a two-letter code");
     }
@@ -328,7 +330,7 @@ public class QuickStartService {
 
   /** Validates required human text without permitting controls or oversized values. */
   private String text(String value, String label, int max) {
-    String result = value == null ? "" : value.trim();
+    String result = value == null ? "" : value.strip();
     if (result.isEmpty()
         || result.codePointCount(0, result.length()) > max
         || result.codePoints().anyMatch(Character::isISOControl)) {

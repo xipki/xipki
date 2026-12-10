@@ -69,7 +69,7 @@ public class ProfileController {
   public ApiResponse<Void> addProfile(NameTypeConfDto request) throws CaMgmtException {
     try (var guard = ProfileOperationLock.mutation()) {
       CertprofileEntry entry = new CertprofileEntry(
-          new NameId(null, request.getName()), request.getType(), request.getConf());
+          new NameId(null, request.requestName()), request.requestType(), request.getConf());
       service.getCaManager().addCertprofile(entry);
       return ApiResponse.ok();
     }
@@ -78,7 +78,7 @@ public class ProfileController {
   public ApiResponse<Void> updateProfile(String name, NameTypeConfDto request)
       throws CaMgmtException {
     try (var guard = ProfileOperationLock.mutation()) {
-      service.getCaManager().changeCertprofile(name, request.getType(), request.getConf());
+      service.getCaManager().changeCertprofile(name, request.requestType(), request.getConf());
       return ApiResponse.ok();
     }
   }

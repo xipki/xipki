@@ -186,7 +186,7 @@ public final class Routes {
     public String param(String name) {
       String value = request.getParameter(name);
       if (Set.of("ca", "profile").contains(name)) {
-        AuditTargetCapture.identify(request, name, value);
+        AuditTargetCapture.identify(request, name, strip(value));
       }
       return value;
     }
@@ -194,6 +194,15 @@ public final class Routes {
     public String param(String name, String fallback) {
       String value = param(name);
       return value == null ? fallback : value;
+    }
+
+    /** Strips surrounding whitespace from a textual request field, preserving absence. */
+    public static String strip(String value) {
+      return value == null ? null : value.strip();
+    }
+
+    public String strippedParam(String name) {
+      return strip(param(name));
     }
 
     public String required(String name) {
@@ -205,7 +214,7 @@ public final class Routes {
     }
 
     public int integer(String name, int fallback) {
-      String value = param(name);
+      String value = strippedParam(name);
       if (value == null || value.isBlank()) {
         return fallback;
       }
@@ -217,7 +226,7 @@ public final class Routes {
     }
 
     public boolean bool(String name, boolean fallback) {
-      String value = param(name);
+      String value = strippedParam(name);
       if (value == null || value.isBlank()) {
         return fallback;
       }

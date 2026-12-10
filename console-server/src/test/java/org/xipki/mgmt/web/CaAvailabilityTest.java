@@ -16,12 +16,11 @@ import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.mgmt.web.ca.CaManagerTestProxy;
 import org.xipki.mgmt.web.controller.CertController;
-import org.xipki.mgmt.web.controller.CertController.CertListQuery;
-import org.xipki.mgmt.web.controller.CertController.EnrollmentTarget;
-import org.xipki.mgmt.web.controller.CertController.RequestedValidity;
 import org.xipki.mgmt.web.controller.CrlController;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.RouteRequests;
+import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
@@ -37,6 +36,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,7 +73,7 @@ class CaAvailabilityTest {
     var client = new Client();
     var service = new CaManagementService(client.manager());
     var controller = new CertController(service, authorized(service), null);
-    var query = new CertListQuery(RouteRequests.query(Map.of("ca", "inactive")));
+    var query = CaRoutes.certListQuery(RouteRequests.query(Map.of("ca", "inactive")));
     var error = assertThrows(ApiException.class, () -> controller.listCerts(null, query));
     assertEquals(409, error.status());
     assertTrue(error.getMessage().contains("not running"));
@@ -83,7 +84,9 @@ class CaAvailabilityTest {
   void runningCaStillUsesCertificateQuery() throws Exception {
     var client = new Client();
     var service = new CaManagementService(client.manager());
-    var query = new CertListQuery(RouteRequests.query(Map.of("ca", "running")));
+    var query = CaRoutes.certListQuery(RouteRequests.query(Map.of("ca", "running")));
+    assertFalse(query.paged());
+    assertNull(query.cursor());
     var controller = new CertController(service, authorized(service), null);
     assertTrue(controller.listCerts(null, query).getData().isEmpty());
     assertEquals(1, client.queries);
@@ -91,6 +94,39 @@ class CaAvailabilityTest {
     assertEquals(CertListOrderBy.NOT_BEFORE, client.lastOrder);
     assertTrue(client.lastSubject.hasX509());
     assertEquals("", new X500Principal(client.lastSubject.getEncoded()).getName());
+  }
+
+  @Test
+  void certificateListBindsNamedFiltersAndPageOptions() {
+    String from = "2026-10-01T12:00:00Z", to = "2026-10-02T12:00:00Z";
+    var request = RouteRequests.query(Map.of(
+        "ca", " running ", "subject", "CN=Alice", "validFrom", " " + from, "validTo", to + " ",
+        "orderBy", " SUBJECT_DESC ", "limit", "\t7 ", "paged", " TRUE ", "cursor", " opaque "));
+    var query = CaRoutes.certListQuery(request);
+    assertEquals("running", query.ca());
+    assertEquals(new X500Principal("CN=Alice"), query.subject());
+    assertEquals(Instant.parse(from), query.validFrom());
+    assertEquals(Instant.parse(to), query.validTo());
+    assertEquals(CertListOrderBy.SUBJECT_DESC, query.order());
+    assertEquals(7, query.limit());
+    assertTrue(query.paged());
+    assertEquals(" opaque ", query.cursor());
+  }
+
+  @Test
+  void certificateListPreservesHttpParameterErrors() {
+    var missing = assertThrows(ApiException.class,
+        () -> CaRoutes.certListQuery(RouteRequests.query(Map.of())));
+    assertEquals(400, missing.status());
+    assertEquals("Missing request parameter", missing.getMessage());
+
+    for (var parameters : List.of(
+        Map.of("ca", "running", "limit", "x"), Map.of("ca", "running", "paged", "1"))) {
+      var invalid = assertThrows(ApiException.class,
+          () -> CaRoutes.certListQuery(RouteRequests.query(parameters)));
+      assertEquals(400, invalid.status());
+      assertEquals("Invalid request parameter", invalid.getMessage());
+    }
   }
 
   @Test
@@ -111,10 +147,11 @@ class CaAvailabilityTest {
   void keyEnrollmentChecksSubjectAndValidityBeforeIssuance() {
     var controller = new CertController(null, null, null);
     var form = RouteRequests.query(Map.of(
-        "ca", "child", "profile", "leaf",
+        "ca", " child ", "profile", " leaf ",
         "notBefore", "2026-12-02T00:00:00Z", "notAfter", "2026-12-01T00:00:00Z"));
-    var target = new EnrollmentTarget(form);
-    var validity = new RequestedValidity(form);
+    var target = CaRoutes.enrollmentTarget(form);
+    var validity = CaRoutes.requestedValidity(form);
+    assertEquals(new EnrollmentTarget("child", "leaf"), target);
     var response = response();
 
     var subjectError = assertThrows(IllegalArgumentException.class,
@@ -145,9 +182,9 @@ class CaAvailabilityTest {
                 getClass().getClassLoader(), new Class<?>[] {HttpServletRequest.class},
                 (proxy, method, args) -> 0L);
     var response = response();
-    var form = RouteRequests.query(Map.of("ca", "child", "profile", "leaf"));
+    var target = new EnrollmentTarget("child", "leaf");
     var direct = assertThrows(ApiException.class, () -> controller.enrollKeyCert(
-        request, response, new EnrollmentTarget(form), "CN=leaf", new RequestedValidity(form)));
+        request, response, target, "CN=leaf", new RequestedValidity(null, null)));
     var download = new KeyCertDownloadRequest();
     download.setCa("child");
     download.setProfile("leaf");
