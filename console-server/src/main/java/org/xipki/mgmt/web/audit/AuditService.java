@@ -11,7 +11,6 @@ import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.security.ManagementApiPolicy;
 
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,14 +84,7 @@ public class AuditService {
         resourceType, resourceId, action, json, permissions);
   }
 
-  public List<Map<String, Object>> query(
-      int page, int size, String actor, String action, String result) {
-    return query(page, size, actor, action, result, null, null, null, null);
-  }
-
-  public List<Map<String, Object>> query(
-      int page, int size, String actor, String action, String result, Instant from, Instant to,
-      String resourceType, String resourceId) {
+  public List<Map<String, Object>> query(int page, int size, AuditFilterCriteria filters) {
     StringBuilder sql =
         new StringBuilder(
             "SELECT"
@@ -101,33 +93,33 @@ public class AuditService {
                 + "failure_category,duration_ms,details_json,permission_codes"
                 + " FROM web_audit_event WHERE 1=1");
     List<Object> args = new ArrayList<>();
-    if (actor != null && !actor.isBlank()) {
+    if (filters.actor() != null && !filters.actor().isBlank()) {
       sql.append(" AND actor_username=?");
-      args.add(actor);
+      args.add(filters.actor());
     }
-    if (action != null && !action.isBlank()) {
+    if (filters.action() != null && !filters.action().isBlank()) {
       sql.append(" AND action=?");
-      args.add(action);
+      args.add(filters.action());
     }
-    if (result != null && !result.isBlank()) {
+    if (filters.result() != null && !filters.result().isBlank()) {
       sql.append(" AND result=?");
-      args.add(result);
+      args.add(filters.result());
     }
-    if (from != null) {
+    if (filters.from() != null) {
       sql.append(" AND event_time>=?");
-      args.add(Timestamp.from(from));
+      args.add(Timestamp.from(filters.from()));
     }
-    if (to != null) {
+    if (filters.to() != null) {
       sql.append(" AND event_time<=?");
-      args.add(Timestamp.from(to));
+      args.add(Timestamp.from(filters.to()));
     }
-    if (resourceType != null && !resourceType.isBlank()) {
+    if (filters.resourceType() != null && !filters.resourceType().isBlank()) {
       sql.append(" AND resource_type=?");
-      args.add(resourceType);
+      args.add(filters.resourceType());
     }
-    if (resourceId != null && !resourceId.isBlank()) {
+    if (filters.resourceId() != null && !filters.resourceId().isBlank()) {
       sql.append(" AND resource_id=?");
-      args.add(resourceId);
+      args.add(filters.resourceId());
     }
     sql.append(" ORDER BY event_time DESC, id DESC LIMIT ? OFFSET ?");
     args.add(size + 1);

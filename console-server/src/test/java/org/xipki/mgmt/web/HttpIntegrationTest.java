@@ -13,6 +13,7 @@ import org.xipki.mgmt.web.Main.LiteServlet;
 import org.xipki.mgmt.web.audit.AuditEvent;
 import org.xipki.mgmt.web.audit.AuditService;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
+import org.xipki.mgmt.web.controller.AuditController;
 import org.xipki.mgmt.web.controller.AuthController;
 import org.xipki.mgmt.web.core.Config;
 import org.xipki.mgmt.web.core.DatabaseSource;
@@ -36,6 +37,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -109,7 +111,7 @@ class HttpIntegrationTest {
     new IdentityRoutes(
             new AuthController(
                 users, password, sessions, accounts, new LoginThrottle(jdbc, transactions)),
-            null, null, null, sessions)
+            null, null, new AuditController(audit), sessions)
         .register(routes);
     routes.add("GET", "/health/live", r -> Map.of("status", "UP"));
     routes.add("GET", "/health/ready", r -> Map.of("status", "UP"));
@@ -135,6 +137,47 @@ class HttpIntegrationTest {
       server.destroy();
     }
     RequestContext.clear();
+  }
+
+  @Test
+  void auditListAndExportUseTheSameFilters() throws Exception {
+    jdbc.update("UPDATE web_user SET password_change_required=FALSE WHERE username=?", username);
+    jdbc.update("INSERT INTO web_role_binding(user_id,role_name,scope_type,all_profiles)"
+        + " SELECT id,'AUDITOR','PLATFORM',FALSE FROM web_user WHERE username=?", username);
+    String credentials = Json.write(Map.of("username", username, "password", PASSWORD));
+    assertEquals(200, post("/api/auth/login", credentials, csrf()).statusCode());
+
+    String filters = "?actor=" + username + "&action=test-query&result=SUCCESS"
+        + "&resourceType=ca&resourceId=root&from=2025-01-01T00:00:00Z&to=2025-01-03T00:00:00Z";
+    jdbc.update("INSERT INTO web_audit_event"
+        + " (actor_username,action,result,resource_type,resource_id,event_time,request_id) VALUES"
+        + " (?,'test-query','SUCCESS','ca','root','2025-01-02','match'),"
+        + " (?,'test-query','SUCCESS','ca','other','2025-01-02','wrong-ca'),"
+        + " (?,'test-query','SUCCESS','ca','root','2025-02-01','outside-range')",
+        username, username, username);
+    var list = get("/api/audit" + filters);
+    assertEquals(200, list.statusCode());
+    var data = (Map<?, ?>) Json.read(list.body(), Map.class).get("data");
+    assertEquals(0, ((Number) data.get("page")).intValue());
+    assertEquals(50, ((Number) data.get("size")).intValue());
+    var items = (List<?>) data.get("items");
+    assertEquals(1, items.size());
+    assertEquals("match", ((Map<?, ?>) items.get(0)).get("request_id"));
+    var page = get("/api/audit" + filters + "&page=1&size=1");
+    assertEquals(200, page.statusCode());
+    var next = (Map<?, ?>) Json.read(page.body(), Map.class).get("data");
+    assertEquals(List.of(), next.get("items"));
+
+    var export = get("/api/audit/export" + filters + "&page=1&size=1");
+    assertEquals(200, export.statusCode());
+    assertEquals("false", export.headers().firstValue("X-Export-Truncated").orElseThrow());
+    assertEquals(2, export.body().lines().count());
+    assertTrue(export.body().contains("\"match\""));
+    for (String path : List.of("/api/audit", "/api/audit/export")) {
+      assertEquals(400, get(path + "?from=invalid").statusCode());
+      assertEquals(400, get(path + "?from=2025-02-01T00:00:00Z&to=2025-01-01T00:00:00Z")
+          .statusCode());
+    }
   }
 
   @Test

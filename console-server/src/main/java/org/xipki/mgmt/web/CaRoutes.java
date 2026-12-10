@@ -5,6 +5,9 @@ package org.xipki.mgmt.web;
 
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
 import org.xipki.mgmt.web.controller.*;
+import org.xipki.mgmt.web.controller.CertController.CertListQuery;
+import org.xipki.mgmt.web.controller.CertController.EnrollmentTarget;
+import org.xipki.mgmt.web.controller.CertController.RequestedValidity;
 import org.xipki.mgmt.web.core.Routes;
 import org.xipki.mgmt.web.dto.*;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Action;
@@ -90,20 +93,16 @@ public final class CaRoutes {
         r -> operations.cancel(r.path("id"), r.body(Action.class), r.req()));
 
     var cert = new CertController(service, access, ownership);
-    routes.add("GET", "/api/cert", r -> cert.listCerts(
-        r.resp(), r.required("ca"), r.param("subject"), r.param("validFrom"), r.param("validTo"),
-        r.param("orderBy", "notBefore"), r.integer("limit", 20),
-        r.bool("paged", false), r.param("cursor")));
+    routes.add("GET", "/api/cert", r -> cert.listCerts(r.resp(), new CertListQuery(r)));
     routes.add("GET", "/api/cert/{ca}/{serial}", r -> cert.getCert(r.path("ca"), r.path("serial")));
     routes.add("POST", "/api/cert/enroll", r -> cert.enrollCert(
-        r.req(), r.required("ca"), r.required("profile"), r.upload("csr"),
-        r.param("notBefore"), r.param("notAfter")));
+        r.req(), new EnrollmentTarget(r), r.upload("csr"), new RequestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-cross", r -> cert.enrollCross(
-        r.req(), r.required("ca"), r.required("profile"), r.upload("csr"), r.upload("targetCert"),
-        r.param("notBefore"), r.param("notAfter")));
+        r.req(), new EnrollmentTarget(r), r.upload("csr"), r.upload("targetCert"),
+        new RequestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-key", r -> cert.enrollKeyCert(
-        r.req(), r.resp(), r.required("ca"), r.required("profile"), r.required("subject"),
-        r.param("notBefore"), r.param("notAfter")));
+        r.req(), r.resp(), new EnrollmentTarget(r), r.required("subject"),
+        new RequestedValidity(r)));
     routes.add("POST", "/api/cert/enroll-key/download",
         r -> cert.downloadKeyCert(r.req(), r.body(KeyCertDownloadRequest.class)));
     routes.add("POST", "/api/cert/{ca}/{serial}/revoke",

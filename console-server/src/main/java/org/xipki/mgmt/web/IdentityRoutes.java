@@ -3,6 +3,7 @@
 
 package org.xipki.mgmt.web;
 
+import org.xipki.mgmt.web.audit.AuditFilterCriteria;
 import org.xipki.mgmt.web.controller.AuditController;
 import org.xipki.mgmt.web.controller.AuthController;
 import org.xipki.mgmt.web.controller.RoleController;
@@ -18,8 +19,6 @@ import org.xipki.mgmt.web.dto.IdentityRequests.Update;
 import org.xipki.mgmt.web.dto.RoleRequests;
 import org.xipki.mgmt.web.security.SessionManager;
 
-import java.time.DateTimeException;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 
@@ -89,14 +88,8 @@ public final class IdentityRoutes {
     routes.add("DELETE", "/api/roles/{name}",
         r -> roles.delete(r.path("name"), id(r.required("revision"))));
     routes.add("GET", "/api/audit", r -> audit.list(
-        r.integer("page", 0), r.integer("size", 50),
-        r.param("actor"), r.param("action"), r.param("result"),
-        instant(r.param("from")), instant(r.param("to")),
-        r.param("resourceType"), r.param("resourceId")));
-    routes.add("GET", "/api/audit/export", r -> audit.export(
-        r.param("actor"), r.param("action"), r.param("result"),
-        instant(r.param("from")), instant(r.param("to")),
-        r.param("resourceType"), r.param("resourceId")));
+        r.integer("page", 0), r.integer("size", 50), new AuditFilterCriteria(r)));
+    routes.add("GET", "/api/audit/export", r -> audit.export(new AuditFilterCriteria(r)));
     routes.add("GET", "/api/audit/context", r -> audit.context(r.integer("page", 0)));
   }
 
@@ -109,17 +102,6 @@ public final class IdentityRoutes {
       return id;
     } catch (NumberFormatException ex) {
       throw new IllegalArgumentException("Invalid identity or revision", ex);
-    }
-  }
-
-  private static Instant instant(String value) {
-    if (value == null) {
-      return null;
-    }
-    try {
-      return Instant.parse(value);
-    } catch (DateTimeException ex) {
-      throw new IllegalArgumentException("Invalid timestamp", ex);
     }
   }
 }

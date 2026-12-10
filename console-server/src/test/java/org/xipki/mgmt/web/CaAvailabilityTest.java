@@ -16,8 +16,12 @@ import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.mgmt.web.ca.CaManagerTestProxy;
 import org.xipki.mgmt.web.controller.CertController;
+import org.xipki.mgmt.web.controller.CertController.CertListQuery;
+import org.xipki.mgmt.web.controller.CertController.EnrollmentTarget;
+import org.xipki.mgmt.web.controller.CertController.RequestedValidity;
 import org.xipki.mgmt.web.controller.CrlController;
 import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.RouteRequests;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.service.CaManagementService;
@@ -68,12 +72,8 @@ class CaAvailabilityTest {
     var client = new Client();
     var service = new CaManagementService(client.manager());
     var controller = new CertController(service, authorized(service), null);
-    var error =
-        assertThrows(
-            ApiException.class,
-            () ->
-                controller.listCerts(
-                    null, "inactive", null, null, null, "notBefore", 50, false, null));
+    var query = new CertListQuery(RouteRequests.query(Map.of("ca", "inactive")));
+    var error = assertThrows(ApiException.class, () -> controller.listCerts(null, query));
     assertEquals(409, error.status());
     assertTrue(error.getMessage().contains("not running"));
     assertEquals(0, client.queries);
@@ -83,12 +83,12 @@ class CaAvailabilityTest {
   void runningCaStillUsesCertificateQuery() throws Exception {
     var client = new Client();
     var service = new CaManagementService(client.manager());
-    assertTrue(
-        new CertController(service, authorized(service), null)
-            .listCerts(null, "running", null, null, null, "notBefore", 50, false, null)
-            .getData()
-            .isEmpty());
+    var query = new CertListQuery(RouteRequests.query(Map.of("ca", "running")));
+    var controller = new CertController(service, authorized(service), null);
+    assertTrue(controller.listCerts(null, query).getData().isEmpty());
     assertEquals(1, client.queries);
+    assertEquals(20, client.lastLimit);
+    assertEquals(CertListOrderBy.NOT_BEFORE, client.lastOrder);
     assertTrue(client.lastSubject.hasX509());
     assertEquals("", new X500Principal(client.lastSubject.getEncoded()).getName());
   }
@@ -105,6 +105,25 @@ class CaAvailabilityTest {
     assertEquals(
         409,
         assertThrows(ApiException.class, () -> controller.downloadCrl("inactive", "1")).status());
+  }
+
+  @Test
+  void keyEnrollmentChecksSubjectAndValidityBeforeIssuance() {
+    var controller = new CertController(null, null, null);
+    var form = RouteRequests.query(Map.of(
+        "ca", "child", "profile", "leaf",
+        "notBefore", "2026-12-02T00:00:00Z", "notAfter", "2026-12-01T00:00:00Z"));
+    var target = new EnrollmentTarget(form);
+    var validity = new RequestedValidity(form);
+    var response = response();
+
+    var subjectError = assertThrows(IllegalArgumentException.class,
+        () -> controller.enrollKeyCert(form.req(), response, target, " ", validity));
+    assertEquals("Missing required value", subjectError.getMessage());
+
+    var rangeError = assertThrows(IllegalArgumentException.class,
+        () -> controller.enrollKeyCert(form.req(), response, target, "CN=leaf", validity));
+    assertEquals("Invalid time range", rangeError.getMessage());
   }
 
   @Test
@@ -125,17 +144,10 @@ class CaAvailabilityTest {
             Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[] {HttpServletRequest.class},
                 (proxy, method, args) -> 0L);
-    var response =
-        (HttpServletResponse)
-            Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[] {HttpServletResponse.class},
-                (proxy, method, args) -> null);
-    var direct =
-        assertThrows(
-            ApiException.class,
-            () ->
-                controller.enrollKeyCert(
-                    request, response, "child", "leaf", "CN=leaf", null, null));
+    var response = response();
+    var form = RouteRequests.query(Map.of("ca", "child", "profile", "leaf"));
+    var direct = assertThrows(ApiException.class, () -> controller.enrollKeyCert(
+        request, response, new EnrollmentTarget(form), "CN=leaf", new RequestedValidity(form)));
     var download = new KeyCertDownloadRequest();
     download.setCa("child");
     download.setProfile("leaf");
@@ -146,6 +158,12 @@ class CaAvailabilityTest {
     assertEquals(409, direct.status());
     assertEquals(direct.getMessage(), packaged.getMessage());
     assertEquals(0, client.keyGenerations);
+  }
+
+  private static HttpServletResponse response() {
+    return (HttpServletResponse) Proxy.newProxyInstance(
+        CaAvailabilityTest.class.getClassLoader(), new Class<?>[] {HttpServletResponse.class},
+        (proxy, method, args) -> null);
   }
 
   private static AccessControl authorized(CaManagementService service) {
@@ -165,6 +183,8 @@ class CaAvailabilityTest {
   private static class Client {
     int queries;
     NameVariant lastSubject;
+    CertListOrderBy lastOrder;
+    int lastLimit;
     int keyGenerations;
 
     CaManager manager() {
@@ -220,6 +240,8 @@ class CaAvailabilityTest {
         int limit) throws CaMgmtException {
       queries++;
       lastSubject = subject;
+      lastOrder = order;
+      lastLimit = limit;
       if (!ca.equals("running")) {
         throw new CaMgmtException("unknown CA " + ca);
       }
