@@ -9,7 +9,6 @@
 ## 2) Local verification
 
 - [ ] `mvn -B -ntp -DskipTests compile`
-- [ ] `sh tools/check-java-indent.sh`
 - [ ] Run impacted unit tests for touched modules.
 
 ## 3) Security checks
