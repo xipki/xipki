@@ -25,21 +25,21 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <skipDeploy>false</skipDeploy>
-    <dnsjava.version>3.6.5</dnsjava.version>
+    <dnsjava.version>3.7.1</dnsjava.version>
     <hikaricp.version>7.1.0</hikaricp.version>
     <jakarta.servlet.version>5.0.0</jakarta.servlet.version>
-    <jline.version>4.4.1</jline.version>
+    <jline.version>4.7.1</jline.version>
     <picocli.version>4.7.7</picocli.version>
-    <slf4j.version>2.0.18</slf4j.version>
+    <slf4j.version>2.0.20</slf4j.version>
     <!-- BouncyCastle -->
-    <bcprov.version>2.73.12.1</bcprov.version>
-    <bcutil.version>2.73.12</bcutil.version>
-    <bcpkix.version>2.73.12</bcpkix.version>
+    <bcprov.version>2.73.14</bcprov.version>
+    <bcutil.version>2.73.14</bcutil.version>
+    <bcpkix.version>2.73.14</bcpkix.version>
     <!-- only for runtime -->
     <!--log4j.version>2.25.3</log4j.version-->
-    <jdbc.h2.version>2.4.240</jdbc.h2.version>
-    <jdbc.mariadb.version>3.5.10</jdbc.mariadb.version>
-    <jdbc.postgresql.version>42.7.13</jdbc.postgresql.version>
+    <jdbc.h2.version>2.5.252</jdbc.h2.version>
+    <jdbc.mariadb.version>3.5.11</jdbc.mariadb.version>
+    <jdbc.postgresql.version>42.7.15</jdbc.postgresql.version>
     <!-- Only for test purpose -->
     <junit.version>4.13.2</junit.version>
     <!-- plugin versions -->

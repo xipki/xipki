@@ -38,7 +38,12 @@ See also <https://github.com/xipki/xipki/releases>
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
 - Dependencies
-  - N/A
+  - bouncycastle (lts8on): bcprov 2.73.12.1 -> 2.73.14, bcpkix and bcutil 2.73.12 -> 2.73.14
+  - dnsjava: 3.6.5 -> 3.7.1
+  - jline: 4.4.1 -> 4.7.1
+  - slf4j: 2.0.18 -> 2.0.20
+  - JDBC drivers: h2 2.4.240 -> 2.5.252, mariadb 3.5.10 -> 3.5.11,
+    postgresql 42.7.13 -> 42.7.15
 
 ## 6.7.1
 - Release date: 2026/09/07
