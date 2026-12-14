@@ -299,6 +299,28 @@ public class XijsonCertprofileType implements JsonEncodable {
     }
   } // method validate
 
+  /**
+   * Extensions whose values are computed by the CA: from the CA (e.g. its subject key
+   * identifier, SubjectAltName and URIs), from the public key, from the CT logs, or from
+   * the dedicated configuration in the certprofile (e.g. certificate level and key usages).
+   * Constant values are not permitted for them.
+   */
+  private static final Set<ASN1ObjectIdentifier> CA_COMPUTED_EXTENSIONS = Set.of(
+      // computed from the CA, the public key or the CT logs
+      OIDs.Extn.subjectKeyIdentifier,
+      OIDs.Extn.authorityKeyIdentifier,
+      OIDs.Extn.issuerAlternativeName,
+      OIDs.Extn.authorityInfoAccess,
+      OIDs.Extn.cRLDistributionPoints,
+      OIDs.Extn.freshestCRL,
+      OIDs.Extn.id_SignedCertificateTimestampList,
+      // computed from the dedicated configuration in the certprofile
+      OIDs.Extn.basicConstraints,
+      OIDs.Extn.keyUsage,
+      OIDs.Extn.extendedKeyUsage,
+      OIDs.Extn.id_pkix_ocsp_nocheck,
+      OIDs.Extn.certificatePolicies);
+
   public Map<ASN1ObjectIdentifier, ExtensionValue> buildConstantExtensions()
       throws CertprofileException {
     Map<ASN1ObjectIdentifier, ExtensionValue> map = new HashMap<>();
@@ -313,6 +335,11 @@ public class XijsonCertprofileType implements JsonEncodable {
 
       if (m.constant() == null) {
         continue;
+      }
+
+      if (CA_COMPUTED_EXTENSIONS.contains(oid)) {
+        throw new CertprofileException("constant value is not permitted for extension "
+            + OIDs.getName(oid) + ", its value is computed by the CA");
       }
 
       ASN1Encodable value;

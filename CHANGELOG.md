@@ -12,6 +12,13 @@ See also <https://github.com/xipki/xipki/releases>
     of the certificate signature (SHA-512 for Ed25519, SHAKE256 for Ed448). For ML-DSA
     and composite ML-DSA, the field hashAlg is required.
   - certConf with a certHash that does not match is answered with an error.
+- xipki-ca (certprofile)
+  - #404: the values of the extensions SubjectKeyIdentifier, AuthorityKeyIdentifier,
+    IssuerAltName, AuthorityInfoAccess, CRLDistributionPoints, FreshestCRL and
+    SignedCertificateTimestampList are computed by the CA; values in the request are
+    ignored. A certprofile defining a constant value for one of these extensions, or for
+    BasicConstraints, KeyUsage, ExtendedKeyUsage, OCSP NoCheck and CertificatePolicies,
+    is rejected.
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
