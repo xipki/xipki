@@ -454,22 +454,7 @@ public class IdentifiedCertprofile {
 
     Set<KeySingleUsage> usageOccs = new HashSet<>(thisKeyUsage);
 
-    // Signature only key specs
-    if (keySpec.isMldsa() || keySpec.isEdwardsEC() || keySpec.isCompositeMLDSA()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement,
-          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment,
-          KeyUsage.decipherOnly,     KeyUsage.encipherOnly);
-    } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
-          KeyUsage.digitalSignature, KeyUsage.contentCommitment);
-    } else if (keySpec.isMontgomeryEC()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
-          KeyUsage.digitalSignature, KeyUsage.contentCommitment);
-    } else if (keySpec.isRSA()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement);
-    } else if (keySpec.isWeierstrassEC()) {
-      // all usages are allowed
-    }
+    removeKeyUsagesNotPermitted(keySpec, usageOccs);
 
     CertLevel certLevel = certprofile.certLevel();
     CertDomain certDomain = certprofile.certDomain();
@@ -516,6 +501,39 @@ public class IdentifiedCertprofile {
 
     CertprofileUtil.addExtension(values, extType, extControl, X509Util.createKeyUsage(usages));
   }
+
+  /**
+   * Removes the optional key usages which are not permitted for the key spec.
+   * @param keySpec the key spec of the public key.
+   * @param usageOccs the key usages, will be modified.
+   * @throws CertprofileException if a required key usage is not permitted for the key spec.
+   */
+  static void removeKeyUsagesNotPermitted(KeySpec keySpec, Set<KeySingleUsage> usageOccs)
+      throws CertprofileException {
+    // Signature only key specs
+    if (keySpec.isMldsa() || keySpec.isEdwardsEC() || keySpec.isCompositeMLDSA()) {
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement,
+          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment,
+          KeyUsage.decipherOnly,     KeyUsage.encipherOnly);
+    } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
+      // RFC 9935, section 5, and draft-ietf-lamps-pq-composite-kem, section 5.2:
+      // keyEncipherment MUST be the only key usage.
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
+          KeyUsage.digitalSignature, KeyUsage.contentCommitment,
+          KeyUsage.dataEncipherment, KeyUsage.keyAgreement,
+          KeyUsage.encipherOnly,     KeyUsage.decipherOnly);
+    } else if (keySpec.isMontgomeryEC()) {
+      // RFC 8410, section 5: keyAgreement MUST be present, one of encipherOnly and
+      // decipherOnly MAY be present.
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
+          KeyUsage.digitalSignature, KeyUsage.contentCommitment,
+          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment);
+    } else if (keySpec.isRSA()) {
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement);
+    } else if (keySpec.isWeierstrassEC()) {
+      // all usages are allowed
+    }
+  } // method removeKeyUsagesNotPermitted
 
   private static void removeKeyUsage(
       KeySpec keySpec, Set<KeySingleUsage> usageControls, KeyUsage... usages)

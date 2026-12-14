@@ -19,6 +19,14 @@ See also <https://github.com/xipki/xipki/releases>
     ignored. A certprofile defining a constant value for one of these extensions, or for
     BasicConstraints, KeyUsage, ExtendedKeyUsage, OCSP NoCheck and CertificatePolicies,
     is rejected.
+- xipki-ca (KeyUsage)
+  - Fixed #406: ML-KEM and composite ML-KEM certificates may have only keyEncipherment
+    (RFC 9935, draft-ietf-lamps-pq-composite-kem), X25519 and X448 certificates only
+    keyAgreement, encipherOnly and decipherOnly (RFC 8410). Other key usages are removed
+    if optional; if required, the enrollment is rejected.
+  - certprofiles: corrected the key usages for ML-KEM, composite ML-KEM, X25519 and X448
+    keys, also in the shipped certprofile-tls.json, certprofile-tls-c.json and
+    certprofile-smime.json.
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.

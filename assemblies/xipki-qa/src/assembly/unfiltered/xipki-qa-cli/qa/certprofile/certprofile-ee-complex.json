@@ -169,7 +169,6 @@
               "MLKEM768-X25519"
             ],
             "required": [
-              "dataEncipherment",
               "keyEncipherment"
             ]
           },
@@ -191,9 +190,7 @@
               "X448"
             ],
             "required": [
-              "dataEncipherment",
-              "keyAgreement",
-              "keyEncipherment"
+              "keyAgreement"
             ]
           },
           {

@@ -190,7 +190,11 @@ public class ExtensionConfBuilder {
     }
 
     if (!encOnlyKeySpecs.isEmpty()) {
-      list.add(new ExtensionValueConf.SingleKeyUsages(encOnlyKeySpecs, reqEncUsages, optEncUsages));
+      // ML-KEM and composite ML-KEM: keyEncipherment MUST be the only key usage
+      // (RFC 9935, section 5, and draft-ietf-lamps-pq-composite-kem, section 5.2).
+      list.add(new ExtensionValueConf.SingleKeyUsages(encOnlyKeySpecs,
+          filter(reqEncUsages, org.xipki.security.pkix.KeyUsage.keyEncipherment),
+          filter(optEncUsages, org.xipki.security.pkix.KeyUsage.keyEncipherment)));
     }
 
     if (!signEncKeySpecs.isEmpty()) {
@@ -206,13 +210,28 @@ public class ExtensionConfBuilder {
     }
 
     if (!encKaKeySpecs.isEmpty()) {
-      List<org.xipki.security.pkix.KeyUsage> reqUsages = new ArrayList<>();
-      reqUsages.addAll(reqEncUsages);
-      reqUsages.addAll(reqKAUsages);
+      // X25519 and X448: keyAgreement MUST be present, one of encipherOnly and decipherOnly
+      // MAY be present (RFC 8410, section 5). The encryption is done via key agreement.
+      List<org.xipki.security.pkix.KeyUsage> reqUsages = new ArrayList<>(reqKAUsages);
+      if (reqUsages.isEmpty() && (!reqEncUsages.isEmpty() || !optEncUsages.isEmpty())) {
+        reqUsages.add(org.xipki.security.pkix.KeyUsage.keyAgreement);
+      }
 
-      List<org.xipki.security.pkix.KeyUsage> optUsages = new ArrayList<>();
-      optUsages.addAll(optEncUsages);
-      optUsages.addAll(optKAUsages);
+      List<org.xipki.security.pkix.KeyUsage> optUsages = new ArrayList<>(optKAUsages);
+      optUsages.removeAll(reqUsages);
+
+      List<org.xipki.security.pkix.KeyUsage> encOnlyOrDecOnly = new ArrayList<>();
+      encOnlyOrDecOnly.addAll(filter(reqEncUsages,
+          org.xipki.security.pkix.KeyUsage.encipherOnly,
+          org.xipki.security.pkix.KeyUsage.decipherOnly));
+      encOnlyOrDecOnly.addAll(filter(optEncUsages,
+          org.xipki.security.pkix.KeyUsage.encipherOnly,
+          org.xipki.security.pkix.KeyUsage.decipherOnly));
+      for (org.xipki.security.pkix.KeyUsage u : encOnlyOrDecOnly) {
+        if (!optUsages.contains(u)) {
+          optUsages.add(u);
+        }
+      }
 
       list.add(new ExtensionValueConf.SingleKeyUsages(encKaKeySpecs, reqUsages, optUsages));
     }
@@ -277,6 +296,18 @@ public class ExtensionConfBuilder {
 
     return new ExtensionValueConf.KeyUsage(list);
   } // method createKeyUsage
+
+  private static List<org.xipki.security.pkix.KeyUsage> filter(
+      List<org.xipki.security.pkix.KeyUsage> usages,
+      org.xipki.security.pkix.KeyUsage... permittedUsages) {
+    List<org.xipki.security.pkix.KeyUsage> ret = new ArrayList<>(usages.size());
+    for (org.xipki.security.pkix.KeyUsage usage : usages) {
+      if (Arrays.asList(permittedUsages).contains(usage)) {
+        ret.add(usage);
+      }
+    }
+    return ret;
+  }
 
   private static boolean isSignUsage(org.xipki.security.pkix.KeyUsage usage) {
     switch (usage) {

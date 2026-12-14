@@ -84,7 +84,6 @@
         "usages": [
           {
             "required": [
-              "dataEncipherment",
               "keyEncipherment"
             ]
           }
