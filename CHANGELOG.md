@@ -27,6 +27,13 @@ See also <https://github.com/xipki/xipki/releases>
   - certprofiles: corrected the key usages for ML-KEM, composite ML-KEM, X25519 and X448
     keys, also in the shipped certprofile-tls.json, certprofile-tls-c.json and
     certprofile-smime.json.
+- xipki-ca (QCStatements)
+  - Added support of the QCStatement QcPSB (0.4.0.194126.1.3, ETSI TS 119 412-6 V1.2.1),
+    configured with statementValue.qcPsb (countryOfLegislation, authSourceIdentification,
+    legislationIdentification) or a constant, or taken from the request if no value is
+    configured. countryOfLegislation must be an ISO 3166 alpha-2 country code or 'EU'.
+  - QcPSB in the request is validated before issuing, also if the extension
+    QCStatements is copied from the request.
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.

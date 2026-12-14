@@ -656,6 +656,45 @@ class X509ExtensionChecker {
     }
   } // method checkExtnPrivateKeyUsagePeriod
 
+  private void checkQcPsbFromRequest(
+      StringBuilder failureMsg, int index, QCStatement is, Extension reqExtension) {
+    String desc = "statementInfo[" + index + "]";
+    if (is.getStatementInfo() == null) {
+      addViolation(failureMsg, desc, "absent", "present");
+      return;
+    }
+
+    try {
+      byte[] isValue = is.getStatementInfo().toASN1Primitive().getEncoded();
+      // the issued QcPSB must be valid
+      ProfileUtil.checkQcPsb(is.getStatementInfo());
+
+      QCStatement reqStmt = null;
+      if (reqExtension != null) {
+        ASN1Sequence seq = ASN1Sequence.getInstance(reqExtension.getParsedValue());
+        for (int j = 0; j < seq.size(); j++) {
+          QCStatement stmt = QCStatement.getInstance(seq.getObjectAt(j));
+          if (OIDs.QCS.id_etsi_qcs_QcPSB.equals(stmt.getStatementId())) {
+            reqStmt = stmt;
+            break;
+          }
+        }
+      }
+
+      if (reqStmt == null) {
+        failureMsg.append(desc).append(": QcPSB is not in the request; ");
+        return;
+      }
+
+      byte[] expValue = ProfileUtil.checkQcPsb(reqStmt.getStatementInfo()).getEncoded();
+      if (!Arrays.equals(isValue, expValue)) {
+        addViolation(failureMsg, desc, Hex.encode(isValue), Hex.encode(expValue));
+      }
+    } catch (Exception ex) {
+      failureMsg.append(desc).append(": invalid QcPSB: ").append(ex.getMessage()).append("; ");
+    }
+  } // method checkQcPsbFromRequest
+
   void checkExtnQcStatements(
       StringBuilder failureMsg, byte[] extnValue, Extensions requestedExtns,
       ExtensionControl extnControl) {
@@ -707,7 +746,10 @@ class X509ExtensionChecker {
       }
 
       if (exp.statementValue() == null) {
-        if (is.getStatementInfo() != null) {
+        if (OIDs.QCS.id_etsi_qcs_QcPSB.equals(exp.statementId().oid())) {
+          // QcPSB taken from the request
+          checkQcPsbFromRequest(failureMsg, i, is, reqExtension);
+        } else if (is.getStatementInfo() != null) {
           addViolation(failureMsg, "statementInfo[" + i + "]", "present", "absent");
         }
         continue;
@@ -723,6 +765,14 @@ class X509ExtensionChecker {
       try {
         if (expStatementValue.constant() != null) {
           byte[] expValue = expStatementValue.constant().toASN1().toASN1Primitive().getEncoded();
+          byte[] isValue = is.getStatementInfo().toASN1Primitive().getEncoded();
+
+          if (!Arrays.equals(isValue, expValue)) {
+            addViolation(failureMsg, "statementInfo[" + i + "]",
+                Hex.encode(isValue), Hex.encode(expValue));
+          }
+        } else if (expStatementValue.qcPsb() != null) {
+          byte[] expValue = expStatementValue.qcPsb().toASN1().getEncoded();
           byte[] isValue = is.getStatementInfo().toASN1Primitive().getEncoded();
 
           if (!Arrays.equals(isValue, expValue)) {

@@ -8,8 +8,11 @@ import org.bouncycastle.asn1.ASN1EncodableVector;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1OctetString;
+import org.bouncycastle.asn1.ASN1PrintableString;
 import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.ASN1UTF8String;
 import org.bouncycastle.asn1.DERBMPString;
+import org.bouncycastle.asn1.DERPrintableString;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.DERUTF8String;
 import org.bouncycastle.asn1.x500.X500Name;
@@ -22,6 +25,7 @@ import org.bouncycastle.asn1.x509.PolicyInformation;
 import org.bouncycastle.asn1.x509.PolicyQualifierId;
 import org.bouncycastle.asn1.x509.PolicyQualifierInfo;
 import org.bouncycastle.asn1.x509.UserNotice;
+import org.xipki.ca.api.profile.ProfileUtil;
 import org.xipki.ca.api.profile.ctrl.ExtKeyUsageControl;
 import org.xipki.ca.api.profile.ctrl.KeySingleUsage;
 import org.xipki.ca.api.profile.id.AbstractID;
@@ -791,9 +795,18 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     private final List<PdsLocationType> pdsLocations;
 
+    private final QcPsbType qcPsb;
+
     public QcStatementValueType(
         ConstantExtnValue constant, Integer qcRetentionPeriod,
         QcEuLimitValueType qcEuLimitValue, List<PdsLocationType> pdsLocations) {
+      this(constant, qcRetentionPeriod, qcEuLimitValue, pdsLocations, null);
+    }
+
+    public QcStatementValueType(
+        ConstantExtnValue constant, Integer qcRetentionPeriod,
+        QcEuLimitValueType qcEuLimitValue, List<PdsLocationType> pdsLocations,
+        QcPsbType qcPsb) {
       int num = 0;
       if (constant != null) num++;
 
@@ -803,15 +816,18 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
       if (CollectionUtil.isNotEmpty(pdsLocations)) num++;
 
+      if (qcPsb != null) num++;
+
       if (num != 1) {
         throw new IllegalArgumentException("Not exactly one of constant, " +
-            "qcRetentionPeriod, qcEuLimitValue, pdsLocations is set");
+            "qcRetentionPeriod, qcEuLimitValue, pdsLocations, qcPsb is set");
       }
 
       this.constant = constant;
       this.qcRetentionPeriod = qcRetentionPeriod;
       this.qcEuLimitValue = qcEuLimitValue;
       this.pdsLocations = pdsLocations;
+      this.qcPsb = qcPsb;
     }
 
     public ConstantExtnValue constant() {
@@ -830,10 +846,15 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       return pdsLocations;
     }
 
+    public QcPsbType qcPsb() {
+      return qcPsb;
+    }
+
     @Override
     public JsonMap toCodec() {
       return new JsonMap().put("constant", constant).put("qcRetentionPeriod", qcRetentionPeriod)
-          .put("qcEuLimitValue", qcEuLimitValue).putEncodables("pdsLocations", pdsLocations);
+          .put("qcEuLimitValue", qcEuLimitValue).putEncodables("pdsLocations", pdsLocations)
+          .put("qcPsb", qcPsb);
     }
 
     public static QcStatementValueType parse(JsonMap json) throws CodecException {
@@ -851,11 +872,114 @@ public abstract class ExtensionValueConf implements JsonEncodable {
           pdsLocations.add(PdsLocationType.parse(v));
         }
       }
+      map = json.getMap("qcPsb");
+      QcPsbType qcPsb = (map == null) ? null : QcPsbType.parse(map);
+
       return new QcStatementValueType(constant, json.getInt("qcRetentionPeriod"),
-          qcEuLimitValue, pdsLocations);
+          qcEuLimitValue, pdsLocations, qcPsb);
     }
 
   } // class QcStatementValueType
+
+  /**
+   * QcPSB, as defined in ETSI TS 119 412-6 V1.2.1, Annex A.
+   * <pre>
+   * QcPSB ::= SEQUENCE {
+   *   countryOfLegislation      PrintableString (SIZE (2))
+   *     (CONSTRAINED BY { -- ISO 3166 alpha-2 country codes or 'EU' -- }),
+   *   authSourceIdentification  UTF8String,
+   *   legislationIdentification UTF8String }
+   * </pre>
+   */
+  public static class QcPsbType implements JsonEncodable {
+
+    private final String countryOfLegislation;
+
+    private final String authSourceIdentification;
+
+    private final String legislationIdentification;
+
+    public QcPsbType(String countryOfLegislation, String authSourceIdentification,
+                     String legislationIdentification) {
+      this.countryOfLegislation = Args.notBlank(countryOfLegislation, "countryOfLegislation");
+      this.authSourceIdentification =
+          Args.notBlank(authSourceIdentification, "authSourceIdentification");
+      this.legislationIdentification =
+          Args.notBlank(legislationIdentification, "legislationIdentification");
+    }
+
+    public String countryOfLegislation() {
+      return countryOfLegislation;
+    }
+
+    public String authSourceIdentification() {
+      return authSourceIdentification;
+    }
+
+    public String legislationIdentification() {
+      return legislationIdentification;
+    }
+
+    /**
+     * Checks whether the code is a valid countryOfLegislation: an ISO 3166 alpha-2 country
+     * code, or 'EU' in the case of European Union law (ETSI TS 119 412-6, PSB-8.3-05).
+     * @param code the code.
+     * @return whether the code is valid.
+     */
+    public static boolean isValidCountryOfLegislation(String code) {
+      return ProfileUtil.isValidQcPsbCountryOfLegislation(code);
+    }
+
+    /**
+     * Returns the encoded QcPSB.
+     * @return the encoded QcPSB.
+     * @throws IllegalArgumentException if the QcPSB is invalid.
+     */
+    public ASN1Sequence toASN1() {
+      ASN1Sequence seq = new DERSequence(new ASN1Encodable[]{
+          new DERPrintableString(countryOfLegislation),
+          new DERUTF8String(authSourceIdentification),
+          new DERUTF8String(legislationIdentification)});
+      try {
+        return ProfileUtil.checkQcPsb(seq);
+      } catch (BadCertTemplateException ex) {
+        throw new IllegalArgumentException(ex.getMessage(), ex);
+      }
+    }
+
+    /**
+     * Parses and validates the encoded QcPSB.
+     * @param encodable the encoded QcPSB.
+     * @return the parsed QcPSB.
+     * @throws IllegalArgumentException if the encoded QcPSB is invalid.
+     */
+    public static QcPsbType getInstance(ASN1Encodable encodable) {
+      ASN1Sequence seq;
+      try {
+        seq = ProfileUtil.checkQcPsb(encodable);
+      } catch (BadCertTemplateException ex) {
+        throw new IllegalArgumentException(ex.getMessage(), ex);
+      }
+
+      return new QcPsbType(ASN1PrintableString.getInstance(seq.getObjectAt(0)).getString(),
+          ASN1UTF8String.getInstance(seq.getObjectAt(1)).getString(),
+          ASN1UTF8String.getInstance(seq.getObjectAt(2)).getString());
+    }
+
+    @Override
+    public JsonMap toCodec() {
+      return new JsonMap().put("countryOfLegislation", countryOfLegislation)
+          .put("authSourceIdentification", authSourceIdentification)
+          .put("legislationIdentification", legislationIdentification);
+    }
+
+    public static QcPsbType parse(JsonMap json) throws CodecException {
+      return new QcPsbType(json.getNnString("countryOfLegislation"),
+          json.getNnString("authSourceIdentification"),
+          json.getNnString("legislationIdentification"));
+    }
+
+  } // class QcPsbType
 
   /**
    * QC Statement Type definition.

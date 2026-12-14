@@ -554,8 +554,25 @@ public class XijsonExtensions {
       QCStatementID qcStatementId = m.statementId();
 
       ExtensionValueConf.QcStatementValueType statementValue = m.statementValue();
+      boolean isQcPsb = OIDs.QCS.id_etsi_qcs_QcPSB.equals(qcStatementId.oid());
+      if (isQcPsb) {
+        // ETSI TS 119 412-6: countryOfLegislation is an ISO 3166 alpha-2 country code or 'EU'
+        validateQcPsb(statementValue);
+      } else if (statementValue != null && statementValue.qcPsb() != null) {
+        throw new CertprofileException("qcPsb is not permitted for the QCStatement "
+            + qcStatementId.mainAlias());
+      }
+
       QcStatementOption qcStatementOption;
-      if (statementValue == null) {
+      if (isQcPsb && statementValue == null) {
+        // QcPSB without value: taken from the request, and validated while issuing.
+        if (!extensionsControl.getControl(type).isPermittedInRequest()) {
+          throw new CertprofileException("QCStatement QcPSB without value requires that "
+              + "the extension QCStatements is permitted in the request");
+        }
+        qcStatementOption = new QcStatementOption(qcStatementId.oid());
+        requireInfoFromReq = true;
+      } else if (statementValue == null) {
         qcStatementOption = new QcStatementOption(new QCStatement(qcStatementId.oid()));
       } else if (statementValue.qcRetentionPeriod() != null) {
         QCStatement qcStatement = new QCStatement(qcStatementId.oid(),
@@ -594,6 +611,9 @@ public class XijsonExtensions {
           requireInfoFromReq = true;
         }
         currencyCodes.add(tmpCurrency);
+      } else if (statementValue.qcPsb() != null) {
+        qcStatementOption = new QcStatementOption(new QCStatement(
+            qcStatementId.oid(), statementValue.qcPsb().toASN1()));
       } else if (statementValue.pdsLocations() != null) {
         ASN1EncodableVector vec = new ASN1EncodableVector();
         for (ExtensionValueConf.PdsLocationType pl : statementValue.pdsLocations()) {
@@ -628,6 +648,26 @@ public class XijsonExtensions {
     qcStatements = new ExtensionValue(critical(type), new DERSequence(vec));
     qcStatementsOption = null;
   } // method initQcStatements
+
+  private static void validateQcPsb(ExtensionValueConf.QcStatementValueType statementValue)
+      throws CertprofileException {
+    if (statementValue == null) {
+      // taken from the request
+      return;
+    }
+
+    try {
+      if (statementValue.qcPsb() != null) {
+        statementValue.qcPsb().toASN1();
+      } else if (statementValue.constant() != null) {
+        ExtensionValueConf.QcPsbType.getInstance(statementValue.constant().toASN1());
+      } else {
+        throw new CertprofileException("QCStatement QcPSB requires qcPsb or constant value");
+      }
+    } catch (IOException | IllegalArgumentException ex) {
+      throw new CertprofileException("invalid QCStatement QcPSB: " + ex.getMessage(), ex);
+    }
+  } // method validateQcPsb
 
   private void initSmimeCapabilities(
       Set<ASN1ObjectIdentifier> extnIds, Map<String, ExtensionType> extensions) {

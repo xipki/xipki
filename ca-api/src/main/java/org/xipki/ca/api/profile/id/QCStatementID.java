@@ -53,6 +53,9 @@ public class QCStatementID extends AbstractID {
   public static final QCStatementID etsi_psd2_qcStatement = initOf(
       OIDs.QCS.id_etsi_psd2_qcStatement, "psd2-qcStatement", "etsi-psd2-qcStatement");
 
+  public static final QCStatementID etsi_qcs_QcPSB = initOf(
+      OIDs.QCS.id_etsi_qcs_QcPSB, "QcPSB", "etsi-qcs-QcPSB");
+
   private QCStatementID(ASN1ObjectIdentifier oid, List<String> aliases) {
     super(oid, aliases);
   }

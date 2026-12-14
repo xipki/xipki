@@ -18,6 +18,7 @@ import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.ExtensionValue;
 import org.xipki.ca.api.profile.ExtensionValues;
+import org.xipki.ca.api.profile.ProfileUtil;
 import org.xipki.ca.api.profile.ctrl.*;
 import org.xipki.security.KeySpec;
 import org.xipki.security.OIDs;
@@ -234,6 +235,10 @@ public class IdentifiedCertprofile {
       if (value == null && extControl.isPermittedInRequest()) {
         Extension reqExt = requestedExtns.get(type);
         if (reqExt != null) {
+          if (OIDs.Extn.qCStatements.equals(type)) {
+            // validate the QCStatements taken from the request, e.g. QcPSB
+            ProfileUtil.checkQcStatements(reqExt.getParsedValue());
+          }
           value = new ExtensionValue(extControl.isCritical(), reqExt.getParsedValue());
         }
       }

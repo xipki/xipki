@@ -26,6 +26,16 @@ class QcStatementOption {
     this.monetaryValueOption = null;
   }
 
+  /**
+   * The statement with the given statementId shall be taken from the request.
+   * @param statementId the statementId.
+   */
+  public QcStatementOption(ASN1ObjectIdentifier statementId) {
+    this.statement = null;
+    this.statementId = Args.notNull(statementId, "statementId");
+    this.monetaryValueOption = null;
+  }
+
   public QcStatementOption(ASN1ObjectIdentifier statementId,
                           MonetaryValueOption monetaryValueOption) {
     this.statement = null;
@@ -44,6 +54,13 @@ class QcStatementOption {
 
   public MonetaryValueOption monetaryValueOption() {
     return monetaryValueOption;
+  }
+
+  /**
+   * @return whether the statement shall be taken from the request.
+   */
+  public boolean isFromRequest() {
+    return statement == null && monetaryValueOption == null;
   }
 
 }

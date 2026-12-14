@@ -531,6 +531,34 @@ public class XijsonCertprofile extends Certprofile {
             continue;
           }
 
+          if (m.isFromRequest()) {
+            QCStatement reqStmt = null;
+            for (int i = 0; i < n; i++) {
+              QCStatement stmt = QCStatement.getInstance(seq.getObjectAt(i));
+              if (m.statementId().equals(stmt.getStatementId())) {
+                if (reqStmt != null) {
+                  throw new BadCertTemplateException("duplicated QCStatement "
+                      + m.statementId().getId() + " in the request");
+                }
+                reqStmt = stmt;
+              }
+            }
+
+            if (reqStmt == null) {
+              throw new BadCertTemplateException("no QCStatement " + m.statementId().getId()
+                  + " is in the request");
+            }
+
+            ASN1Encodable statementInfo = reqStmt.getStatementInfo();
+            if (OIDs.QCS.id_etsi_qcs_QcPSB.equals(m.statementId())) {
+              // validate the QcPSB in the request
+              statementInfo = ProfileUtil.checkQcPsb(statementInfo);
+            }
+
+            vec.add(new QCStatement(m.statementId(), statementInfo));
+            continue;
+          }
+
           MonetaryValueOption monetaryOption = m.monetaryValueOption();
           String currencyS = monetaryOption.currencyString();
           int[] limit = qcEuLimits.get(currencyS);

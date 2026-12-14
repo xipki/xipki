@@ -1507,6 +1507,12 @@ public class OIDs {
     public static final ASN1ObjectIdentifier id_etsi_psd2_qcStatement =
         initOid("0.4.0.19495.2", "etsi-psd2-qcStatement");
 
+    /**
+     * QcPSB, ETSI TS 119 412-6 V1.2.1, Annex A: { id-etsi-eidas2-qct-extensions 3 }.
+     */
+    public static final ASN1ObjectIdentifier id_etsi_qcs_QcPSB =
+        initOid("0.4.0.194126.1.3", "etsi-qcs-QcPSB");
+
   }
 
   /**

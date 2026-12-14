@@ -218,6 +218,109 @@ public class ProfileUtil {
     }
   } // method createGeneralName
 
+  /**
+   * Checks whether the code is a valid countryOfLegislation of the QCStatement QcPSB:
+   * an ISO 3166 alpha-2 country code, or 'EU' in the case of European Union law
+   * (ETSI TS 119 412-6 V1.2.1, PSB-8.3-05).
+   * @param code the code.
+   * @return whether the code is valid.
+   */
+  public static boolean isValidQcPsbCountryOfLegislation(String code) {
+    if (code == null || code.length() != 2) {
+      return false;
+    }
+
+    // must be in upper case
+    for (int i = 0; i < 2; i++) {
+      char c = code.charAt(i);
+      if (c < 'A' || c > 'Z') {
+        return false;
+      }
+    }
+
+    return "EU".equals(code) || SubjectDnSpec.isValidCountryAreaCode(code);
+  } // method isValidQcPsbCountryOfLegislation
+
+  /**
+   * Validates the statementInfo of the QCStatement QcPSB (ETSI TS 119 412-6 V1.2.1, Annex A).
+   * <pre>
+   * QcPSB ::= SEQUENCE {
+   *   countryOfLegislation      PrintableString (SIZE (2))
+   *     (CONSTRAINED BY { -- ISO 3166 alpha-2 country codes or 'EU' -- }),
+   *   authSourceIdentification  UTF8String,
+   *   legislationIdentification UTF8String }
+   * </pre>
+   * @param statementInfo the statementInfo.
+   * @return the DER-encoded QcPSB.
+   * @throws BadCertTemplateException if the statementInfo is not a valid QcPSB.
+   */
+  public static ASN1Sequence checkQcPsb(ASN1Encodable statementInfo)
+      throws BadCertTemplateException {
+    if (statementInfo == null) {
+      throw new BadCertTemplateException("QcPSB: statementInfo is absent");
+    }
+
+    String country;
+    String authSource;
+    String legislation;
+    try {
+      ASN1Sequence seq = ASN1Sequence.getInstance(statementInfo);
+      if (seq.size() != 3) {
+        throw new BadCertTemplateException("QcPSB: invalid number of fields " + seq.size());
+      }
+
+      country = ASN1PrintableString.getInstance(seq.getObjectAt(0)).getString();
+      authSource = ASN1UTF8String.getInstance(seq.getObjectAt(1)).getString();
+      legislation = ASN1UTF8String.getInstance(seq.getObjectAt(2)).getString();
+    } catch (IllegalArgumentException ex) {
+      throw new BadCertTemplateException("QcPSB: invalid syntax: " + ex.getMessage(), ex);
+    }
+
+    if (!isValidQcPsbCountryOfLegislation(country)) {
+      throw new BadCertTemplateException("QcPSB: invalid countryOfLegislation '" + country
+          + "', neither ISO 3166 alpha-2 country code nor 'EU'");
+    }
+
+    if (authSource.trim().isEmpty()) {
+      throw new BadCertTemplateException("QcPSB: authSourceIdentification is empty");
+    }
+
+    if (legislation.trim().isEmpty()) {
+      throw new BadCertTemplateException("QcPSB: legislationIdentification is empty");
+    }
+
+    return new DERSequence(new ASN1Encodable[]{new DERPrintableString(country),
+        new DERUTF8String(authSource), new DERUTF8String(legislation)});
+  } // method checkQcPsb
+
+  /**
+   * Validates the QCStatements: the statementInfo of each QcPSB statement must be valid.
+   * @param qcStatements the value of the extension QCStatements.
+   * @throws BadCertTemplateException if the QCStatements is invalid.
+   */
+  public static void checkQcStatements(ASN1Encodable qcStatements)
+      throws BadCertTemplateException {
+    ASN1Sequence seq;
+    try {
+      seq = ASN1Sequence.getInstance(qcStatements);
+    } catch (IllegalArgumentException ex) {
+      throw new BadCertTemplateException("invalid QCStatements: " + ex.getMessage(), ex);
+    }
+
+    for (int i = 0; i < seq.size(); i++) {
+      org.bouncycastle.asn1.x509.qualified.QCStatement stmt;
+      try {
+        stmt = org.bouncycastle.asn1.x509.qualified.QCStatement.getInstance(seq.getObjectAt(i));
+      } catch (IllegalArgumentException ex) {
+        throw new BadCertTemplateException("invalid QCStatement: " + ex.getMessage(), ex);
+      }
+
+      if (OIDs.QCS.id_etsi_qcs_QcPSB.equals(stmt.getStatementId())) {
+        checkQcPsb(stmt.getStatementInfo());
+      }
+    }
+  } // method checkQcStatements
+
   public static Attribute canonicalizeSubjectDirectoryAttribute(Attribute reqAttr)
       throws BadCertTemplateException {
     ASN1ObjectIdentifier attrType = reqAttr.getAttrType();
