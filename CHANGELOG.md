@@ -37,6 +37,11 @@ See also <https://github.com/xipki/xipki/releases>
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
+- xihsm
+  - ML-DSA and ML-KEM private keys may contain CKA_SEED (PKCS#11 v3.2): the private key
+    is computed from the seed if CKA_VALUE is absent; CKA_SEED and CKA_VALUE must match.
+  - Unknown attributes of stored objects, e.g. written by another version of xihsm, are
+    logged and ignored.
 - Dependencies
   - bouncycastle (lts8on): bcprov 2.73.12.1 -> 2.73.14, bcpkix and bcutil 2.73.12 -> 2.73.14
   - dnsjava: 3.6.5 -> 3.7.1

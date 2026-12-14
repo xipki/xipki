@@ -3,6 +3,8 @@
 
 package org.xipki.pkcs11.xihsm.attr;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.xipki.pkcs11.wrapper.Category;
 import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.wrapper.attrs.Attribute;
@@ -28,6 +30,8 @@ import java.util.List;
  * @author Lijun Liao (xipki)
  */
 public class XiTemplate implements JsonEncodable {
+
+  private static final Logger LOG = LoggerFactory.getLogger(XiTemplate.class);
 
   private final List<XiAttribute> attributes;
 
@@ -298,7 +302,14 @@ public class XiTemplate implements JsonEncodable {
     try {
       List<XiAttribute> attrs = new ArrayList<>(map.size());
       for (String name : map.getKeys()) {
-        long cka = XiAttribute.ckaNameToCode(name);
+        long cka;
+        try {
+          cka = XiAttribute.ckaNameToCode(name);
+        } catch (IllegalArgumentException e) {
+          // e.g. written by another version of xihsm
+          LOG.warn("ignored unknown attribute {}", name);
+          continue;
+        }
 
         XiAttribute attr;
         if (cka == XiAttribute.CKA_XIHSM_CKU) {
@@ -351,7 +362,9 @@ public class XiTemplate implements JsonEncodable {
               attr = XiAttribute.ofAttributes(cka, XiTemplate.decode(map.getNnMap(name)));
               break;
             default:
-              throw new CodecException("unsupported attribute " + name);
+              // e.g. written by another version of xihsm
+              LOG.warn("ignored attribute {} of unsupported data type {}", name, dataType);
+              continue;
           }
         }
 

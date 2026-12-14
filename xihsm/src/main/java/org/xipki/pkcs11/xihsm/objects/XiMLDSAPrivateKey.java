@@ -3,6 +3,8 @@
 
 package org.xipki.pkcs11.xihsm.objects;
 
+import org.bouncycastle.crypto.params.MLDSAParameters;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.wrapper.params.CkParams;
 import org.xipki.pkcs11.wrapper.params.NullParams;
@@ -23,6 +25,7 @@ import org.xipki.util.codec.Args;
 import java.io.IOException;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -34,6 +37,13 @@ public class XiMLDSAPrivateKey extends XiPrivateKey {
 
   private final XiConstants.P11MldsaVariant variant;
 
+  private static final int SEED_SIZE = 32;
+
+  /**
+   * The seed xi (32 bytes) of ML-DSA.KeyGen (PKCS#11 v3.2, CKA_SEED), may be null.
+   */
+  private final byte[] seed;
+
   private final byte[] sk;
 
   private final java.security.PrivateKey jceKey;
@@ -42,8 +52,41 @@ public class XiMLDSAPrivateKey extends XiPrivateKey {
       XiHsmVendor vendor, long cku, Origin newObjectMethod,
       long handle, boolean inToken, Long keyGenMechanism,
       XiConstants.P11MldsaVariant variant, byte[] sk) throws HsmException {
+    this(vendor, cku, newObjectMethod, handle, inToken, keyGenMechanism, variant, null, sk);
+  }
+
+  /**
+   * Constructor.
+   * @param seed the seed xi (32 bytes), may be null.
+   * @param sk the private key sk of FIPS 204, may be null. Computed from the seed if null.
+   * @throws HsmException if both seed and sk are null, or they do not match.
+   */
+  public XiMLDSAPrivateKey(
+      XiHsmVendor vendor, long cku, Origin newObjectMethod,
+      long handle, boolean inToken, Long keyGenMechanism,
+      XiConstants.P11MldsaVariant variant, byte[] seed, byte[] sk) throws HsmException {
     super(vendor, cku, newObjectMethod, handle, inToken, PKCS11T.CKK_ML_DSA, keyGenMechanism);
     this.variant = Args.notNull(variant, "variant");
+
+    if (seed != null) {
+      if (seed.length != SEED_SIZE) {
+        throw new HsmException(PKCS11T.CKR_ATTRIBUTE_VALUE_INVALID,
+            "invalid length of CKA_SEED: " + seed.length);
+      }
+
+      byte[] expanded = expandSeed(variant, seed);
+      if (sk == null) {
+        sk = expanded;
+      } else if (!Arrays.equals(expanded, sk)) {
+        throw new HsmException(PKCS11T.CKR_TEMPLATE_INCONSISTENT,
+            "CKA_SEED and CKA_VALUE do not match");
+      }
+    } else if (sk == null) {
+      throw new HsmException(PKCS11T.CKR_TEMPLATE_INCOMPLETE,
+          "at least one of CKA_SEED and CKA_VALUE must be present");
+    }
+
+    this.seed = seed;
     this.sk = sk;
 
     try {
@@ -51,6 +94,14 @@ public class XiMLDSAPrivateKey extends XiPrivateKey {
     } catch (Exception e) {
       throw new HsmException(PKCS11T.CKR_GENERAL_ERROR, "error building JCE ML-DSA private key");
     }
+  }
+
+  private static byte[] expandSeed(XiConstants.P11MldsaVariant variant, byte[] seed) {
+    MLDSAParameters params = variant == XiConstants.P11MldsaVariant.MLDSA44
+        ? MLDSAParameters.ml_dsa_44
+        : variant == XiConstants.P11MldsaVariant.MLDSA65
+        ? MLDSAParameters.ml_dsa_65 : MLDSAParameters.ml_dsa_87;
+    return new MLDSAPrivateKeyParameters(params, seed).getEncoded();
   }
 
   @Override
@@ -75,6 +126,7 @@ public class XiMLDSAPrivateKey extends XiPrivateKey {
     addAttr(res, types, PKCS11T.CKA_PARAMETER_SET, variant.getCode());
 
     if (withAll || !isSensitive()) {
+      addAttr(res, types, PKCS11T.CKA_SEED, seed);
       addAttr(res, types, PKCS11T.CKA_VALUE, sk);
     }
   }
@@ -128,9 +180,11 @@ public class XiMLDSAPrivateKey extends XiPrivateKey {
       boolean inToken, XiTemplate attrs, Long keyGenMechanism) throws HsmException {
     long variantCode = attrs.removeNonNullLong(PKCS11T.CKA_PARAMETER_SET);
     XiConstants.P11MldsaVariant variant = XiConstants.P11MldsaVariant.ofCode(variantCode);
-    byte[] value = attrs.removeNonNullByteArray(PKCS11T.CKA_VALUE);
+    // PKCS#11 v3.2: at least one of CKA_SEED and CKA_VALUE is present.
+    byte[] seed = attrs.removeByteArray(PKCS11T.CKA_SEED);
+    byte[] value = attrs.removeByteArray(PKCS11T.CKA_VALUE);
     XiMLDSAPrivateKey ret = new XiMLDSAPrivateKey(vendor, cku, newObjectMethod,
-                              handle, inToken, keyGenMechanism, variant, value);
+                              handle, inToken, keyGenMechanism, variant, seed, value);
     ret.updateAttributes(loginState, initMethod, attrs);
     return ret;
   }

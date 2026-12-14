@@ -3,6 +3,8 @@
 
 package org.xipki.pkcs11.xihsm.objects;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.xihsm.LoginState;
 import org.xipki.pkcs11.xihsm.XiHsmVendor;
@@ -28,6 +30,8 @@ import static org.xipki.pkcs11.wrapper.PKCS11T.*;
  * @author Lijun Liao (xipki)
  */
 public abstract class XiP11Storage extends XiP11Object {
+
+  private static final Logger LOG = LoggerFactory.getLogger(XiP11Storage.class);
 
   /**
    * CK_TRUE if the object is a token object; CK_FALSE if the object is a#
@@ -213,6 +217,14 @@ public abstract class XiP11Storage extends XiP11Object {
 
     if (initMethod != ObjectInitMethod.UPDATE) {
       doSetAttributes(loginState, initMethod, attrs);
+
+      if (initMethod == ObjectInitMethod.RESTORE && attrs.getSize() > 0) {
+        // The stored object may contain attributes unknown to this version, e.g. written by
+        // another version of xihsm: ignore them.
+        LOG.warn("ignored unknown attributes of the stored object {}: {}",
+            handle, Arrays.toString(attrs.getTextTypes()));
+        return;
+      }
 
       if (attrs.getSize() > 0) {
         throw new HsmException(CKR_ATTRIBUTE_TYPE_INVALID,
