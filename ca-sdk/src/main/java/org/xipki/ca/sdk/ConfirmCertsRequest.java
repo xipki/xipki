@@ -62,10 +62,22 @@ public class ConfirmCertsRequest extends SdkRequest {
      */
     private final byte[] certhash;
 
+    /**
+     * OID of the hash algorithm used to compute the certhash, as specified in the field
+     * hashAlg of CertStatus. If null, the hash algorithm is derived from the signature
+     * algorithm of the certificate.
+     */
+    private final String hashAlgo;
+
     public Entry(boolean accept, BigInteger certReqId, byte[] certhash) {
+      this(accept, certReqId, certhash, null);
+    }
+
+    public Entry(boolean accept, BigInteger certReqId, byte[] certhash, String hashAlgo) {
       this.accept = accept;
       this.certhash = certhash;
       this.certReqId = certReqId;
+      this.hashAlgo = hashAlgo;
     }
 
     public BigInteger certReqId() {
@@ -76,25 +88,43 @@ public class ConfirmCertsRequest extends SdkRequest {
       return certhash;
     }
 
+    public String hashAlgo() {
+      return hashAlgo;
+    }
+
     public boolean isAccept() {
       return accept;
     }
 
     @Override
     protected void encode0(CborEncoder encoder) throws CodecException {
-      encoder.writeArrayStart(3);
+      // the field hashAlgo is only encoded if present, for the compatibility with
+      // older versions.
+      encoder.writeArrayStart(hashAlgo == null ? 3 : 4);
       encoder.writeBoolean(accept);
       encoder.writeBigInt(certReqId);
       encoder.writeByteString(certhash);
+      if (hashAlgo != null) {
+        encoder.writeTextString(hashAlgo);
+      }
     }
 
     public static Entry decode(CborDecoder decoder) throws CodecException {
       try {
-        if (decoder.readNullOrArrayLength(3)) {
+        Integer arrayLen = decoder.readNullOrArrayLength();
+        if (arrayLen == null) {
           return null;
         }
 
-        return new Entry(decoder.readBoolean(), decoder.readBigInt(), decoder.readByteString());
+        if (arrayLen != 3 && arrayLen != 4) {
+          throw new CodecException("invalid array length " + arrayLen + ", expected 3 or 4");
+        }
+
+        boolean accept = decoder.readBoolean();
+        BigInteger certReqId = decoder.readBigInt();
+        byte[] certhash = decoder.readByteString();
+        String hashAlgo = (arrayLen == 4) ? decoder.readTextString() : null;
+        return new Entry(accept, certReqId, certhash, hashAlgo);
       } catch (RuntimeException ex) {
         throw new CodecException(buildDecodeErrMessage(ex, Entry.class), ex);
       }

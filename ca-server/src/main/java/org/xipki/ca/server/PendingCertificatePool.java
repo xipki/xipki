@@ -5,6 +5,8 @@ package org.xipki.ca.server;
 
 import org.xipki.ca.api.CertificateInfo;
 import org.xipki.security.HashAlgo;
+import org.xipki.security.cmp.CmpUtil;
+import org.xipki.security.pkix.X509Cert;
 import org.xipki.util.codec.Args;
 import org.xipki.util.extra.misc.CollectionUtil;
 
@@ -33,14 +35,32 @@ class PendingCertificatePool {
 
     private final CertificateInfo certInfo;
 
-    private final byte[] certHash;
-
     MyEntry(BigInteger certReqId, long waitForConfirmTill, CertificateInfo certInfo) {
       this.certReqId = Args.notNull(certReqId, "certReqId");
       this.certInfo = Args.notNull(certInfo, "certInfo");
       this.waitForConfirmTill = waitForConfirmTill;
-      this.certHash = HashAlgo.SHA1.hash(certInfo.cert().cert().getEncoded());
     } // constructor
+
+    /**
+     * Checks whether the given certHash matches the certificate.
+     * @param certHash the certHash in the certConf message.
+     * @param hashAlgo the hash algorithm specified in the hashAlg field of the CertStatus,
+     *                 may be null.
+     * @return true if matched, false otherwise.
+     */
+    boolean matchCertHash(byte[] certHash, HashAlgo hashAlgo) {
+      X509Cert cert = certInfo.cert().cert();
+      // RFC 9810, section 5.3.18: if hashAlg is absent, the hash algorithm is the one used
+      // to create and verify the certificate signature.
+      if (hashAlgo == null) {
+        hashAlgo = CmpUtil.getCertHashAlgo(cert.getCertHolder().getSignatureAlgorithm());
+        if (hashAlgo == null) {
+          return false;
+        }
+      }
+
+      return Arrays.equals(certHash, hashAlgo.hash(cert.getEncoded()));
+    } // method matchCertHash
 
     @Override
     public int hashCode() {
@@ -60,6 +80,30 @@ class PendingCertificatePool {
     } // method equals
 
   } // class MyEntry
+
+  /**
+   * Result of {@link #removeCertificate(String, BigInteger, byte[], HashAlgo)}.
+   */
+  static final class RemoveResult {
+
+    static final RemoveResult NOT_FOUND = new RemoveResult(null);
+
+    static final RemoveResult HASH_MISMATCH = new RemoveResult(null);
+
+    private final CertificateInfo certInfo;
+
+    private RemoveResult(CertificateInfo certInfo) {
+      this.certInfo = certInfo;
+    }
+
+    /**
+     * @return the removed certificate, or null if not removed.
+     */
+    CertificateInfo certInfo() {
+      return certInfo;
+    }
+
+  } // class RemoveResult
 
   private final Map<String, Set<PendingCertificatePool.MyEntry>> map = new HashMap<>();
 
@@ -81,7 +125,20 @@ class PendingCertificatePool {
     }
   } // method addCertificate
 
-  CertificateInfo removeCertificate(String transactionId, BigInteger certReqId, byte[] certHash) {
+  /**
+   * Removes the certificate from the pool if the certHash matches.
+   * @param transactionId the transaction id.
+   * @param certReqId the certReqId.
+   * @param certHash the certHash in the certConf message.
+   * @param hashAlgo the hash algorithm specified in the hashAlg field of the CertStatus,
+   *                 may be null.
+   * @return the result containing the removed certificate,
+   *         {@link RemoveResult#NOT_FOUND} if no certificate is found for the given
+   *         transactionId and certReqId, or {@link RemoveResult#HASH_MISMATCH} if the
+   *         certHash does not match. In the latter case the certificate remains in the pool.
+   */
+  RemoveResult removeCertificate(String transactionId, BigInteger certReqId,
+                                 byte[] certHash, HashAlgo hashAlgo) {
     Args.notBlank(transactionId, "transactionId");
     Args.notNull(certReqId, "certReqId");
     Args.notNull(certHash, "certHash");
@@ -91,7 +148,7 @@ class PendingCertificatePool {
     synchronized (map) {
       Set<PendingCertificatePool.MyEntry> entries = map.get(transactionId);
       if (entries == null) {
-        return null;
+        return RemoveResult.NOT_FOUND;
       }
 
       for (PendingCertificatePool.MyEntry entry : entries) {
@@ -101,18 +158,19 @@ class PendingCertificatePool {
         }
       }
 
-      if (retEntry != null) {
-        if (Arrays.equals(certHash, retEntry.certHash)) {
-          entries.remove(retEntry);
+      if (retEntry == null) {
+        return RemoveResult.NOT_FOUND;
+      } else if (!retEntry.matchCertHash(certHash, hashAlgo)) {
+        return RemoveResult.HASH_MISMATCH;
+      }
 
-          if (CollectionUtil.isEmpty(entries)) {
-            map.remove(transactionId);
-          }
-        }
+      entries.remove(retEntry);
+      if (CollectionUtil.isEmpty(entries)) {
+        map.remove(transactionId);
       }
     }
 
-    return (retEntry == null) ? null : retEntry.certInfo;
+    return new RemoveResult(retEntry.certInfo);
   } // method removeCertificate
 
   Set<CertificateInfo> removeCertificates(String transactionId) {

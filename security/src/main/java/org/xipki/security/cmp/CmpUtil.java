@@ -3,6 +3,7 @@
 
 package org.xipki.security.cmp;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.ASN1String;
@@ -14,7 +15,9 @@ import org.bouncycastle.asn1.cmp.PKIFreeText;
 import org.bouncycastle.asn1.cmp.PKIHeader;
 import org.bouncycastle.asn1.cmp.PKIMessage;
 import org.bouncycastle.asn1.cmp.PKIStatus;
+import org.bouncycastle.asn1.pkcs.RSASSAPSSparams;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.cmp.CMPException;
@@ -23,7 +26,9 @@ import org.bouncycastle.cert.cmp.ProtectedPKIMessageBuilder;
 import org.bouncycastle.cert.crmf.CRMFException;
 import org.bouncycastle.cert.crmf.PKMACBuilder;
 import org.bouncycastle.cert.crmf.jcajce.JcePKMACValuesCalculator;
+import org.xipki.security.HashAlgo;
 import org.xipki.security.OIDs;
+import org.xipki.security.SignAlgo;
 import org.xipki.security.exception.NoIdleSignerException;
 import org.xipki.security.sign.ConcurrentSigner;
 import org.xipki.security.sign.Signer;
@@ -31,6 +36,7 @@ import org.xipki.util.codec.Args;
 import org.xipki.util.misc.StringUtil;
 
 import java.math.BigInteger;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -256,6 +262,42 @@ public class CmpUtil {
 
     return false;
   } // method isImplicitConfirm
+
+  /**
+   * Returns the hash algorithm to compute the certHash of a certificate in the certConf
+   * message, if no hashAlg is specified in the CertStatus.
+   * <p>
+   * As specified in RFC 9810, section 5.3.18, and RFC 9481, section 3.3, this is the hash
+   * algorithm used to create and verify the certificate signature, SHA-512 for Ed25519 and
+   * SHAKE256 (with output length 512 bits) for Ed448.
+   *
+   * @param signatureAlgorithm the signature algorithm of the certificate.
+   * @return the hash algorithm, or {@code null} if no hash algorithm is defined for the
+   *         signature algorithm (e.g. ML-DSA and the composite ML-DSA algorithms), and the
+   *         hash algorithm must be specified in the hashAlg field of CertStatus.
+   */
+  public static HashAlgo getCertHashAlgo(AlgorithmIdentifier signatureAlgorithm) {
+    ASN1ObjectIdentifier oid = Args.notNull(signatureAlgorithm, "signatureAlgorithm")
+        .getAlgorithm();
+    if (OIDs.Curve.id_ED25519.equals(oid)) {
+      return HashAlgo.SHA512;
+    } else if (OIDs.Curve.id_ED448.equals(oid)) {
+      return HashAlgo.SHAKE256;
+    }
+
+    try {
+      if (OIDs.Algo.id_RSASSA_PSS.equals(oid)) {
+        // the hash algorithm is specified in the parameters
+        RSASSAPSSparams params = RSASSAPSSparams.getInstance(signatureAlgorithm.getParameters());
+        return HashAlgo.getInstance(params.getHashAlgorithm().getAlgorithm());
+      }
+
+      SignAlgo signAlgo = SignAlgo.getInstance(signatureAlgorithm);
+      return signAlgo == null ? null : signAlgo.hashAlgo();
+    } catch (NoSuchAlgorithmException | RuntimeException ex) {
+      return null;
+    }
+  } // method getCertHashAlgo
 
   public static InfoTypeAndValue getImplicitConfirmGeneralInfo() {
     return new InfoTypeAndValue(OIDs.CMP.it_implicitConfirm, DERNull.INSTANCE);

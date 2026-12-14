@@ -22,6 +22,7 @@ import org.bouncycastle.asn1.crmf.Controls;
 import org.bouncycastle.asn1.crmf.OptionalValidity;
 import org.bouncycastle.asn1.pkcs.CertificationRequest;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.asn1.x509.Extension;
@@ -645,8 +646,13 @@ public class CmpResponder extends BaseCmpResponder {
         }
       }
 
+      // RFC 9810, section 5.3.18: hashAlg specifies the hash algorithm to compute the
+      // certHash, if the signature algorithm of the certificate does not specify one.
+      AlgorithmIdentifier hashAlg = certStatus.getHashAlg();
+      String hashAlgo = (hashAlg == null) ? null : hashAlg.getAlgorithm().getId();
+
       entries[i] = new ConfirmCertsRequest.Entry(accept, certStatus.getCertReqId().getValue(),
-          Asn1Util.getOctetStringOctets(certStatus.getCertHash()));
+          Asn1Util.getOctetStringOctets(certStatus.getCertHash()), hashAlgo);
     }
 
     ConfirmCertsRequest sdkReq =

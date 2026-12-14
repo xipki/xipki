@@ -12,6 +12,7 @@ import org.bouncycastle.asn1.crmf.CertTemplateBuilder;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.asn1.x509.CertificateList;
@@ -20,16 +21,12 @@ import org.bouncycastle.asn1.x509.Extensions;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CRLHolder;
-import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.cmp.CMPException;
-import org.bouncycastle.cert.cmp.CertificateConfirmationContent;
-import org.bouncycastle.cert.cmp.CertificateConfirmationContentBuilder;
 import org.bouncycastle.cert.cmp.GeneralPKIMessage;
 import org.bouncycastle.cert.cmp.ProtectedPKIMessage;
 import org.bouncycastle.cert.crmf.PKMACBuilder;
 import org.bouncycastle.cert.crmf.jcajce.JcePKMACValuesCalculator;
 import org.bouncycastle.operator.ContentVerifierProvider;
-import org.bouncycastle.operator.DigestCalculatorProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.cmp.client.CmpClientException;
@@ -51,7 +48,6 @@ import org.xipki.security.encap.KemEncapKey;
 import org.xipki.security.exception.NoIdleSignerException;
 import org.xipki.security.pkix.CrlReason;
 import org.xipki.security.pkix.X509Cert;
-import org.xipki.security.scep.util.XiDigestCalculatorProvider;
 import org.xipki.security.sign.ConcurrentSigner;
 import org.xipki.security.util.KeyUtil;
 import org.xipki.security.util.X509Util;
@@ -100,9 +96,6 @@ class CmpAgent {
   private static final String CMP_REQUEST_MIMETYPE = "application/pkixcmp";
 
   private static final String CMP_RESPONSE_MIMETYPE = "application/pkixcmp";
-
-  private static final DigestCalculatorProvider DIGEST_CALCULATOR_PROVIDER
-      = new XiDigestCalculatorProvider();
 
   private static final BigInteger MINUS_ONE = BigInteger.valueOf(-1);
 
@@ -632,11 +625,10 @@ class CmpAgent {
       }
     }
 
-    CertificateConfirmationContentBuilder certConfirmBuilder = null;
+    List<CertStatus> certStatuses = null;
     if (!CmpUtil.isImplicitConfirm(response.pkiMessage().getHeader())) {
-      certConfirmBuilder = new CertificateConfirmationContentBuilder();
+      certStatuses = new ArrayList<>(certResponses.length);
     }
-    boolean requireConfirm = false;
 
     // We only accept the certificates which are requested.
     for (CertResponse certResp : certResponses) {
@@ -693,10 +685,8 @@ class CmpAgent {
 
         resultEntry = new ResultEntry.EnrollCert(thisId, cmpCert, privateKeyInfo, status);
 
-        if (certConfirmBuilder != null) {
-          requireConfirm = true;
-          X509CertificateHolder certHolder = new X509CertificateHolder(cmpCert.getX509v3PKCert());
-          certConfirmBuilder.addAcceptedCertificate(certHolder, certReqId);
+        if (certStatuses != null) {
+          certStatuses.add(buildAcceptedCertStatus(cmpCert.getX509v3PKCert(), certReqId));
         }
       } else {
         PKIFreeText statusString = statusInfo.getStatusString();
@@ -719,12 +709,12 @@ class CmpAgent {
       }
     }
 
-    if (!requireConfirm) {
+    if (CollectionUtil.isEmpty(certStatuses)) {
       return result;
     }
 
     PKIMessage confirmRequest = buildCertConfirmRequest(requestor, responder,
-        response.pkiMessage().getHeader().getTransactionID(), certConfirmBuilder);
+        response.pkiMessage().getHeader().getTransactionID(), certStatuses);
 
     response = signAndSend(caName, requestor, responder, confirmRequest, debug);
     checkProtection(response);
@@ -734,20 +724,51 @@ class CmpAgent {
 
   private PKIMessage buildCertConfirmRequest(
       Requestor requestor, Responder responder, ASN1OctetString tid,
-      CertificateConfirmationContentBuilder certConfirmBuilder)
-      throws CmpClientException {
+      List<CertStatus> certStatuses) {
     PKIHeader header = buildPkiHeader(requestor, responder, implicitConfirm,
         tid, null, (InfoTypeAndValue[]) null);
 
-    CertificateConfirmationContent certConfirm;
-    try {
-      certConfirm = certConfirmBuilder.build(DIGEST_CALCULATOR_PROVIDER);
-    } catch (CMPException ex) {
-      throw new CmpClientException(ex.getMessage(), ex);
-    }
-    PKIBody body = new PKIBody(PKIBody.TYPE_CERT_CONFIRM, certConfirm.toASN1Structure());
+    CertConfirmContent certConfirm = CertConfirmContent.getInstance(
+        new DERSequence(certStatuses.toArray(new CertStatus[0])));
+    PKIBody body = new PKIBody(PKIBody.TYPE_CERT_CONFIRM, certConfirm);
     return new PKIMessage(header, body);
   } // method buildCertConfirmRequest
+
+  /**
+   * Builds the CertStatus to accept the certificate, see RFC 9810, section 5.3.18.
+   * The certHash is computed with the hash algorithm used to create and verify the
+   * certificate signature. If the RFCs do not specify the hash algorithm for the signature
+   * algorithm, it is specified in the field hashAlg, which requires the CMP version
+   * cmp2021(3): SHAKE256 for ML-DSA, and SHA-512 for the other algorithms, e.g. the
+   * composite ML-DSA algorithms.
+   */
+  private static CertStatus buildAcceptedCertStatus(Certificate cert, BigInteger certReqId)
+      throws CmpClientException {
+    AlgorithmIdentifier sigAlg = cert.getSignatureAlgorithm();
+    HashAlgo hashAlgo = CmpUtil.getCertHashAlgo(sigAlg);
+    AlgorithmIdentifier hashAlg = null;
+    if (hashAlgo == null) {
+      SignAlgo signAlgo;
+      try {
+        signAlgo = SignAlgo.getInstance(sigAlg);
+      } catch (NoSuchAlgorithmException ex) {
+        signAlgo = null;
+      }
+
+      hashAlgo = (signAlgo != null && signAlgo.isMLDSASigAlgo())
+          ? HashAlgo.SHAKE256 : HashAlgo.SHA512;
+      hashAlg = hashAlgo.algorithmIdentifier();
+    }
+
+    byte[] certHash;
+    try {
+      certHash = hashAlgo.hash(cert.getEncoded());
+    } catch (IOException ex) {
+      throw new CmpClientException("could not encode certificate", ex);
+    }
+    return (hashAlg == null) ? new CertStatus(certHash, certReqId)
+        : new CertStatus(certHash, certReqId, null, hashAlg);
+  } // method buildAcceptedCertStatus
 
   private PKIMessage buildRevokeCertRequest(
       Requestor requestor, Responder responder, RevokeCertRequest request)

@@ -4,8 +4,17 @@ See also <https://github.com/xipki/xipki/releases>
 
 ## 6.7.2
 - Release date: 202y/mm/dd
-- XXX
-  - N/A
+- xipki-ca, xipki-gateway (CMP)
+  - Fixed #405: with confirmCert=true, confirmed certificates were revoked if not signed
+    with SHA-1, because certHash was always compared with SHA-1.
+    The certHash is now verified as specified in RFC 9810, section 5.3.18: with the
+    hash algorithm in the field hashAlg of CertStatus, otherwise with the hash algorithm
+    of the certificate signature (SHA-512 for Ed25519, SHAKE256 for Ed448). For ML-DSA
+    and composite ML-DSA, the field hashAlg is required.
+  - certConf with a certHash that does not match is answered with an error.
+- xipki-cli (CMP client)
+  - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
+    ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
 - Dependencies
   - N/A
 

@@ -44,6 +44,7 @@ import org.xipki.util.misc.StringUtil;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -929,15 +930,39 @@ public class SdkResponder {
     ConfirmCertsRequest req = ConfirmCertsRequest.decode(request);
     String tid = req.transactionId();
     boolean successful = true;
+    String errorMessage = null;
     for (ConfirmCertsRequest.Entry m : req.entries()) {
       BigInteger certReqId = m.certReqId();
       byte[] certHash = m.certhash();
-      CertificateInfo certInfo = pendingCertPool.removeCertificate(tid, certReqId, certHash);
-      if (certInfo == null) {
-        LOG.warn("no cert under transactionId={}, certReqId={} and certHash=0X{}",
-            tid, certReqId, Hex.encode(certHash));
+
+      HashAlgo hashAlgo = null;
+      if (m.hashAlgo() != null) {
+        try {
+          hashAlgo = HashAlgo.getInstance(new ASN1ObjectIdentifier(m.hashAlgo()));
+        } catch (NoSuchAlgorithmException | IllegalArgumentException ex) {
+          LOG.warn("unsupported hashAlg {} under transactionId={}, certReqId={}",
+              m.hashAlgo(), tid, certReqId);
+          successful = false;
+          errorMessage = "unsupported hashAlg " + m.hashAlgo();
+          continue;
+        }
+      }
+
+      PendingCertificatePool.RemoveResult result =
+          pendingCertPool.removeCertificate(tid, certReqId, certHash, hashAlgo);
+      if (result == PendingCertificatePool.RemoveResult.NOT_FOUND) {
+        LOG.warn("no cert under transactionId={} and certReqId={}", tid, certReqId);
+        continue;
+      } else if (result == PendingCertificatePool.RemoveResult.HASH_MISMATCH) {
+        // the certificate remains pending, and will be revoked below.
+        LOG.warn("certHash=0X{} does not match the cert under transactionId={}, certReqId={}",
+            Hex.encode(certHash), tid, certReqId);
+        successful = false;
+        errorMessage = "certHash does not match the certificate of certReqId " + certReqId;
         continue;
       }
+
+      CertificateInfo certInfo = result.certInfo();
 
       if (m.isAccept()) {
         continue;
@@ -963,7 +988,8 @@ public class SdkResponder {
       return null;
     }
 
-    return new ErrorResponse(tid, SYSTEM_FAILURE, null);
+    return (errorMessage == null) ? new ErrorResponse(tid, SYSTEM_FAILURE, null)
+        : new ErrorResponse(tid, BAD_REQUEST, errorMessage);
   } // method confirmCertificates
 
   public boolean revokePendingCertificates(
