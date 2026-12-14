@@ -14,7 +14,9 @@ import org.xipki.mgmt.web.dto.EntityConfiguration;
 import org.xipki.mgmt.web.dto.NameTypeConfDto;
 import org.xipki.mgmt.web.dto.RequestorAssociationRequest;
 import org.xipki.mgmt.web.security.AccessControl;
+import org.xipki.mgmt.web.service.CaKeyMaterialService;
 import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.util.misc.NameId;
 
 import java.util.ArrayList;
@@ -60,14 +62,28 @@ public class RequestorController {
     NameTypeConfDto dto = new NameTypeConfDto();
     dto.setName(entry.ident().name());
     dto.setType(entry.type());
-    EntityConfiguration.read(dto, entry.conf(), "cert".equalsIgnoreCase(entry.type()));
-    dto.setFaulty(entry.faulty());
+    boolean publicConf = RequestorEntry.TYPE_CERT.equalsIgnoreCase(entry.type());
+    boolean faulty = entry.faulty();
+    if (publicConf) {
+      try {
+        requestorCertificate(entry.conf());
+      } catch (IllegalArgumentException | ApiException ex) {
+        // Remote entries omit the faulty flag. Legacy invalid material must stay private.
+        publicConf = false;
+        faulty = true;
+      }
+    }
+    EntityConfiguration.read(dto, entry.conf(), publicConf);
+    dto.setFaulty(faulty);
     return dto;
   }
 
   public ApiResponse<Void> addRequestor(NameTypeConfDto request) throws CaMgmtException {
+    String type = request.requestType();
+    String conf = RequestorEntry.TYPE_CERT.equalsIgnoreCase(type)
+        ? requestorCertificate(request.getConf()) : request.getConf();
     RequestorEntry entry = new RequestorEntry(
-        new NameId(null, request.requestName()), request.requestType(), request.getConf());
+        new NameId(null, request.requestName()), type, conf);
     service.getCaManager().addRequestor(entry);
     return ApiResponse.ok();
   }
@@ -81,7 +97,7 @@ public class RequestorController {
     }
     String type = request.requestType() == null ? current.type() : request.requestType();
     boolean sameType = type.equalsIgnoreCase(current.type());
-    boolean publicConf = "cert".equalsIgnoreCase(current.type()) && sameType;
+    boolean publicConf = RequestorEntry.TYPE_CERT.equalsIgnoreCase(current.type()) && sameType;
     String conf;
     if (publicConf && request.getConf() != null && !request.isReplaceConf()) {
       EntityConfiguration.requireComplete(request.getConf());
@@ -95,8 +111,21 @@ public class RequestorController {
       }
       return ApiResponse.ok();
     }
+    if (RequestorEntry.TYPE_CERT.equalsIgnoreCase(type)) {
+      conf = requestorCertificate(conf);
+    }
     manager.changeRequestor(name, type, conf);
     return ApiResponse.ok();
+  }
+
+  private static String requestorCertificate(String conf) {
+    // Existing requestors may use PEM or line-wrapped Base64.
+    String material = CertificateMaterial.required(conf).strip();
+    if (!material.startsWith("-----BEGIN")) {
+      material = material.replaceAll("[\\r\\n\\t ]+", "");
+    }
+    CaKeyMaterialService.certificate(material);
+    return material;
   }
 
   public ApiResponse<Void> removeRequestor(String name) throws CaMgmtException {

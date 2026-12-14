@@ -152,9 +152,6 @@ class IdentityDatabaseTest {
     assertNotEquals(oldCookie, cookie);
     String csrf = sessions.csrf(initial.req, initial.resp);
     assertNotEquals(oldCsrf, csrf);
-    assertTrue(
-        SessionManager.recent(
-            SessionManager.reauthenticatedAt(initial.req), System.currentTimeMillis()));
     Exchange authenticated = new Exchange(cookie);
     assertNotNull(sessions.authenticate(authenticated.req, authenticated.resp));
     assertThrows(AccessDeniedException.class, () -> sessions.requireCsrf(authenticated.req));
@@ -163,13 +160,23 @@ class IdentityDatabaseTest {
     authenticated.headers.put("X-CSRF-TOKEN", csrf);
     assertDoesNotThrow(() -> sessions.requireCsrf(authenticated.req));
     String digest = SessionManager.hash(cookie);
-    jdbc.update("UPDATE lite_session SET recent_auth_ms=0 WHERE token_hash=?", digest);
+    jdbc.update("UPDATE lite_session SET recent_auth_ms=created_ms WHERE token_hash=?", digest);
     Exchange stale = new Exchange(cookie);
     sessions.authenticate(stale.req, stale.resp);
     RequestContext.bind(stale.req, admin);
-    assertThrows(AccessDeniedException.class, RecentAuthentication::require);
+    assertThrows(AccessDeniedException.class,
+        () -> SessionManager.requirePasswordConfirmation(stale.req));
+    long now = System.currentTimeMillis();
+    for (long invalid : List.of(now - 300_001, now + 60_000)) {
+      jdbc.update("UPDATE lite_session SET created_ms=?,recent_auth_ms=? WHERE token_hash=?",
+          now - 600_000, invalid, digest);
+      assertThrows(AccessDeniedException.class,
+          () -> SessionManager.requirePasswordConfirmation(stale.req));
+    }
     sessions.confirm(stale.req);
-    assertDoesNotThrow(RecentAuthentication::require);
+    SessionManager.requirePasswordConfirmation(stale.req);
+    assertThrows(AccessDeniedException.class,
+        () -> SessionManager.requirePasswordConfirmation(stale.req));
     jdbc.update(
         "UPDATE lite_session SET last_access_ms=? WHERE token_hash=?",
         System.currentTimeMillis() - 1_800_001, digest);

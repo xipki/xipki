@@ -16,7 +16,6 @@ import org.xipki.mgmt.web.dto.CaKeyRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.security.EnrollmentKeyStore;
-import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.CaKeyMaterialService.Material;
 import org.xipki.pkix.cert.CertVariant;
@@ -96,9 +95,6 @@ public class CaEnrollmentService {
         throw new AccessDeniedException("Parent CA changed");
       }
     }
-    if (mutation) {
-      RecentAuthentication.require();
-    }
   }
 
   public Operation get(String id) throws CaMgmtException {
@@ -139,7 +135,6 @@ public class CaEnrollmentService {
         || !("ONLINE".equals(mode) || "EXTERNAL".equals(mode))) {
       throw new IllegalArgumentException("Invalid enrollment purpose or mode");
     }
-    RecentAuthentication.require();
     if (purpose.equals("REGISTER_CA")) {
       access.requireGlobal("CA_IMPORT");
     }

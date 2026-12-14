@@ -21,6 +21,8 @@ import java.util.stream.Collectors;
 public final class CertRequests {
   private CertRequests() {}
 
+  public record Inspection(String certificate) {}
+
   public record EnrollmentTarget(String ca, String profile) {
     public EnrollmentTarget {
       ca = CertificateMaterial.required(ca).strip();

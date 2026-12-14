@@ -71,7 +71,6 @@ public class RoleService {
   public RoleDefinition save(
       String name, Long revision, String displayName, String description, String scope,
       boolean enabled, List<String> permissionList, boolean confirmed) {
-    RecentAuthentication.require();
     if (name == null || !name.matches("[A-Z][A-Z0-9_]{1,63}") || "SUPER_ADMIN".equals(name)) {
       throw new RoleValidationException("Reserved or invalid role code");
     }
@@ -175,7 +174,6 @@ public class RoleService {
   }
 
   public void delete(String name, long revision) {
-    RecentAuthentication.require();
     transaction.executeWithoutResult(
         status -> {
           jdbc.queryForObject(

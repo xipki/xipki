@@ -13,6 +13,7 @@ import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Prepare;
 import org.xipki.mgmt.web.dto.CaEnrollmentDtos.Reconcile;
 import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
 import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.Inspection;
 import org.xipki.mgmt.web.dto.CertRequests.ListOptions;
 import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
 import org.xipki.mgmt.web.security.AccessControl;
@@ -94,6 +95,8 @@ public final class CaRoutes {
         r -> operations.cancel(r.path("id"), r.body(Action.class), r.req()));
 
     var cert = new CertController(service, access, ownership);
+    routes.add("POST", "/api/configuration/certificate",
+        r -> cert.inspectCertificate(r.body(Inspection.class)));
     routes.add("GET", "/api/cert", r -> cert.listCerts(r.resp(), certListQuery(r)));
     routes.add("GET", "/api/cert/{ca}/{serial}", r -> cert.getCert(r.path("ca"), r.path("serial")));
     routes.add("POST", "/api/cert/enroll", r -> cert.enrollCert(

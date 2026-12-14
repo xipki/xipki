@@ -8,15 +8,20 @@ import org.junit.jupiter.api.Test;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.core.RequestContext;
 import org.xipki.mgmt.web.dto.QuickStartRequest;
+import org.xipki.mgmt.web.dto.QuickStartStatus;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.RoleBinding;
 import org.xipki.mgmt.web.security.RoleDefinition;
 import org.xipki.mgmt.web.security.WebPrincipal;
+import org.xipki.mgmt.web.service.CaConfigurationService;
+import org.xipki.mgmt.web.service.CaManagementService;
+import org.xipki.mgmt.web.service.QuickStartService;
 
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -41,20 +46,30 @@ class QuickStartControllerTest {
     AccessDeniedException error = assertThrows(AccessDeniedException.class, controller::status);
 
     assertEquals(403, error.status());
+    assertEquals(403, assertThrows(AccessDeniedException.class,
+        () -> controller.execute(new QuickStartRequest())).status());
   }
 
-  /** Even the super administrator must recently authenticate before Quick Start writes. */
+  /** Root-creation permission is sufficient for the super administrator's write check. */
   @Test
-  void superAdministratorWriteRequiresRecentAuthentication() {
+  void rootCreationPermissionDoesNotRequireASecondPasswordCheck() throws Exception {
     RequestContext.bind(null, principal("SUPER_ADMIN"));
-    var controller = new QuickStartController(null, new AccessControl(null));
+    var request = new QuickStartRequest();
+    request.setConfirmed(true);
+    var completed = new QuickStartStatus(QuickStartStatus.State.COMPLETED, false,
+        "example-ca", List.of(), null);
+    var management = new CaManagementService(null);
+    var service = new QuickStartService(management,
+        new CaConfigurationService(management, null, null)) {
+      @Override
+      public QuickStartStatus execute(QuickStartRequest received) {
+        assertSame(request, received);
+        return completed;
+      }
+    };
+    var controller = new QuickStartController(service, new AccessControl(null));
 
-    AccessDeniedException error =
-        assertThrows(
-            AccessDeniedException.class, () -> controller.execute(new QuickStartRequest()));
-
-    assertEquals(403, error.status());
-    assertEquals("Reauthentication required", error.getMessage());
+    assertSame(completed, controller.execute(request).getData());
   }
 
   /** Creates a platform principal with only the permission needed to reach the controller. */

@@ -15,6 +15,7 @@ import org.xipki.mgmt.web.audit.AuditService;
 import org.xipki.mgmt.web.audit.AuditTargetCapture;
 import org.xipki.mgmt.web.controller.AuditController;
 import org.xipki.mgmt.web.controller.AuthController;
+import org.xipki.mgmt.web.controller.UserController;
 import org.xipki.mgmt.web.core.Config;
 import org.xipki.mgmt.web.core.DatabaseSource;
 import org.xipki.mgmt.web.core.Jdbc;
@@ -111,7 +112,7 @@ class HttpIntegrationTest {
     new IdentityRoutes(
             new AuthController(
                 users, password, sessions, accounts, new LoginThrottle(jdbc, transactions)),
-            null, null, new AuditController(audit), sessions)
+            new UserController(accounts, null, null), null, new AuditController(audit), sessions)
         .register(routes);
     routes.add("GET", "/health/live", r -> Map.of("status", "UP"));
     routes.add("GET", "/health/ready", r -> Map.of("status", "UP"));
@@ -202,6 +203,9 @@ class HttpIntegrationTest {
         403, post("/api/auth/reauth", Json.write(Map.of("password", PASSWORD)), csrf).statusCode());
     assertEquals(403, multipart("small", csrf).statusCode());
     assertEquals(0, mutations.get());
+    assertEquals(403, post("/api/auth/password", Json.write(Map.of(
+        "currentPassword", "incorrect", "newPassword", "Changed HTTP password 42!")), csrf)
+        .statusCode());
     assertEquals(
         200,
         post(
@@ -234,6 +238,34 @@ class HttpIntegrationTest {
     assertEquals(1, mutations.get());
     jdbc.update("UPDATE web_user SET auth_version=auth_version+1 WHERE username=?", username);
     assertEquals(401, get("/api/auth/me").statusCode());
+  }
+
+  @Test
+  void administratorConfirmsOwnPasswordOnlyForPasswordReset() throws Exception {
+    jdbc.update("UPDATE web_user SET password_change_required=FALSE WHERE username=?", username);
+    String login = Json.write(Map.of("username", username, "password", PASSWORD));
+    assertEquals(200, post("/api/auth/login", login, csrf()).statusCode());
+    String csrf = csrf();
+    assertEquals(403, post("/api/users/1/reset-password", "{}", csrf).statusCode());
+    jdbc.update("INSERT INTO web_role_binding(user_id,role_name,scope_type,all_profiles)"
+        + " SELECT id,'SUPER_ADMIN','PLATFORM',FALSE FROM web_user WHERE username=?", username);
+
+    var target = post("/api/users", Json.write(Map.of("username", username + "-target")), csrf);
+    assertEquals(200, target.statusCode());
+    var user = (Map<?, ?>) Json.read(target.body(), Map.class).get("data");
+    String path = "/api/users/" + user.get("id");
+    assertEquals(403, post(path + "/sessions/revoke", "{}", null).statusCode());
+    assertEquals(200, post(path + "/sessions/revoke", "{}", csrf).statusCode());
+
+    String reset = path + "/reset-password";
+    assertEquals(403, post(reset, "{}", csrf).statusCode());
+    assertEquals(403, post("/api/auth/reauth",
+        Json.write(Map.of("password", user.get("temporaryPassword"))), csrf).statusCode());
+    assertEquals(403, post(reset, "{}", csrf).statusCode());
+    assertEquals(200, post("/api/auth/reauth",
+        Json.write(Map.of("password", PASSWORD)), csrf).statusCode());
+    assertEquals(200, post(reset, "{}", csrf).statusCode());
+    assertEquals(403, post(reset, "{}", csrf).statusCode());
   }
 
   @Test

@@ -51,6 +51,8 @@ public final class ManagementApiPolicy {
         GET /api/audit/export AUDIT_EXPORT
         GET /api/audit/context AUDIT_CONTEXT_READ
         GET /api/dashboard CA_READ
+        POST /api/configuration/certificate REQUESTOR_READ,REQUESTOR_CREATE,REQUESTOR_UPDATE,\
+        SIGNER_READ,SIGNER_CREATE,SIGNER_UPDATE
         GET /api/quick-start CA_CREATE_ROOT
         POST /api/quick-start CA_CREATE_ROOT
         GET /api/users USER_READ
@@ -201,12 +203,6 @@ public final class ManagementApiPolicy {
                                 && b.definition().permissions().contains(code));
       }
       if (grant) {
-        // Mixed/field-sensitive routes authorize each actual branch at the business boundary.
-        if (rule.anyPermission().size() == 1
-            && PermissionCatalog.get(code).recentAuthRequired()
-            && (!request.getMethod().equals("GET") || code.equals("CONFIG_EXPORT"))) {
-          RecentAuthentication.require();
-        }
         return true;
       }
     }

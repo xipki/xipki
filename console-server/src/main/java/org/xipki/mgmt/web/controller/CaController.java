@@ -18,7 +18,6 @@ import org.xipki.mgmt.web.dto.ImportCaRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccountService;
 import org.xipki.mgmt.web.security.CaFieldPermissions;
-import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaCertificateValidationService;
 import org.xipki.mgmt.web.service.CaCertificateValidationService.ValidationPurpose;
 import org.xipki.mgmt.web.service.CaConfigurationMapper;
@@ -201,7 +200,6 @@ public class CaController {
   public ApiResponse<Void> removeCa(String name, String confirmName) throws CaMgmtException {
     var identity = access.require("CA_DELETE", name, null);
     name = identity.name();
-    RecentAuthentication.require();
     if (!name.equals(confirmName)) {
       throw new IllegalArgumentException("CA name confirmation required");
     }

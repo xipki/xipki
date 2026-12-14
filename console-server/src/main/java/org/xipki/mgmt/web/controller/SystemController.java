@@ -10,7 +10,6 @@ import org.xipki.mgmt.web.core.Upload;
 import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.RepublishRequest;
 import org.xipki.mgmt.web.security.AccessControl;
-import org.xipki.mgmt.web.security.RecentAuthentication;
 import org.xipki.mgmt.web.service.CaManagementService;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 import org.xipki.mgmt.web.service.ProfileOperationLock;
@@ -85,7 +84,6 @@ public class SystemController {
   }
 
   public Reply<byte[]> exportConf(List<String> caNames) throws Exception {
-    RecentAuthentication.require();
     access.requireGlobal("CONFIG_EXPORT");
     if (caNames != null) {
       for (String name : caNames) {
@@ -106,7 +104,6 @@ public class SystemController {
 
   public ApiResponse<Void> importConf(Upload file, HttpServletResponse response) throws Exception {
     try (var guard = ProfileOperationLock.mutation()) {
-      RecentAuthentication.require();
       response.setHeader("Cache-Control", "no-store");
       service.getCaManager().loadConfAndClose(new ByteArrayInputStream(file.getBytes()));
       return ApiResponse.ok();

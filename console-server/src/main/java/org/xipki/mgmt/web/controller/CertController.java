@@ -20,7 +20,9 @@ import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.CertDto;
 import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
 import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.Inspection;
 import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
+import org.xipki.mgmt.web.dto.CertificateSummary;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.CertificateOwnership;
@@ -37,6 +39,7 @@ import org.xipki.util.misc.PemEncoder.PemLabel;
 import javax.security.auth.x500.X500Principal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -55,6 +58,9 @@ import java.util.stream.Collectors;
  */
 public class CertController {
 
+  // Base64 encoding of at most 96 KiB of certificate material.
+  private static final int MAX_INSPECTION_BASE64_LENGTH = 128 * 1024;
+
   private final CaManagementService service;
   private final AccessControl access;
   private final CertificateOwnership ownership;
@@ -64,6 +70,23 @@ public class CertController {
     this.service = service;
     this.access = access;
     this.ownership = ownership;
+  }
+
+  public ApiResponse<CertificateSummary> inspectCertificate(Inspection request) {
+    String base64 = request.certificate();
+    if (base64 == null || base64.length() > MAX_INSPECTION_BASE64_LENGTH || base64.isBlank()) {
+      throw new IllegalArgumentException("A certificate of at most 96 KiB is required");
+    }
+    try {
+      var cert = CertificateMaterial.parseCertificate(Base64.getDecoder().decode(base64));
+      byte[] der = cert.getEncoded();
+      return ApiResponse.ok(new CertificateSummary(
+          Base64.getEncoder().encodeToString(der), CertificateMaterial.subject(cert).getName(),
+          CertificateMaterial.issuer(cert).getName(), cert.serialNumber().toString(16),
+          cert.notBefore().toString(), cert.notAfter().toString(), AccessControl.fingerprint(der)));
+    } catch (CertificateException | IllegalArgumentException ex) {
+      throw new IllegalArgumentException("Invalid X.509 certificate", ex);
+    }
   }
 
   public ApiResponse<List<CertDto>> listCerts(HttpServletResponse response, CertListQuery query)

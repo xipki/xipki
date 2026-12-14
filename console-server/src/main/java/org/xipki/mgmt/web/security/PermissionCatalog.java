@@ -131,26 +131,10 @@ public final class PermissionCatalog {
             code, scope, group, Set.of(dependencies),
             readOnly, privileged, highRisk, ISSUANCE.contains(code),
             false, Set.of("ROLE_MANAGE", "USER_ROLE_ASSIGN").contains(code),
-            recent(code, scope, readOnly),
+            code.equals("USER_PASSWORD_RESET"),
             readOnly
                 && !Set.of("CONFIG_EXPORT", "TOKEN_READ", "CA_REQUESTOR_ACCESS_READ")
                     .contains(code)));
-  }
-
-  private static boolean recent(String code, String scope, boolean readOnly) {
-    if (Set.of("CONFIG_EXPORT", "USER_STATUS_UPDATE", "USER_PASSWORD_RESET", "USER_SESSION_REVOKE")
-        .contains(code)) {
-      return true;
-    }
-    if (readOnly || Set.of("USER_CREATE", "USER_UPDATE").contains(code)) {
-      return false;
-    }
-    return scope.equals("PLATFORM")
-        || Set.of(
-                "CA_DELETE", "CA_REVOKE", "CA_UNREVOKE", "CA_KEY_REPLACE", "CA_CERT_REPLACE",
-                "CA_ENGINE_PERMISSIONS_UPDATE", "CA_REQUESTOR_BIND", "CA_REQUESTOR_UNBIND",
-                "CA_REQUESTOR_ACCESS_UPDATE", "CERT_DELETE", "CA_ISSUE_SUBCA")
-            .contains(code);
   }
 
   public static Set<String> closure(Collection<String> permissions) {

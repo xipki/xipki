@@ -36,6 +36,7 @@ public final class SessionManager {
   public static final String COOKIE = "LITE_SESSION",
       SESSION = SessionManager.class.getName() + ".session";
   private static final long IDLE = 1_800_000;
+  private static final long CONFIRMATION_LIFETIME = 300_000;
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final long BOOTSTRAP_LIFETIME = 600_000;
   private final byte[] bootstrapKey = new byte[32];
@@ -50,17 +51,13 @@ public final class SessionManager {
     final String hash, csrf;
     final Long userId;
     final long authVersion;
-    long recentAt;
 
-    Session(
-        SessionManager owner, String hash, String csrf, Long userId, long authVersion,
-        long recentAt) {
+    Session(SessionManager owner, String hash, String csrf, Long userId, long authVersion) {
       this.owner = owner;
       this.hash = hash;
       this.csrf = csrf;
       this.userId = userId;
       this.authVersion = authVersion;
-      this.recentAt = recentAt;
     }
   }
 
@@ -93,7 +90,7 @@ public final class SessionManager {
     }
     if (bearer.startsWith("b.")) {
       if (validBootstrap(bearer)) {
-        request.setAttribute(SESSION, new Session(this, null, bearer, null, 0, 0));
+        request.setAttribute(SESSION, new Session(this, null, bearer, null, 0));
       } else {
         clearCookie(response);
       }
@@ -102,12 +99,12 @@ public final class SessionManager {
     String digest = hash(bearer);
     var rows =
         jdbc.query(
-            "SELECT user_id,auth_version,csrf_token,last_access_ms,recent_auth_ms FROM lite_session"
+            "SELECT user_id,auth_version,csrf_token,last_access_ms FROM lite_session"
                 + " WHERE token_hash=?",
             (rs, n) ->
                 new Object[] {
                   rs.getObject("user_id"), rs.getLong("auth_version"), rs.getString("csrf_token"),
-                  rs.getLong("last_access_ms"), rs.getLong("recent_auth_ms")
+                  rs.getLong("last_access_ms")
                 },
             digest);
     if (rows.isEmpty()) {
@@ -142,7 +139,7 @@ public final class SessionManager {
       return null;
     }
     request.setAttribute(
-        SESSION, new Session(this, digest, (String) row[2], id, (Long) row[1], (Long) row[4]));
+        SESSION, new Session(this, digest, (String) row[2], id, (Long) row[1]));
     return principal;
   }
 
@@ -151,7 +148,7 @@ public final class SessionManager {
     if (state == null) {
       String value = "b." + Long.toString(System.currentTimeMillis(), 36) + "." + token();
       value += "." + bootstrapSignature(value);
-      state = new Session(this, null, value, null, 0, 0);
+      state = new Session(this, null, value, null, 0);
       request.setAttribute(SESSION, state);
       setCookie(response, value, -1);
     }
@@ -209,13 +206,12 @@ public final class SessionManager {
     Objects.requireNonNull(principal, "principal");
     String bearer = token(), digest = hash(bearer), csrf = token();
     long now = System.currentTimeMillis();
-    Session state = new Session(this, digest, csrf, principal.id(), principal.authVersion(), now);
+    Session state = new Session(this, digest, csrf, principal.id(), principal.authVersion());
     jdbc.update(
         "INSERT INTO"
-            + " lite_session(token_hash,user_id,auth_version,csrf_token,created_ms,"
-            + "last_access_ms,recent_auth_ms)"
-            + " VALUES (?,?,?,?,?,?,?)",
-        digest, state.userId, state.authVersion, csrf, now, now, state.recentAt);
+            + " lite_session(token_hash,user_id,auth_version,csrf_token,created_ms,last_access_ms)"
+            + " VALUES (?,?,?,?,?,?)",
+        digest, state.userId, state.authVersion, csrf, now, now);
     request.setAttribute(SESSION, state);
     setCookie(response, bearer, -1);
     return state;
@@ -235,16 +231,19 @@ public final class SessionManager {
         != 1) {
       throw new AccessDeniedException("Session expired");
     }
-    state.recentAt = now;
   }
 
-  public static long reauthenticatedAt(HttpServletRequest request) {
-    Session s = state(request);
-    return s == null ? 0 : s.recentAt;
-  }
-
-  static boolean recent(long at, long now) {
-    return at > 0 && at <= now && now - at <= 300_000;
+  /** Consumes one explicit password confirmation in the same transaction as the reset. */
+  static void requirePasswordConfirmation(HttpServletRequest request) {
+    Session session = request == null ? null : state(request);
+    long now = System.currentTimeMillis();
+    // Sessions created by earlier versions stored the login time as their initial confirmation.
+    if (session == null || session.hash == null || session.owner.jdbc.update(
+        "UPDATE lite_session SET recent_auth_ms=0 WHERE token_hash=? AND recent_auth_ms>created_ms"
+            + " AND recent_auth_ms BETWEEN ? AND ?",
+        session.hash, now - CONFIRMATION_LIFETIME, now) != 1) {
+      throw new AccessDeniedException("Reauthentication required");
+    }
   }
 
   static boolean expired(long accessed, long now) {
