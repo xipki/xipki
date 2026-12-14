@@ -63,7 +63,7 @@
   "Edit {name}": "Edit {name}",
   "Enter name": "Enter name",
   "Enter type": "Enter type",
-  "Enter your current password to confirm this sensitive operation.": "Enter your current password to confirm this sensitive operation.",
+  "Enter your own password to confirm the password reset.": "Enter your own password to confirm the password reset.",
   "Existing configuration is preserved unless you explicitly replace it. Enter the complete new configuration, including any required secrets.": "Existing configuration is preserved unless you explicitly replace it. Enter the complete new configuration, including any required secrets.",
   "Explicit risk confirmation required": "Explicit risk confirmation required",
   "failed": "failed",

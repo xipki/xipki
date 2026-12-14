@@ -107,6 +107,7 @@ function configureClient(client: AxiosInstance, sessionProbe = false) {
   })
 
   async function reject(error: ClientError) {
+    if (error.code === 'ERR_CANCELED') return Promise.reject(error)
     const status = error.response?.status
     const url = error.config?.url || ''
     const body = await responseBody(error.response?.data, true)

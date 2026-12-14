@@ -6,7 +6,6 @@ export type EntityResource = 'SIGNER' | 'REQUESTOR' | 'PUBLISHER' | 'KEYPAIRGEN'
 
 interface TypeGuide {
   description: string
-  example: string
   note: string
 }
 interface ResourceGuide {
@@ -17,7 +16,7 @@ interface ResourceGuide {
   types: Record<string, TypeGuide>
 }
 
-// Examples explain syntax; the CA supplies the available plugin types.
+// The CA supplies available plugin types; guidance describes their prerequisites.
 export const entityGuidance: Partial<Record<EntityResource, ResourceGuide>> = {
   SIGNER: {
     usage: 'Signer usage guidance',
@@ -26,20 +25,15 @@ export const entityGuidance: Partial<Record<EntityResource, ResourceGuide>> = {
     types: {
       pkcs12: {
         description: 'PKCS12 signer type description',
-        example:
-          'algo=SHA256withRSA,parallelism=2,password=CHANGE_ME,keystore=file:/data/keys/signer.p12,key-label=signer',
-        note: 'File signer example guidance',
+        note: 'File signer configuration guidance',
       },
       jceks: {
         description: 'JCEKS signer type description',
-        example:
-          'algo=SHA256withRSA,parallelism=2,password=CHANGE_ME,keystore=file:/data/keys/signer.jceks,key-label=signer',
-        note: 'File signer example guidance',
+        note: 'File signer configuration guidance',
       },
       pkcs11: {
         description: 'PKCS11 signer type description',
-        example: 'algo=SHA256withRSA,parallelism=2,module=default,slot=0,key-label=crl-signer',
-        note: 'Hardware signer example guidance',
+        note: 'Hardware signer configuration guidance',
       },
     },
   },
@@ -50,8 +44,7 @@ export const entityGuidance: Partial<Record<EntityResource, ResourceGuide>> = {
     types: {
       cert: {
         description: 'Certificate requestor type description',
-        example: 'MIIC...BASE64_OF_COMPLETE_DER_CERTIFICATE...==',
-        note: 'Certificate requestor example guidance',
+        note: 'Certificate requestor configuration guidance',
       },
     },
   },
@@ -62,8 +55,7 @@ export const entityGuidance: Partial<Record<EntityResource, ResourceGuide>> = {
     types: {
       ocsp: {
         description: 'OCSP publisher type description',
-        example: 'datasource=YOUR_OCSP_DATASOURCE,publish.goodcerts=true',
-        note: 'OCSP publisher example guidance',
+        note: 'OCSP publisher configuration guidance',
       },
     },
   },

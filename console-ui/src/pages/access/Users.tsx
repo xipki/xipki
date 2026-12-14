@@ -209,9 +209,7 @@ export default function Users() {
                         : t('Enable {name}?', { name: row.username })
                     }
                     description={t('Existing sessions will be revoked.')}
-                    onConfirm={() =>
-                      authorize(t('Existing sessions will be revoked.'), () => toggle(row))
-                    }
+                    onConfirm={() => toggle(row)}
                   >
                     <Button
                       size="small"
@@ -234,7 +232,7 @@ export default function Users() {
                 {can('USER_SESSION_REVOKE') && (
                   <Popconfirm
                     title={t('Revoke sessions for {name}?', { name: row.username })}
-                    onConfirm={() => authorize(t('Revoke sessions'), () => revoke(row))}
+                    onConfirm={() => revoke(row)}
                   >
                     <Button size="small" disabled={saving}>
                       {t('Revoke sessions')}

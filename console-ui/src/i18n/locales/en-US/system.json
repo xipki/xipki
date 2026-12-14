@@ -1,5 +1,8 @@
 {
-  "· Resource:": "· Resource:",
+  "HTTP method": "HTTP method",
+  "Source IP": "Source IP",
+  "Time range": "Time range",
+  "Unable to load audit events": "Unable to load audit events",
   "Action": "Action",
   "Action (exact match)": "Action (exact match)",
   "Add DB Schema": "Add DB Schema",
@@ -53,5 +56,12 @@
   "Unlock": "Unlock",
   "Updated": "Updated",
   "User": "User",
-  "Value": "Value"
+  "Value": "Value",
+  "Copy": "Copy",
+  "Copied": "Copied",
+  "Reset": "Reset",
+  "Event ID": "Event ID",
+  "Exact resource type": "Exact resource type",
+  "Exact resource ID": "Exact resource ID",
+  "Not recorded for this event": "Not recorded for this event"
 }

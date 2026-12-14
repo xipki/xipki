@@ -1,0 +1,129 @@
+/*
+ * Copyright (c) 2026 xipki. All rights reserved.
+ * License Apache License 2.0
+ * Copyright (c) 2026 trustasia-com. All rights reserved.
+ * Author: palos.chen@trustasia.com
+ */
+
+.audit-list {
+  container-type: inline-size;
+}
+
+.audit-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.audit-list-header .ant-typography {
+  margin: 0;
+}
+
+.audit-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.audit-filters .ant-form-item {
+  min-width: 0;
+  margin: 0;
+}
+
+.audit-filters .ant-picker,
+.audit-filters .ant-select {
+  width: 100%;
+}
+
+.audit-filter-submit {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+.audit-filter-action,
+.audit-filter-range {
+  grid-column: span 2;
+}
+
+.audit-list .ant-table-cell .audit-permission {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audit-detail .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+
+.audit-detail .ant-descriptions-view table {
+  table-layout: fixed;
+}
+
+.audit-detail .ant-descriptions-item-label {
+  width: 140px;
+}
+
+.audit-filter-submit .ant-form-item-control-input {
+  min-height: 32px;
+}
+
+.audit-list-alert {
+  margin-bottom: 16px;
+}
+
+.audit-resource {
+  max-width: 100%;
+}
+
+.audit-detail {
+  width: calc(100cqw - 72px);
+  max-width: 100%;
+  padding: 4px 8px 8px;
+}
+
+.audit-detail-json {
+  max-height: 260px;
+  margin: 12px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #f5f5f5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.audit-pagination {
+  margin-top: 16px;
+}
+
+@media (max-width: 1000px) {
+  .audit-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-filter-action {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .audit-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-filter-range {
+    grid-column: auto;
+  }
+
+  .audit-filter-submit .ant-btn {
+    width: 100%;
+  }
+}

@@ -6,6 +6,8 @@ import type { Locale as AntdLocale } from 'antd/es/locale'
 import antdEnglish from 'antd/locale/en_US.js'
 import antdChinese from 'antd/locale/zh_CN.js'
 import 'dayjs/locale/zh-cn.js'
+import enConfiguration from './locales/en-US/configuration.json' with { type: 'json' }
+import zhConfiguration from './locales/zh-CN/configuration.json' with { type: 'json' }
 import enCommon from './locales/en-US/common.json' with { type: 'json' }
 import enAccess from './locales/en-US/access.json' with { type: 'json' }
 import enCa from './locales/en-US/ca.json' with { type: 'json' }
@@ -35,6 +37,7 @@ export const languages = {
     dayjs: 'en',
     messages: {
       common: enCommon,
+      configuration: enConfiguration,
       access: enAccess,
       ca: enCa,
       certificates: enCertificates,
@@ -49,6 +52,7 @@ export const languages = {
     dayjs: 'zh-cn',
     messages: {
       common: zhCommon,
+      configuration: zhConfiguration,
       access: zhAccess,
       ca: zhCa,
       certificates: zhCertificates,

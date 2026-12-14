@@ -39,10 +39,10 @@
   "PKCS11 signer type description": "使用已在 CA 环境配置的 HSM 或其他 PKCS#11 令牌中的密钥。",
   "Certificate requestor type description": "当前 XiPKI 运行时支持 cert 类型，配置内容为客户端 X.509 证书的 DER 数据经 Base64 编码后的文本。",
   "OCSP publisher type description": "将证书状态发布到 XiPKI OCSP 数据库；此配置本身不会启动 OCSP HTTP 响应服务。",
-  "File signer example guidance": "请将 CHANGE_ME、路径和 key-label 分别替换为密钥库口令、CA 容器内的文件路径和私钥别名。algo 应与密钥匹配；parallelism=2 表示两个并发签名器。密钥库中已有证书时，下方证书字段可留空。",
-  "Hardware signer example guidance": "module 和密钥标签应与已配置的令牌一致。slot（从 0 开始的索引）和 slot-id 二选一，key-label 和 key-id 二选一；令牌 PIN 在 CA 的 PKCS#11 配置中维护。下方证书字段需填写匹配的 Base64 签名证书，用于 CRL 时须具有 cRLSign 用途。",
-  "Certificate requestor example guidance": "示例已省略内容，不能直接作为证书提交。请复制客户端证书中 BEGIN CERTIFICATE 与 END CERTIFICATE 之间的完整 Base64 内容，不含 PEM 头尾；不要填写 CSR 或私钥。",
-  "OCSP publisher example guidance": "请将 YOUR_OCSP_DATASOURCE 替换为 CA 配置中已注册的 OCSP 数据源名称。publish.goodcerts=true 同时发布有效和吊销证书，false 仅发布吊销证书。Web 用户数据库连接不能直接当作 OCSP 数据源。",
+  "File signer configuration guidance": "密钥库路径必须可由 CA 访问，并应选择与密钥匹配的签名算法。密钥库中已有证书时，可不单独提供公开证书。",
+  "Hardware signer configuration guidance": "模块和密钥必须已在 CA 的令牌配置中存在，令牌 PIN 在 CA 端配置。请导入匹配的公开签名证书；用于 CRL 签名时，证书须具有 cRLSign 用途。",
+  "Certificate requestor configuration guidance": "导入客户端的公开证书。创建请求者后，需单独分配其可访问的 CA 和操作权限。",
+  "OCSP publisher configuration guidance": "选择已在 CA 配置中注册的 OCSP 数据源。Console 的数据库不是 OCSP 数据源。",
   "Update failed": "更新失败",
   "xijsonv1 (legacy)": "xijsonv1（旧版；管理界面不支持使用此模板签发）"
 }

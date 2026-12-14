@@ -93,5 +93,12 @@
   "Within validity period": "Within validity period",
   "Valid From (ISO UTC)": "Valid From (ISO UTC)",
   "Valid To": "Valid To",
-  "Valid To (ISO UTC)": "Valid To (ISO UTC)"
+  "Valid To (ISO UTC)": "Valid To (ISO UTC)",
+  "Paste PEM": "Paste PEM",
+  "Select file": "Select file",
+  "Click or drag a CSR file here": "Click or drag a CSR file here",
+  "PEM or DER, up to 2 MiB": "PEM or DER, up to 2 MiB",
+  "Paste a CSR or select a file": "Paste a CSR or select a file",
+  "Paste one PEM certificate request including the BEGIN and END lines": "Paste one PEM certificate request including the BEGIN and END lines",
+  "Unable to read the CSR file": "Unable to read the CSR file"
 }

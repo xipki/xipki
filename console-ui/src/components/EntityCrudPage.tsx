@@ -2,6 +2,10 @@
 // License Apache License 2.0
 // Author: palos.chen@trustasia.com
 
+import ConfigurationEditor from './configuration/ConfigurationEditor'
+import CertificateInput from './configuration/CertificateInput'
+import { certificateRule } from './configuration/certificate-input'
+import { configurationRule } from './configuration/form-rule'
 import { useI18n } from '../i18n'
 import React, { useEffect, useState } from 'react'
 import {
@@ -17,13 +21,13 @@ import {
   Input,
   Checkbox,
   Alert,
+  AutoComplete,
   Select,
   type TableColumnsType,
 } from 'antd'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { entityEditPayload } from '../api/entities'
 import { useCan } from '../auth'
-import { useReauthentication } from './Reauthentication'
 import { systemApi } from '../api/system'
 import { entityGuidance, type EntityResource } from './entity-guidance'
 import { errorMessage, type EntityPayload, type EntityRecord, type FormValues } from '../types/api'
@@ -61,7 +65,7 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
   const [saving, setSaving] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
   const [editItem, setEditItem] = useState<EntityRecord | null>(null)
-  const [confModalData, setConfModalData] = useState<string | null>(null)
+  const [confModalData, setConfModalData] = useState<{ conf: string; type: string } | null>(null)
   const [typeState, setTypeState] = useState<{
     status: 'loading' | 'ready' | 'error'
     values: string[]
@@ -71,7 +75,6 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
   const replaceConf = Form.useWatch('replaceConf', form)
   const selectedType = Form.useWatch('type', form)
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
 
   useEffect(() => {
     if (!supportedTypeKey) {
@@ -112,6 +115,17 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
     fetchData()
   }, [])
 
+  useEffect(() => {
+    if (
+      modalOpen &&
+      !editItem &&
+      !selectedType &&
+      typeState.status === 'ready' &&
+      typeState.values.length === 1
+    )
+      form.setFieldsValue({ type: typeState.values[0] })
+  }, [modalOpen, editItem, selectedType, typeState, form])
+
   const openAdd = () => {
     setEditItem(null)
     form.resetFields()
@@ -134,6 +148,7 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
   }
 
   const typeGuide = guidance?.types[selectedType?.toLowerCase()]
+  const certificateRequestor = resource === 'REQUESTOR' && selectedType?.toLowerCase() === 'cert'
   const existingType = editItem?.type
   const typeOptions = typeState.values.map((value) => ({ value, label: value, disabled: false }))
   if (
@@ -150,7 +165,8 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
     (!editItem || replaceConf) &&
     (typeState.status !== 'ready' || !typeState.values.length)
 
-  const performSubmit = async (values: FormValues) => {
+  const handleSubmit = async (values: FormValues) => {
+    if (typeBlocked) return
     if (saving) return
     setSaving(true)
     try {
@@ -173,20 +189,15 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
     }
   }
 
-  const handleSubmit = (values: FormValues) => {
-    if (typeBlocked) return
-    authorize(t('Confirm shared resource change'), () => performSubmit(values))
+  const handleDelete = async (name: string) => {
+    try {
+      await api.remove(name)
+      message.success(t('Deleted successfully'))
+      fetchData()
+    } catch (e: unknown) {
+      message.error(errorMessage(e, t('Delete failed')))
+    }
   }
-  const handleDelete = (name: string) =>
-    authorize(t('Confirm shared resource change'), async () => {
-      try {
-        await api.remove(name)
-        message.success(t('Deleted successfully'))
-        fetchData()
-      } catch (e: unknown) {
-        message.error(errorMessage(e, t('Delete failed')))
-      }
-    })
 
   const baseColumns: TableColumnsType<EntityRecord> = [
     { title: t('Name'), dataIndex: 'name', key: 'name', width: 200 },
@@ -207,9 +218,9 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
             dataIndex: 'conf',
             key: 'conf',
             ellipsis: true,
-            render: (conf: string) =>
+            render: (conf: string, record: EntityRecord) =>
               conf ? (
-                <a onClick={() => setConfModalData(conf)}>
+                <a onClick={() => setConfModalData({ conf, type: record.type || '' })}>
                   {conf.substring(0, 60)}
                   {conf.length > 60 ? '...' : ''}
                 </a>
@@ -289,14 +300,14 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
           }
         }}
         onOk={() => form.submit()}
-        width={700}
+        width={960}
         confirmLoading={saving}
         okButtonProps={{ disabled: typeBlocked }}
         closable={!saving}
         maskClosable={!saving}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
+        <Form form={form} layout="vertical" disabled={saving} onFinish={handleSubmit}>
           {!editItem && (
             <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}>
               <Input
@@ -331,12 +342,23 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
               <Select
                 showSearch
                 options={typeOptions}
+                onChange={(next: string) => {
+                  if (resource === 'SIGNER' && selectedType?.toLowerCase() !== next.toLowerCase())
+                    form.setFieldValue('conf', undefined)
+                }}
                 loading={typeState.status === 'loading'}
                 placeholder={t('Select type')}
                 disabled={typeState.status !== 'ready' || (!!editItem && !replaceConf)}
               />
             ) : (
-              <Input placeholder={t('Enter type')} disabled={!!editItem && !replaceConf} />
+              <AutoComplete
+                options={['software', 'pkcs11', 'keypool'].map((value) => ({ value }))}
+                placeholder={t('config.keygenTypes')}
+                disabled={!!editItem && !replaceConf}
+                filterOption={(input, option) =>
+                  !!option?.value.toLowerCase().includes(input.toLowerCase())
+                }
+              />
             )}
           </Form.Item>
           {guidance && typeState.status === 'loading' && (
@@ -365,23 +387,16 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
           {typeGuide && (
             <div style={{ marginBottom: 16 }}>
               <Typography.Paragraph>{t(typeGuide.description)}</Typography.Paragraph>
-              <Typography.Text strong>{t('Configuration example')}</Typography.Text>
-              <Typography.Paragraph
-                copyable
-                style={{
-                  fontFamily: 'monospace',
-                  whiteSpace: 'pre-wrap',
-                  overflowWrap: 'anywhere',
-                  padding: 12,
-                  background: '#fafafa',
-                  borderRadius: 6,
-                  marginTop: 8,
-                }}
-              >
-                {typeGuide.example}
-              </Typography.Paragraph>
               <Typography.Paragraph type="secondary">{t(typeGuide.note)}</Typography.Paragraph>
             </div>
+          )}
+          {resource === 'KEYPAIRGEN' && (
+            <Alert
+              type="info"
+              showIcon
+              message={t('config.keygenAvailability')}
+              style={{ marginBottom: 12 }}
+            />
           )}
           {guidance && selectedType && !typeGuide && (
             <Typography.Paragraph type="secondary">
@@ -401,7 +416,12 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
                 <Checkbox>{t('Replace configuration')}</Checkbox>
               </Form.Item>
               {editItem.conf && (
-                <Button size="small" onClick={() => setConfModalData(editItem.conf || null)}>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    setConfModalData({ conf: editItem.conf || '', type: editItem.type || '' })
+                  }
+                >
                   {t('View public configuration')}
                 </Button>
               )}
@@ -410,23 +430,29 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
           {(!editItem || replaceConf) && (
             <Form.Item
               name="conf"
+              validateTrigger={[]}
               label={t('Complete configuration')}
-              rules={[{ required: !!editItem || !!guidance }]}
+              rules={[
+                { required: !!editItem || !!guidance },
+                certificateRequestor
+                  ? certificateRule(t)
+                  : configurationRule(resource, selectedType, t),
+              ]}
             >
-              <Input.TextArea
-                rows={6}
-                placeholder={typeGuide?.example || t('Configuration')}
-                style={{ fontFamily: 'monospace', fontSize: 12 }}
-              />
+              {certificateRequestor ? (
+                <CertificateInput disabled={saving} />
+              ) : (
+                <ConfigurationEditor resource={resource} type={selectedType} disabled={saving} />
+              )}
             </Form.Item>
           )}
           {showBase64Cert && (
-            <Form.Item name="base64Cert" label={t('Certificate (Base64)')}>
-              <Input.TextArea
-                rows={4}
-                placeholder={t('Base64 encoded certificate')}
-                style={{ fontFamily: 'monospace', fontSize: 12 }}
-              />
+            <Form.Item
+              name="base64Cert"
+              label={t('Certificate (Base64)')}
+              rules={[certificateRule(t)]}
+            >
+              <CertificateInput disabled={saving} />
             </Form.Item>
           )}
         </Form>
@@ -437,16 +463,19 @@ const EntityCrudPage: React.FC<EntityCrudPageProps> = ({
         open={!!confModalData}
         onCancel={() => setConfModalData(null)}
         footer={null}
-        width={700}
+        width={960}
       >
-        <Input.TextArea
-          value={confModalData || ''}
-          rows={15}
-          readOnly
-          style={{ fontFamily: 'monospace', fontSize: 12 }}
-        />
+        {resource === 'REQUESTOR' && confModalData?.type.toLowerCase() === 'cert' ? (
+          <CertificateInput value={confModalData.conf} disabled />
+        ) : (
+          <ConfigurationEditor
+            value={confModalData?.conf}
+            type={confModalData?.type}
+            resource={resource}
+            disabled
+          />
+        )}
       </Modal>
-      {dialog}
     </div>
   )
 }

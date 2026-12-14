@@ -39,10 +39,10 @@
   "PKCS11 signer type description": "Use a key in an HSM or other PKCS#11 token already configured in the CA.",
   "Certificate requestor type description": "cert is the requestor type supported by this XiPKI runtime. Configuration contains the client's X.509 certificate, encoded as Base64 DER.",
   "OCSP publisher type description": "Publish certificate status to a XiPKI OCSP database. This does not start an OCSP HTTP responder.",
-  "File signer example guidance": "Replace CHANGE_ME, the path and key-label with your keystore password, CA-container file path and private-key alias. algo must match the key; parallelism=2 creates two concurrent signers. The certificate field may be empty when it is available in the keystore.",
-  "Hardware signer example guidance": "Replace module and the key label with configured values. Specify exactly one of slot (zero-based index) or slot-id, and exactly one of key-label or key-id. The token PIN belongs in the CA's PKCS#11 configuration. Supply the matching signing certificate in the Base64 certificate field; CRL signing requires cRLSign key usage.",
-  "Certificate requestor example guidance": "This abbreviated example cannot be submitted as a real certificate. Paste the complete Base64 content between BEGIN CERTIFICATE and END CERTIFICATE from your client certificate, without the PEM markers. Do not enter a CSR or private key.",
-  "OCSP publisher example guidance": "Replace YOUR_OCSP_DATASOURCE with the name of an OCSP datasource already registered in the CA configuration. publish.goodcerts=true publishes valid certificates as well as revoked ones; false publishes revoked certificates only. A Web database connection is not an OCSP datasource.",
+  "File signer configuration guidance": "Use a keystore path accessible to the CA and select a matching signing algorithm. The public certificate is optional when the keystore contains it.",
+  "Hardware signer configuration guidance": "The module and key must already exist in the CA token configuration. Token PINs are configured on the CA. Import the matching public signing certificate; CRL signing requires cRLSign key usage.",
+  "Certificate requestor configuration guidance": "Import the client’s public certificate. Assign its CA access and permissions separately after creating the requestor.",
+  "OCSP publisher configuration guidance": "Select an OCSP data source registered in the CA configuration. The Console database is not an OCSP data source.",
   "Update failed": "Update failed",
   "xijsonv1 (legacy)": "xijsonv1 (legacy; Console issuance unavailable)"
 }

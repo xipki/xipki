@@ -23,7 +23,6 @@ import { quickStartApi } from '../api/system'
 import { AuthContext, useCan } from '../auth'
 import { useI18n } from '../i18n'
 import type { QuickStartRequest, QuickStartStatus } from '../types/api'
-import { useReauthentication } from './Reauthentication'
 import { quickStartDefaults, quickStartProgress, quickStartVisible } from './quick-start-model'
 
 type Values = Omit<QuickStartRequest, 'confirmed'>
@@ -43,7 +42,6 @@ export default function QuickStartWizard() {
   const [submitting, setSubmitting] = useState(false)
   const [values, setValues] = useState<Values>(quickStartDefaults)
   const [form] = Form.useForm<Values>()
-  const reauthentication = useReauthentication('quick-start')
 
   useEffect(() => {
     if (!isSuperAdmin || !canCreateRoot) return
@@ -74,33 +72,27 @@ export default function QuickStartWizard() {
     setStep(1)
   }
 
-  /** Runs the idempotent server workflow only after explicit confirmation and reauthentication. */
-  const execute = () => {
+  const execute = async () => {
     if (!confirmed || submitting) return
-    reauthentication.authorize(t('Confirm Quick Start'), async () => {
-      setSubmitting(true)
-      try {
-        const response = await quickStartApi.execute({ ...values, confirmed: true })
-        setStatus(response.data.data)
-        setOpen(false)
-        if (response.data.data.state === 'COMPLETED') {
-          message.success(t('Quick Start completed'))
-        } else {
-          message.info(t('Quick Start progress saved. Resume setup to finish.'))
-        }
-      } catch (error) {
-        // A remote timeout can happen after some idempotent steps committed. Re-read actual state
-        // so the same screen offers Resume without guessing whether the write took effect.
-        try {
-          const response = await quickStartApi.status()
-          setStatus(response.data.data)
-        } finally {
-          throw error
-        }
-      } finally {
-        setSubmitting(false)
+    setSubmitting(true)
+    try {
+      const response = await quickStartApi.execute({ ...values, confirmed: true })
+      setStatus(response.data.data)
+      setOpen(false)
+      if (response.data.data.state === 'COMPLETED') {
+        message.success(t('Quick Start completed'))
+      } else {
+        message.info(t('Quick Start progress saved. Resume setup to finish.'))
       }
-    })
+    } catch {
+      // A timeout can follow a committed step. Refresh the state before offering Resume.
+      await quickStartApi
+        .status()
+        .then((r) => setStatus(r.data.data))
+        .catch(() => {})
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   /** Resets transient review state while retaining server-observed progress. */
@@ -248,7 +240,6 @@ export default function QuickStartWizard() {
           </Space>
         )}
       </Modal>
-      {reauthentication.dialog}
     </>
   )
 }

@@ -19,10 +19,11 @@ import {
 } from 'antd'
 import { UploadOutlined, ArrowLeftOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import { canIssueFromCa, certApi, saveDownload } from '../../api/cert'
+import { canIssueFromCa, certApi, csrUpload, saveDownload } from '../../api/cert'
 import { caApi } from '../../api/ca'
 import api from '../../api/client'
 import { AuthContext, useCan } from '../../auth'
+import CsrField from '../../components/CsrField'
 import { enrollmentOptions } from '../../access-policy'
 import type { CaOption } from '../../ca-availability'
 
@@ -30,7 +31,7 @@ type EnrollmentValues = {
   ca: string
   profile: string
   subject: string
-  csr: UploadFile[]
+  csr: string | File
   targetCert: UploadFile[]
   notBefore?: string
   notAfter?: string
@@ -118,18 +119,19 @@ const CertEnroll: React.FC = () => {
         const data = new FormData()
         data.append('ca', values.ca)
         data.append('profile', values.profile)
-        data.append('csr', values.csr[0].originFileObj!)
+        data.append('csr', csrUpload(values.csr))
         if (mode === 'cross') data.append('targetCert', values.targetCert[0].originFileObj!)
         if (values.notBefore) data.append('notBefore', values.notBefore)
         if (values.notAfter) data.append('notAfter', values.notAfter)
         const response = await (mode === 'cross' ? certApi.enrollCross(data) : certApi.enroll(data))
         setResult(response.data.data.certPem)
+        form.resetFields(['csr', 'targetCert'])
         message.success(t('Certificate issued'))
       }
     } catch {
       /* Do not replay issuance: the common client reports reconciliation guidance. */
     } finally {
-      form.resetFields(['downloadPassword', 'csr', 'targetCert'])
+      form.resetFields(['downloadPassword'])
       setLoading(false)
     }
   }
@@ -202,7 +204,7 @@ const CertEnroll: React.FC = () => {
             </>
           ) : (
             <>
-              {material('csr', t('CSR (PEM / DER)'))}
+              <CsrField />
               {mode === 'cross' &&
                 material(
                   'targetCert',

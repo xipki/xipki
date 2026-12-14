@@ -7,7 +7,6 @@ import { Alert, Button, Input, Modal, Space, Table, Tag, Typography, message } f
 import api from '../../api/client'
 import { useCan } from '../../auth'
 import { useI18n } from '../../i18n'
-import { useReauthentication } from '../../components/Reauthentication'
 import RoleEditor from './RoleEditor'
 import PermissionSummary from './PermissionSummary'
 import type { Permission, Role } from './roles-model'
@@ -16,7 +15,6 @@ export type { Role } from './roles-model'
 export default function Roles() {
   const { t } = useI18n()
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [roles, setRoles] = useState<Role[]>([])
   const [catalog, setCatalog] = useState<Permission[]>([])
   const [loading, setLoading] = useState(true)
@@ -50,12 +48,10 @@ export default function Roles() {
       ),
       okText: t('Delete'),
       okButtonProps: { danger: true },
-      onOk: () => {
-        authorize(t('Delete role {name}?', { name: role.displayName }), async () => {
-          await api.delete(`/api/roles/${role.name}`, { params: { revision: role.revision } })
-          message.success(t('Role deleted'))
-          await load()
-        })
+      onOk: async () => {
+        await api.delete(`/api/roles/${role.name}`, { params: { revision: role.revision } })
+        message.success(t('Role deleted'))
+        await load()
       },
     })
   return (
@@ -200,7 +196,6 @@ export default function Roles() {
           }}
         />
       )}
-      {dialog}
     </>
   )
 }

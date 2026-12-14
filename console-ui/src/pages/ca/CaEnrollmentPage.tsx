@@ -12,6 +12,7 @@ import {
   Form,
   Input,
   Select,
+  Popconfirm,
   Space,
   Steps,
   Table,
@@ -20,7 +21,7 @@ import {
 } from 'antd'
 import { useI18n } from '../../i18n'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
+import CsrField from '../../components/CsrField'
 import { caEnrollmentApi, type CaEnrollment } from '../../api/ca'
 import CaKeyFields, { readMaterial } from './CaKeyFields'
 import { enrollmentActions, newIdempotencyKey, publicPem } from './enrollment-policy'
@@ -45,8 +46,7 @@ export default function CaEnrollmentPage({
   onCreated?: (name: string) => void
 }) {
   const { t } = useI18n(),
-    can = useCan(),
-    { authorize, dialog } = useReauthentication()
+    can = useCan()
   const [form] = Form.useForm(),
     [responseForm] = Form.useForm()
   const [parents, setParents] = useState<CaEnrollmentParent[]>([]),
@@ -81,62 +81,64 @@ export default function CaEnrollmentPage({
     setOperations((old) => [op, ...old.filter((item) => item.operationId !== op.operationId)])
   }
   async function prepare() {
+    if (busy) return
     const values: FormValues = await form.validateFields()
-    authorize(t('Prepare intermediate CA'), async () => {
-      setBusy(true)
-      try {
-        const body: FormValues = { ...values, idempotencyKey: idempotency.current }
-        if (values.mode === 'EXTERNAL') {
-          delete body.parentCa
-          delete body.profile
-        }
-        if (values.purpose === 'SIGN_ONLY') {
-          delete body.name
-          delete body.key
-          delete body.subject
-          body.mode = 'ONLINE'
-        }
-        const key =
-          values.key && typeof values.key === 'object' ? (values.key as FormValues) : undefined
-        if (key?.mode !== 'pkcs11' && values.purpose === 'REGISTER_CA' && !values.useExternalCsr)
-          delete body.csr
-        delete body.useExternalCsr
-        const r = await caEnrollmentApi.prepare(body)
-        update(r.data.data)
-        form.resetFields()
-        idempotency.current = newIdempotencyKey()
-      } catch {
-        /* Shared client reports the error; reuse idempotency key if the response was lost. */
-      } finally {
-        setBusy(false)
+    setBusy(true)
+    try {
+      const body: FormValues = { ...values, idempotencyKey: idempotency.current }
+      if (values.mode === 'EXTERNAL') {
+        delete body.parentCa
+        delete body.profile
       }
-    })
-  }
-  function act(action: string) {
-    if (!selected || busy) return
-    void (async () => {
-      const extra = action === 'certificate' ? await responseForm.validateFields() : {}
-      authorize(t('Continue CA enrollment'), async () => {
-        setBusy(true)
+      if (values.purpose === 'SIGN_ONLY') {
+        delete body.name
+        delete body.key
+        delete body.subject
+        body.mode = 'ONLINE'
+      }
+      const key =
+        values.key && typeof values.key === 'object' ? (values.key as FormValues) : undefined
+      if (key?.mode !== 'pkcs11' && values.purpose === 'REGISTER_CA' && !values.useExternalCsr)
+        delete body.csr
+      if (typeof body.csr === 'string') body.csr = body.csr.trim()
+      if (body.csr instanceof File) {
         try {
-          const r = await caEnrollmentApi.action(selected, action, {
-            ...extra,
-            ...(action === 'reconcile'
-              ? { confirmRegistrationNotCompleted: confirmRegistration }
-              : {}),
-          })
-          update(r.data.data)
-          responseForm.resetFields()
-          setConfirmRegistration(false)
-          if (r.data.data.status === 'REGISTERED') {
-            message.success(t('CA saved. Configure associations and activate when ready.'))
-            if (r.data.data.data.name) onCreated?.(r.data.data.data.name)
-          }
-        } finally {
-          setBusy(false)
+          body.csr = await readMaterial(body.csr)
+        } catch {
+          form.setFields([{ name: 'csr', errors: [t('Unable to read the CSR file')] }])
+          return
         }
+      }
+      delete body.useExternalCsr
+      const r = await caEnrollmentApi.prepare(body)
+      update(r.data.data)
+      form.resetFields()
+      idempotency.current = newIdempotencyKey()
+    } catch {
+      /* Shared client reports the error; reuse idempotency key if the response was lost. */
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function act(action: string) {
+    if (!selected || busy) return
+    const extra = action === 'certificate' ? await responseForm.validateFields() : {}
+    setBusy(true)
+    try {
+      const r = await caEnrollmentApi.action(selected, action, {
+        ...extra,
+        ...(action === 'reconcile' ? { confirmRegistrationNotCompleted: confirmRegistration } : {}),
       })
-    })().catch(() => {})
+      update(r.data.data)
+      responseForm.resetFields()
+      setConfirmRegistration(false)
+      if (r.data.data.status === 'REGISTERED') {
+        message.success(t('CA saved. Configure associations and activate when ready.'))
+        if (r.data.data.data.name) onCreated?.(r.data.data.data.name)
+      }
+    } finally {
+      setBusy(false)
+    }
   }
   const actionLabels: Record<string, string> = {
     issue: t('Issue intermediate certificate'),
@@ -254,27 +256,7 @@ export default function CaEnrollmentPage({
               )}
             </>
           )}
-          {(purpose === 'SIGN_ONLY' || keyMode === 'pkcs11') && (
-            <>
-              <Form.Item label={t('CSR file')} required>
-                <input
-                  type="file"
-                  accept=".csr,.pem,.der"
-                  aria-label={t('CSR file')}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file)
-                      void readMaterial(file)
-                        .then((value) => form.setFieldValue('csr', value))
-                        .catch((error) => message.error(t(error.message)))
-                  }}
-                />
-              </Form.Item>
-              <Form.Item name="csr" hidden rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-            </>
-          )}
+          {(purpose === 'SIGN_ONLY' || keyMode === 'pkcs11') && <CsrField />}
           {mode === 'ONLINE' && (
             <>
               <Form.Item name="notBefore" label={t('Not before (optional UTC)')}>
@@ -477,20 +459,23 @@ export default function CaEnrollmentPage({
           )}
           <Space wrap>
             {actions.map((action) => (
-              <Button
+              <Popconfirm
                 key={action}
-                danger={action === 'cancel'}
-                type={action === 'issue' || action === 'register' ? 'primary' : 'default'}
-                loading={busy}
-                onClick={() => act(action)}
+                title={actionLabels[action]}
+                onConfirm={() => act(action).catch(() => {})}
               >
-                {actionLabels[action]}
-              </Button>
+                <Button
+                  danger={action === 'cancel'}
+                  type={action === 'issue' || action === 'register' ? 'primary' : 'default'}
+                  loading={busy}
+                >
+                  {actionLabels[action]}
+                </Button>
+              </Popconfirm>
             ))}
           </Space>
         </Card>
       )}
-      {dialog}
     </Space>
   )
 }

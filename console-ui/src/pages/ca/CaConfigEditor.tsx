@@ -9,7 +9,6 @@ import { caApi } from '../../api/ca'
 import CaConfigFields, { configuration, configValues } from './CaConfigFields'
 import CaKeyFields from './CaKeyFields'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import { configurationChanges } from './ca-config-policy'
 import type { CaResource } from '../../access-policy'
 import type { EntityPayload, FormValues } from '../../types/api'
@@ -36,7 +35,6 @@ export default function CaConfigEditor({
     'CA_CRYPTO_CONFIG_UPDATE',
     'CA_ENGINE_PERMISSIONS_UPDATE',
   ].some(canChange)
-  const { authorize, dialog } = useReauthentication()
   const [loadState, setLoadState] = useState<{
     name: string
     status: 'loading' | 'ready' | 'error'
@@ -96,34 +94,13 @@ export default function CaConfigEditor({
         (result.status === 'active' || result.replaceCertificates)
       )
         result.acceptUnknownRevocation = true
-      const update = async () => {
-        if (!stillCurrent()) return
-        setBusy(true)
-        try {
-          await caApi.update(name, result as EntityPayload)
-          if (!stillCurrent()) return
-          form.resetFields()
-          setLoadState({ name, status: 'loading' })
-          setRevision((value) => value + 1)
-          message.success(t('CA configuration saved'))
-          onSaved()
-        } finally {
-          if (stillCurrent()) setBusy(false)
-        }
-      }
-      if (
-        [
-          'key',
-          'replaceSigner',
-          'encodedCert',
-          'encodedCertchain',
-          'replaceCertificates',
-          'permissions',
-          'acceptUnknownRevocation',
-        ].some((field) => field in result)
-      )
-        authorize(t('Save configuration'), update)
-      else await update()
+      await caApi.update(name, result as EntityPayload)
+      if (!stillCurrent()) return
+      form.resetFields()
+      setLoadState({ name, status: 'loading' })
+      setRevision((value) => value + 1)
+      message.success(t('CA configuration saved'))
+      onSaved()
     } catch (e: unknown) {
       if (
         stillCurrent() &&
@@ -234,7 +211,6 @@ export default function CaConfigEditor({
           </Button>
         )}
       </Form>
-      {dialog}
     </Card>
   )
 }

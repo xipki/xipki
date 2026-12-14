@@ -3,10 +3,12 @@
 // Author: palos.chen@trustasia.com
 
 import { useI18n } from '../../i18n'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
+  Alert,
   Button,
   DatePicker,
+  Descriptions,
   Form,
   Input,
   Select,
@@ -21,14 +23,17 @@ import type { Dayjs } from 'dayjs'
 import api from '../../api/client'
 import { useCan } from '../../auth'
 import { saveDownload } from '../../api/cert'
+import './AuditList.css'
 
 type AuditRow = {
   id: number
-  event_time: string
+  event_time: number
   actor_username?: string
   action: string
   result: string
   request_path?: string
+  http_method?: string
+  source_ip?: string
   failure_category?: string
   duration_ms?: number
   request_id?: string
@@ -50,6 +55,7 @@ type Filters = {
 const AuditList: React.FC = () => {
   const { t, locale } = useI18n()
   const can = useCan()
+  const [form] = Form.useForm<Filters>()
   const [exporting, setExporting] = useState(false)
   const [context, setContext] = useState<{
     items: Record<string, unknown>[]
@@ -60,28 +66,55 @@ const AuditList: React.FC = () => {
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(0)
   const [hasMore, setHasMore] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const contextRequest = useRef(0)
   const [filters, setFilters] = useState<Record<string, string | undefined>>({})
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
+    setLoadError(false)
+    setRows([])
+    setHasMore(false)
     api
       .get('/api/audit', { params: { page, size: 50, ...filters }, signal: controller.signal })
       .then((response) => {
+        if (controller.signal.aborted) return
         setRows(response.data.data.items)
         setHasMore(response.data.data.hasMore)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRows([])
+          setHasMore(false)
+          setLoadError(true)
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
   }, [page, filters])
 
+  useEffect(
+    () => () => {
+      contextRequest.current++
+    },
+    [],
+  )
+
   const search = ({ range, ...values }: Filters) => {
     setPage(0)
     setFilters({ ...values, from: range?.[0]?.toISOString(), to: range?.[1]?.toISOString() })
   }
+  const copyableText = (value?: string | null) =>
+    value ? (
+      <Typography.Text copyable={{ text: value, tooltips: [t('Copy'), t('Copied')] }}>
+        {value}
+      </Typography.Text>
+    ) : (
+      <span title={t('Not recorded for this event')}>—</span>
+    )
   const exportCsv = async () => {
     if (exporting) return
     setExporting(true)
@@ -98,55 +131,76 @@ const AuditList: React.FC = () => {
     }
   }
   const loadContext = async (page = 0) => {
+    const request = ++contextRequest.current
     try {
       const response = await api.get('/api/audit/context', { params: { page } })
-      setContext(response.data.data)
+      if (request === contextRequest.current) setContext(response.data.data)
     } catch {}
   }
 
   return (
-    <>
-      <Typography.Title level={3}>{t('Operation Audit')}</Typography.Title>
-      <Space style={{ marginBottom: 16 }}>
-        {can('AUDIT_EXPORT') && (
-          <Button loading={exporting} onClick={() => void exportCsv()}>
-            {t('Export audit CSV')}
-          </Button>
-        )}
-        {can('AUDIT_CONTEXT_READ') && (
-          <Button onClick={() => void loadContext()}>{t('Authorization context')}</Button>
-        )}
-      </Space>
-      <Form layout="inline" onFinish={search} style={{ marginBottom: 16, rowGap: 8 }}>
-        <Form.Item name="actor">
+    <div className="audit-list">
+      <div className="audit-list-header">
+        <Typography.Title level={3}>{t('Operation Audit')}</Typography.Title>
+        <Space>
+          {can('AUDIT_EXPORT') && (
+            <Button loading={exporting} onClick={() => void exportCsv()}>
+              {t('Export audit CSV')}
+            </Button>
+          )}
+          {can('AUDIT_CONTEXT_READ') && (
+            <Button onClick={() => void loadContext()}>{t('Authorization context')}</Button>
+          )}
+        </Space>
+      </div>
+      <Form form={form} className="audit-filters" layout="vertical" onFinish={search}>
+        <Form.Item label={t('Username')} name="actor">
           <Input placeholder={t('Username')} allowClear />
         </Form.Item>
-        <Form.Item name="action">
+        <Form.Item className="audit-filter-action" label={t('Action (exact match)')} name="action">
           <Input placeholder={t('Action (exact match)')} allowClear />
         </Form.Item>
-        <Form.Item name="result">
+        <Form.Item label={t('Result')} name="result">
           <Select
             placeholder={t('Result')}
             allowClear
-            style={{ width: 140 }}
             options={['SUCCESS', 'FAILURE', 'ATTEMPT'].map((value) => ({ value, label: t(value) }))}
           />
         </Form.Item>
-        <Form.Item name="resourceType">
-          <Input placeholder={t('Resource type')} allowClear />
+        <Form.Item label={t('Resource type')} name="resourceType">
+          <Input placeholder={t('Exact resource type')} allowClear />
         </Form.Item>
-        <Form.Item name="resourceId">
-          <Input placeholder={t('Resource ID')} allowClear />
+        <Form.Item label={t('Resource ID')} name="resourceId">
+          <Input placeholder={t('Exact resource ID')} allowClear />
         </Form.Item>
-        <Form.Item name="range">
+        <Form.Item className="audit-filter-range" label={t('Time range')} name="range">
           <DatePicker.RangePicker showTime />
         </Form.Item>
-        <Form.Item>
-          <Button htmlType="submit" type="primary">
-            {t('Search')}
-          </Button>
+        <Form.Item className="audit-filter-submit">
+          <Space>
+            <Button
+              onClick={() => {
+                form.resetFields()
+                search({})
+              }}
+            >
+              {t('Reset')}
+            </Button>
+            <Button htmlType="submit" type="primary">
+              {t('Search')}
+            </Button>
+          </Space>
         </Form.Item>
       </Form>
+      {loadError && (
+        <Alert
+          className="audit-list-alert"
+          type="error"
+          showIcon
+          message={t('Unable to load audit events')}
+          action={<Button onClick={() => setFilters({ ...filters })}>{t('Retry')}</Button>}
+        />
+      )}
       <Table<AuditRow>
         rowKey="id"
         loading={loading}
@@ -154,63 +208,121 @@ const AuditList: React.FC = () => {
         pagination={false}
         expandable={{
           expandedRowRender: (row) => (
-            <>
-              <Typography.Text>
-                {t('Request ID:')} {row.request_id} {t('· Resource:')} {row.resource_type}{' '}
-                {row.resource_id}
-              </Typography.Text>
+            <div className="audit-detail">
+              <Descriptions bordered size="small" column={1}>
+                <Descriptions.Item label={t('Event ID')}>{row.id}</Descriptions.Item>
+                <Descriptions.Item label={t('Time')}>
+                  {new Date(row.event_time).toLocaleString(locale)}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('User')}>
+                  {row.actor_username || t('anonymous')}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Action')}>{row.action}</Descriptions.Item>
+                <Descriptions.Item label={t('Result')}>{t(row.result)}</Descriptions.Item>
+                <Descriptions.Item label={t('Request ID:')}>
+                  {copyableText(row.request_id)}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('HTTP method')}>
+                  {row.http_method || '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Path')}>{row.request_path || '—'}</Descriptions.Item>
+                <Descriptions.Item label={t('Source IP')}>{row.source_ip || '—'}</Descriptions.Item>
+                <Descriptions.Item label={t('Resource type')}>
+                  {copyableText(row.resource_type)}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Resource ID')}>
+                  {copyableText(row.resource_id)}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Permissions')}>
+                  {row.permission_codes || '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Failure')}>
+                  {row.failure_category || '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label={t('Duration')}>
+                  {row.duration_ms == null ? '—' : `${row.duration_ms} ms`}
+                </Descriptions.Item>
+              </Descriptions>
               {row.details_json && (
-                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                  {row.details_json}
-                </pre>
+                <pre className="audit-detail-json">{formatDetails(row.details_json)}</pre>
               )}
-            </>
+            </div>
           ),
         }}
+        scroll={{ x: 1500 }}
+        tableLayout="fixed"
         columns={[
           {
             title: t('Time'),
             dataIndex: 'event_time',
+            width: 180,
             render: (value) => new Date(value).toLocaleString(locale),
           },
           {
             title: t('User'),
             dataIndex: 'actor_username',
+            width: 100,
             render: (value) => value || t('anonymous'),
           },
-          { title: t('Action'), dataIndex: 'action' },
-          {
-            title: t('Permissions'),
-            dataIndex: 'permission_codes',
-            render: (value?: string) =>
-              value
-                ?.split(',')
-                .filter(Boolean)
-                .map((code) => (
-                  <Tag key={code} title={code}>
-                    {t(code)}
-                  </Tag>
-                )),
-          },
-          { title: t('Path'), dataIndex: 'request_path' },
+          { title: t('Action'), dataIndex: 'action', width: 180, ellipsis: true },
           {
             title: t('Result'),
             dataIndex: 'result',
+            width: 100,
             render: (value) => (
               <Tag color={value === 'SUCCESS' ? 'green' : value === 'FAILURE' ? 'red' : 'blue'}>
                 {t(value)}
               </Tag>
             ),
           },
-          { title: t('Failure'), dataIndex: 'failure_category' },
+          {
+            title: t('Resource type'),
+            dataIndex: 'resource_type',
+            width: 160,
+            ellipsis: true,
+            render: (value: string | null) => value || '—',
+          },
+          {
+            title: t('Resource ID'),
+            dataIndex: 'resource_id',
+            width: 250,
+            render: (value: string | null) =>
+              value ? (
+                <Typography.Text
+                  className="audit-resource"
+                  ellipsis={{ tooltip: value }}
+                  copyable={{ text: value, tooltips: [t('Copy'), t('Copied')] }}
+                >
+                  {value}
+                </Typography.Text>
+              ) : (
+                <span title={t('Not recorded for this event')}>—</span>
+              ),
+          },
+          {
+            title: t('Permissions'),
+            dataIndex: 'permission_codes',
+            width: 180,
+            render: (value?: string) =>
+              value
+                ?.split(',')
+                .filter(Boolean)
+                .map((code) => (
+                  <Tag className="audit-permission" key={code} title={code}>
+                    {t(code)}
+                  </Tag>
+                )),
+          },
+          { title: t('Failure'), dataIndex: 'failure_category', width: 130, ellipsis: true },
           {
             title: t('Duration'),
             dataIndex: 'duration_ms',
+            width: 85,
             render: (value) => (value == null ? '' : `${value} ms`),
           },
         ]}
       />
-      <Space style={{ marginTop: 16 }}>
+      <Space className="audit-pagination">
         <Button disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>
           {t('Previous')}
         </Button>
@@ -222,7 +334,10 @@ const AuditList: React.FC = () => {
       <Modal
         title={t('Authorization context')}
         open={!!context}
-        onCancel={() => setContext(undefined)}
+        onCancel={() => {
+          contextRequest.current++
+          setContext(undefined)
+        }}
         footer={null}
         width={950}
       >
@@ -233,7 +348,17 @@ const AuditList: React.FC = () => {
         </Typography.Paragraph>
         <Table
           dataSource={context?.items}
-          rowKey={(_, index) => String(index)}
+          rowKey={(row) =>
+            JSON.stringify([
+              row.id,
+              row.role_name,
+              row.scope_type,
+              row.ca_name,
+              row.ca_fingerprint,
+              row.all_profiles,
+              row.profile_name,
+            ])
+          }
           pagination={false}
           scroll={{ x: 1000 }}
           columns={[
@@ -265,8 +390,16 @@ const AuditList: React.FC = () => {
           </Button>
         </Space>
       </Modal>
-    </>
+    </div>
   )
 }
 
 export default AuditList
+
+function formatDetails(value: string) {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2)
+  } catch {
+    return value
+  }
+}

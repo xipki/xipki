@@ -6,6 +6,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
+import { certificateRule } from '../src/components/configuration/certificate-input.ts'
+import { configurationSchema } from '../src/components/configuration/entity-schema.ts'
 import { translate } from '../src/i18n/catalog.ts'
 
 const compile = (path) =>
@@ -44,6 +46,9 @@ function formPage(resource, extra = {}) {
     setFieldsValue(v) {
       Object.assign(this.values, v)
     },
+    setFieldValue(name, value) {
+      this.values[name] = value
+    },
   }
   const react = {
     useState(initial) {
@@ -71,9 +76,18 @@ function formPage(resource, extra = {}) {
   }
   const jsx = (type, props) => ({ type, props })
   const antd = Object.fromEntries(
-    ['Table', 'Button', 'Space', 'Tag', 'Popconfirm', 'Modal', 'Checkbox', 'Alert', 'Select'].map(
-      (name) => [name, name],
-    ),
+    [
+      'Table',
+      'Button',
+      'Space',
+      'Tag',
+      'Popconfirm',
+      'Modal',
+      'Checkbox',
+      'Alert',
+      'Select',
+      'AutoComplete',
+    ].map((name) => [name, name]),
   )
   Object.assign(antd, {
     Input: Object.assign(function Input() {}, { TextArea: 'TextArea' }),
@@ -87,6 +101,11 @@ function formPage(resource, extra = {}) {
   })
   const exports = {}
   new Function('require', 'exports', component)((id) => {
+    if (id === './configuration/ConfigurationEditor') return { default: 'ConfigurationEditor' }
+    if (id === './configuration/CertificateInput') return { default: 'CertificateInput' }
+    if (id === './configuration/certificate-input') return { certificateRule }
+    if (id.endsWith('/configuration/entity-schema')) return { configurationSchema }
+    if (id === './configuration/form-rule') return { configurationRule: () => ({}) }
     if (id === 'react') return react
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' }
     if (id === 'antd') return antd
@@ -94,8 +113,6 @@ function formPage(resource, extra = {}) {
     if (id === '../i18n')
       return { useI18n: () => ({ t: (key, values) => translate('en-US', key, values) }) }
     if (id === '../auth') return { useCan: () => () => true }
-    if (id === './Reauthentication')
-      return { useReauthentication: () => ({ authorize: (_, fn) => fn(), dialog: null }) }
     if (id === '../api/entities') return { entityEditPayload: (values) => values }
     if (id === '../types/api') return { errorMessage: (_, fallback) => fallback }
     if (id === '../api/system')
@@ -154,6 +171,9 @@ function formPage(resource, extra = {}) {
     button: (label) =>
       elements(tree).find((n) => n.type === 'Button' && n.props.children === label),
     async choose(type) {
+      elements(tree)
+        .find((n) => n.type === 'FormItem' && n.props.name === 'type')
+        .props.children.props.onChange?.(type)
       form.values.type = type
       render()
       await flush()
@@ -164,8 +184,22 @@ function formPage(resource, extra = {}) {
 test('generic key generator type remains editable when no runtime type catalog exists', async () => {
   const ui = formPage('KEYPAIRGEN')
   await ui.flush()
-  assert.equal(ui.field('type').props.children.type.name, 'Input')
+  assert.equal(ui.field('type').props.children.type, 'AutoComplete')
+  assert.deepEqual(
+    ui.field('type').props.children.props.options.map((o) => o.value),
+    ['software', 'pkcs11', 'keypool'],
+  )
   assert.equal(ui.requests.length, 0)
+})
+
+test('an open creation dialog selects its sole type after the runtime catalog arrives', async () => {
+  const ui = formPage('PUBLISHER')
+  ui.button('Add').props.onClick()
+  await ui.flush()
+  assert.equal(ui.form.values.type, undefined)
+  ui.requests[0].resolve({ data: { data: { publisherTypes: ['ocsp'] } } })
+  await ui.flush()
+  assert.equal(ui.form.values.type, 'ocsp')
 })
 
 test('failed runtime type loading offers retry and does not offer unregistered hardware types', async () => {
@@ -196,25 +230,18 @@ test('a runtime with no publishers keeps the catalog empty and blocks creation',
   assert.equal(modal.props.okButtonProps.disabled, true)
 })
 
-test('type-specific examples are visible without overwriting entered configuration', async () => {
+test('changing signer type clears the previous plugin configuration', async () => {
   const ui = formPage('SIGNER', { supportedTypeKey: 'signerTypes' })
   ui.requests[0].resolve({ data: { data: { signerTypes: ['pkcs12', 'pkcs11'] } } })
   await ui.flush()
-  ui.form.values.conf = 'my unsaved configuration'
   await ui.choose('pkcs12')
-  assert.ok(
-    ui
-      .all()
-      .some((n) => n.type === 'Paragraph' && String(n.props.children).includes('keystore=file:')),
-  )
+  const draft = 'keystore=file:example.p12,password=example,custom=value'
+  ui.form.values.conf = draft
+  await ui.choose('pkcs12')
+  assert.equal(ui.form.values.conf, draft)
   await ui.choose('pkcs11')
-  assert.ok(
-    ui.all().some((n) => n.type === 'Paragraph' && String(n.props.children).includes('module=')),
-  )
-  assert.ok(
-    !ui
-      .all()
-      .some((n) => n.type === 'Paragraph' && String(n.props.children).includes('keystore=file:')),
-  )
-  assert.equal(ui.form.values.conf, 'my unsaved configuration')
+  assert.equal(ui.field('conf').props.children.props.type, 'pkcs11')
+  assert.equal(ui.form.values.conf, undefined)
+  await ui.choose('pkcs12')
+  assert.equal(ui.form.values.conf, undefined)
 })

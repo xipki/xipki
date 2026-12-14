@@ -1,5 +1,8 @@
 {
-  "· Resource:": "· 资源：",
+  "HTTP method": "HTTP 方法",
+  "Source IP": "来源 IP",
+  "Time range": "时间范围",
+  "Unable to load audit events": "无法加载审计事件",
   "Action": "操作",
   "Action (exact match)": "操作（精确匹配）",
   "Add DB Schema": "添加数据库参数",
@@ -53,5 +56,12 @@
   "Unlock": "解锁",
   "Updated": "已更新",
   "User": "用户",
-  "Value": "值"
+  "Value": "值",
+  "Copy": "复制",
+  "Copied": "已复制",
+  "Reset": "重置",
+  "Event ID": "事件 ID",
+  "Exact resource type": "精确匹配资源类型",
+  "Exact resource ID": "精确匹配资源 ID",
+  "Not recorded for this event": "此事件未记录该字段"
 }

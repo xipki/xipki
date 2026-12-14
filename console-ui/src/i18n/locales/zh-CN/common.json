@@ -63,7 +63,7 @@
   "Edit {name}": "编辑 {name}",
   "Enter name": "请输入名称",
   "Enter type": "请输入类型",
-  "Enter your current password to confirm this sensitive operation.": "请输入当前登录密码，确认本次敏感操作。",
+  "Enter your own password to confirm the password reset.": "请输入你自己的登录密码，以确认重置该用户的密码。",
   "Existing configuration is preserved unless you explicitly replace it. Enter the complete new configuration, including any required secrets.": "未明确选择替换时，将保留现有配置。替换时请填写完整的新配置，包括所需的密钥或密码。",
   "Explicit risk confirmation required": "请明确确认高风险权限或启停变更",
   "failed": "失败",

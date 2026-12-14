@@ -93,5 +93,12 @@
   "Within validity period": "有效期内",
   "Valid From (ISO UTC)": "有效期开始时间（ISO UTC）",
   "Valid To": "有效期结束时间",
-  "Valid To (ISO UTC)": "有效期结束时间（ISO UTC）"
+  "Valid To (ISO UTC)": "有效期结束时间（ISO UTC）",
+  "Paste PEM": "粘贴 PEM",
+  "Select file": "选择文件",
+  "Click or drag a CSR file here": "点击选择或拖入 CSR 文件",
+  "PEM or DER, up to 2 MiB": "支持 PEM、DER 格式，最大 2 MiB",
+  "Paste a CSR or select a file": "请粘贴 CSR 或选择文件",
+  "Paste one PEM certificate request including the BEGIN and END lines": "请粘贴一份 PEM 格式的 CSR，包含完整的 BEGIN 和 END 行",
+  "Unable to read the CSR file": "无法读取 CSR 文件"
 }

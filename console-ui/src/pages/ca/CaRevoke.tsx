@@ -6,7 +6,6 @@ import { useI18n } from '../../i18n'
 import { useState } from 'react'
 import { Form, Input, Modal, Select } from 'antd'
 import { caApi } from '../../api/ca'
-import { useReauthentication } from '../../components/Reauthentication'
 
 export default function CaRevoke({
   name,
@@ -18,7 +17,6 @@ export default function CaRevoke({
   onSaved: () => void
 }) {
   const { t } = useI18n()
-  const { authorize, dialog } = useReauthentication()
   const [form] = Form.useForm()
   const [busy, setBusy] = useState(false)
   async function submit() {
@@ -36,18 +34,7 @@ export default function CaRevoke({
   }
   return (
     <>
-      <Modal
-        open
-        title={t('Revoke CA')}
-        onOk={() => {
-          void form
-            .validateFields()
-            .then(() => authorize(t('Revoke CA'), submit))
-            .catch(() => {})
-        }}
-        confirmLoading={busy}
-        onCancel={onClose}
-      >
+      <Modal open title={t('Revoke CA')} onOk={submit} confirmLoading={busy} onCancel={onClose}>
         <Form form={form} layout="vertical" initialValues={{ reason: 'unspecified' }}>
           <Form.Item name="reason" label={t('Reason')} rules={[{ required: true }]}>
             <Select
@@ -69,7 +56,6 @@ export default function CaRevoke({
           </Form.Item>
         </Form>
       </Modal>
-      {dialog}
     </>
   )
 }

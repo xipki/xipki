@@ -135,15 +135,6 @@ function caForm(page = 'edit', locale = 'en-US') {
     if (id === './CaConfigFields') return fields
     if (id === './CaKeyFields') return { default: 'CaKeyFields' }
     if (id === '../../auth') return { useCan: () => () => true }
-    if (id === '../../components/Reauthentication')
-      return {
-        useReauthentication: () => ({
-          authorize: (_, run) => {
-            void run()
-          },
-          dialog: null,
-        }),
-      }
     if (id === './ca-config-policy') return { configurationChanges }
     throw new Error(`Unexpected dependency ${id}`)
   }, exports)

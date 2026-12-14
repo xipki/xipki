@@ -88,7 +88,7 @@ export function useReauthentication(resource?: string) {
         <Alert
           type="info"
           showIcon
-          message={t('Enter your current password to confirm this sensitive operation.')}
+          message={t('Enter your own password to confirm the password reset.')}
           style={{ marginBottom: 16 }}
         />
         <Input.Password

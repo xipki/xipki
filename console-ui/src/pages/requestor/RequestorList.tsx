@@ -9,13 +9,11 @@ import EntityCrudPage from '../../components/EntityCrudPage'
 import { requestorApi } from '../../api/entities'
 import { caApi } from '../../api/ca'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import { errorMessage, type CaSummary, type FormValues } from '../../types/api'
 
 const RequestorList: React.FC = () => {
   const { t } = useI18n()
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [name, setName] = useState<string | null>(null)
   const [caNames, setCaNames] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
@@ -85,14 +83,7 @@ const RequestorList: React.FC = () => {
         }}
         onOk={() => form.submit()}
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) =>
-            authorize(t('Confirm external client access change'), () => bind(values))
-          }
-          initialValues={{ profiles: 'all' }}
-        >
+        <Form form={form} layout="vertical" onFinish={bind} initialValues={{ profiles: 'all' }}>
           <Form.Item name="ca" label="CA" rules={[{ required: true }]}>
             <Select options={caNames.map((value) => ({ value }))} />
           </Form.Item>
@@ -122,7 +113,6 @@ const RequestorList: React.FC = () => {
           </Form.Item>
         </Form>
       </Modal>
-      {dialog}
     </>
   )
 }

@@ -22,7 +22,6 @@ import {
 import { profileApi, publisherApi, requestorApi } from '../../api/entities'
 import { useCan } from '../../auth'
 import api from '../../api/client'
-import { useReauthentication } from '../../components/Reauthentication'
 import type { CaResource } from '../../access-policy'
 import { errorMessage, type EntityPayload, type FormValues } from '../../types/api'
 
@@ -79,7 +78,6 @@ export default function CaAssociations({
   const canBind = (kind: Kind) =>
     allowed(kind, 'BIND') && (kind !== 'requestor' || allowed(kind, 'ACCESS_UPDATE'))
   const visibilityKey = visibleKinds.join(',')
-  const { authorize, dialog } = useReauthentication()
   const [relations, setRelations] = useState<Record<Kind, AssociationRow[]>>({
     profile: [],
     requestor: [],
@@ -293,11 +291,7 @@ export default function CaAssociations({
                             ca: caName,
                           })}
                           description={t('The global entity will be kept.')}
-                          onConfirm={() =>
-                            kind === 'requestor'
-                              ? authorize(t('Unbind'), () => unbind(kind, rowName(row, nameField)))
-                              : unbind(kind, rowName(row, nameField))
-                          }
+                          onConfirm={() => unbind(kind, rowName(row, nameField))}
                         >
                           <Button size="small" danger disabled={saving}>
                             {t('Unbind')}
@@ -331,15 +325,7 @@ export default function CaAssociations({
         onOk={() => form.submit()}
         destroyOnClose
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) =>
-            editor?.kind === 'requestor'
-              ? authorize(t('Confirm external client access change'), () => save(values))
-              : save(values)
-          }
-        >
+        <Form form={form} layout="vertical" onFinish={save}>
           {!editor?.editing && (
             <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}>
               <Select
@@ -403,7 +389,6 @@ export default function CaAssociations({
           )}
         </Form>
       </Modal>
-      {dialog}
     </Space>
   )
 }

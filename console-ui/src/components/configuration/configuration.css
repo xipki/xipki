@@ -1,0 +1,93 @@
+/* Copyright (c) 2026 xipki. All rights reserved.
+ * License Apache License 2.0
+ * Author: palos.chen@trustasia.com
+ */
+/* Copyright (c) 2026 trustasia-com. All rights reserved. */
+
+.configuration-editor {
+  container-type: inline-size;
+}
+.configuration-editor > .ant-alert,
+.configuration-editor > .ant-segmented {
+  margin-bottom: 12px;
+}
+.configuration-editor textarea {
+  font-family: ui-monospace, monospace;
+}
+.configuration-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+.configuration-fields .ant-form-item {
+  margin-bottom: 4px;
+  min-width: 0;
+}
+.configuration-fields .ant-input-number,
+.configuration-fields .ant-select {
+  width: 100%;
+}
+.configuration-wide,
+.configuration-add {
+  width: 100%;
+  grid-column: 1 / -1;
+}
+.configuration-checkboxes {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: 6px;
+  background: var(--ant-color-bg-container, #fff);
+}
+.configuration-checkboxes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+.configuration-checkboxes .ant-checkbox-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.configuration-checkboxes .ant-checkbox-wrapper {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.configuration-checkboxes-custom {
+  width: 100%;
+  margin-top: 10px;
+}
+.configuration-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  margin-bottom: 12px;
+}
+.configuration-row-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 560px) {
+  .configuration-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.configuration-field {
+  min-width: 0;
+}
+.configuration-field:focus-visible,
+.configuration-wide:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 3px;
+}
