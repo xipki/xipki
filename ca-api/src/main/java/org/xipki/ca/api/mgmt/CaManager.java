@@ -657,6 +657,9 @@ public interface CaManager {
    *        Profile name of the root CA certificate. Must not be {@code null}.
    * @param subject
    *        Subject. Must not be {@code null}.
+   * @param subjectAltNames
+   *        Entries of the extension SubjectAltName, e.g. [dns]ca.example.com.
+   *        May be {@code null}.
    * @param serialNumber
    *        Serial number. {@code null}: lets CA choose the serial number;
    *        fixed serialnumber: decimal or heximal (beginning with 0x) number;
@@ -670,7 +673,7 @@ public interface CaManager {
    *          if error occurs.
    */
   X509Cert generateRootCa(
-      CaEntry caEntry, String certprofileName, String subject,
+      CaEntry caEntry, String certprofileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter)
       throws CaMgmtException;
 

@@ -718,6 +718,8 @@ public abstract class MgmtRequest extends MgmtMessage {
 
     private final String subject;
 
+    private List<String> subjectAltNames;
+
     private String serialNumber;
 
     private Instant notBefore;
@@ -740,6 +742,14 @@ public abstract class MgmtRequest extends MgmtMessage {
 
     public String subject() {
       return subject;
+    }
+
+    public List<String> subjectAltNames() {
+      return subjectAltNames;
+    }
+
+    public void setSubjectAltNames(List<String> subjectAltNames) {
+      this.subjectAltNames = subjectAltNames;
     }
 
     public String serialNumber() {
@@ -772,6 +782,7 @@ public abstract class MgmtRequest extends MgmtMessage {
       ret.put("caEntry", caEntry.toCodec());
       ret.put("profileName", profileName);
       ret.put("subject", subject);
+      ret.putStrings("subjectAltNames", subjectAltNames);
       ret.put("serialNumber", serialNumber);
       ret.put("notBefore", notBefore);
       ret.put("notAfter",  notAfter);
@@ -782,6 +793,7 @@ public abstract class MgmtRequest extends MgmtMessage {
       GenerateRootCa ret = new GenerateRootCa( CaEntry.parse(json.getNnMap("caEntry")),
           json.getNnString("profileName"), json.getNnString("subject"));
 
+      ret.setSubjectAltNames(json.getStringList("subjectAltNames"));
       ret.setSerialNumber(json.getString("serialNumber"));
       ret.setNotBefore(json.getInstant("notBefore"));
       ret.setNotAfter(json.getInstant("notAfter"));

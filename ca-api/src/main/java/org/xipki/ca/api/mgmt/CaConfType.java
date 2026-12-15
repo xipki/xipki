@@ -595,6 +595,8 @@ public class CaConfType {
 
     private final String subject;
 
+    private List<String> subjectAltNames;
+
     private String profile;
 
     private String serialNumber;
@@ -609,6 +611,14 @@ public class CaConfType {
 
     public String subject() {
       return subject;
+    }
+
+    public List<String> subjectAltNames() {
+      return subjectAltNames;
+    }
+
+    public void setSubjectAltNames(List<String> subjectAltNames) {
+      this.subjectAltNames = subjectAltNames;
     }
 
     public String profile() {
@@ -647,6 +657,7 @@ public class CaConfType {
     public JsonMap toCodec() {
       JsonMap map = new JsonMap();
       map.put("subject", subject);
+      map.putStrings("subjectAltNames", subjectAltNames);
       map.put("profile", profile);
       map.put("serialNumber", serialNumber);
       map.put("notBefore", notBefore);
@@ -656,6 +667,7 @@ public class CaConfType {
 
     public static GenSelfIssued parse(JsonMap json) throws CodecException {
       GenSelfIssued ret = new GenSelfIssued(json.getNnString("subject"));
+      ret.setSubjectAltNames(json.getStringList("subjectAltNames"));
       ret.setProfile(json.getString("profile"));
       ret.setSerialNumber(json.getString("serialNumber"));
       ret.notBefore(json.getString("notBefore"));

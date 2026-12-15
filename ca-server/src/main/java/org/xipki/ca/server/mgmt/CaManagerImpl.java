@@ -1342,9 +1342,9 @@ public class CaManagerImpl implements CaManager, Closeable {
 
   @Override
   public X509Cert generateRootCa(
-      CaEntry caEntry, String profileName, String subject,
+      CaEntry caEntry, String profileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter) throws CaMgmtException {
-    return ca2Manager.generateRootCa(caEntry, profileName, subject,
+    return ca2Manager.generateRootCa(caEntry, profileName, subject, subjectAltNames,
         serialNumber, notBefore, notAfter, certstore);
   }
 

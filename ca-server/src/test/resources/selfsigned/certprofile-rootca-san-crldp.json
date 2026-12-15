@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "category": "A",
+    "details": "certprofile rootca with SubjectAltName, CRLDistributionPoints and FreshestCRL"
+  },
+  "certLevel": "RootCA",
+  "maxSize": 8400,
+  "validity": "10y",
+  "notBeforeTime": "current",
+  "keyAlgorithms": [
+    "P256"
+  ],
+  "subject": [
+    {
+      "type": "country",
+      "minOccurs": 0
+    },
+    {
+      "type": "organization"
+    },
+    {
+      "type": "organizationalUnit",
+      "minOccurs": 0
+    },
+    {
+      "type": "serialNumber",
+      "minOccurs": 0
+    },
+    {
+      "type": "commonName"
+    }
+  ],
+  "extensions": [
+    {
+      "type": "SubjectKeyIdentifier",
+      "required": true
+    },
+    {
+      "type": "BasicConstraints",
+      "required": true,
+      "critical": true
+    },
+    {
+      "type": "KeyUsage",
+      "required": true,
+      "critical": true,
+      "inRequest": "optional",
+      "keyUsage": {
+        "usages": [
+          {
+            "required": [
+              "cRLSign",
+              "keyCertSign"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "SubjectAlternativeName",
+      "required": true,
+      "inRequest": "required",
+      "subjectAltName": {
+        "modes": [
+          "DNSName",
+          "uri"
+        ]
+      }
+    },
+    {
+      "type": "AuthorityInfoAccess",
+      "required": true,
+      "authorityInfoAccess": {
+        "includeCaIssuers": false,
+        "includeOcsp": true
+      }
+    },
+    {
+      "type": "CRLDistributionPoints",
+      "required": true
+    },
+    {
+      "type": "FreshestCRL",
+      "required": true
+    }
+  ]
+}

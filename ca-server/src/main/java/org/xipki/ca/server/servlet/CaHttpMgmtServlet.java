@@ -237,7 +237,7 @@ class CaHttpMgmtServlet {
           MgmtRequest.GenerateRootCa req = MgmtRequest.GenerateRootCa.parse(nonNullReq(json));
 
           X509Cert cert = caManager.generateRootCa(req.caEntry(),
-              req.profileName(), req.subject(),
+              req.profileName(), req.subject(), req.subjectAltNames(),
               req.serialNumber(), req.notBefore(), req.notAfter());
           resp = toByteArray(cert);
           break;

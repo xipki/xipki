@@ -212,8 +212,8 @@ public class CaConf {
                 : DateUtil.parseUtcTimeyyyyMMddhhmmss(gsi.notBefore());
             Instant notAfter = gsi.notAfter() == null ? null
                 : DateUtil.parseUtcTimeyyyyMMddhhmmss(gsi.notAfter());
-            genSelfIssued = new GenSelfIssued(gsi.profile(),
-                gsi.subject(), gsi.serialNumber(), notBefore, notAfter);
+            genSelfIssued = new GenSelfIssued(gsi.profile(), gsi.subject(),
+                gsi.subjectAltNames(), gsi.serialNumber(), notBefore, notAfter);
           }
 
           caEntry = new CaEntry(ci.base(), new NameId(null, name),
@@ -451,16 +451,19 @@ public class CaConf {
 
     private final String subject;
 
+    private final List<String> subjectAltNames;
+
     private final String serialNumber;
 
     private final Instant notBefore;
 
     private final Instant notAfter;
 
-    public GenSelfIssued(String profile, String subject, String serialNumber,
-                        Instant notBefore, Instant notAfter) {
+    public GenSelfIssued(String profile, String subject, List<String> subjectAltNames,
+                         String serialNumber, Instant notBefore, Instant notAfter) {
       this.profile = Args.notBlank(profile, "profile");
       this.subject = Args.notBlank(subject, "subject");
+      this.subjectAltNames = subjectAltNames;
       this.serialNumber = serialNumber;
       this.notBefore    = notBefore;
       this.notAfter     = notAfter;
@@ -472,6 +475,10 @@ public class CaConf {
 
     public String subject() {
       return subject;
+    }
+
+    public List<String> subjectAltNames() {
+      return subjectAltNames;
     }
 
     public String serialNumber() {

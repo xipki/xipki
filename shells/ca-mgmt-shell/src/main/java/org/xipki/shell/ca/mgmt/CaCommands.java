@@ -305,6 +305,20 @@ public class CaCommands {
     @Option(names = "--subject", required = true, description = "subject")
     private String subject;
 
+    @Option(names = {"--subject-alt-name", "--san"}, description = {
+        "subjectAltName entry in the form [tag]value, may be repeated. Tags:",
+        "  [0] or [othername]: oid=value, value prefixed optionally with",
+        "      printablestring: or utf8string: (default)",
+        "  [1], [email] or [rfc822]: e-mail address",
+        "  [2], [dns] or [dnsname]: DNS name",
+        "  [4] or [dirname]: X.500 name, e.g. CN=ca,O=example",
+        "  [5] or [edi]: nameAssigner=partyName (nameAssigner may be empty)",
+        "  [6] or [uri]: URI",
+        "  [7], [ip] or [ipaddress]: IP address",
+        "  [8], [rid] or [registeredid]: OID",
+        "e.g. [dns]ca.example.com"})
+    private List<String> subjectAltNames;
+
     @Option(names = "--profile", required = true, description = "profile name")
     @Completion(CaCompleters.ProfileNameCompleter.class)
     private String profileName;
@@ -330,8 +344,9 @@ public class CaCommands {
     public void run() {
       try {
         CaEntry caEntry = getCaEntry();
-        X509Cert cert = client().generateRootCa(caEntry, profileName, subject, serialNumber,
-                          CaMgmtUtil.parseDate(notBeforeS), CaMgmtUtil.parseDate(notAfterS));
+        X509Cert cert = client().generateRootCa(caEntry, profileName, subject,
+            subjectAltNames, serialNumber,
+            CaMgmtUtil.parseDate(notBeforeS), CaMgmtUtil.parseDate(notAfterS));
         saveVerbose("saved certificate to file", outFile, encodeCert(cert.getEncoded(),
             outform));
       } catch (Exception ex) {

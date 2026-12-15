@@ -492,7 +492,7 @@ class Ca2Manager {
   } // method getX509Ca
 
   X509Cert generateRootCa(
-      CaEntry caEntry, String profileName, String subject,
+      CaEntry caEntry, String profileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter, CertStore certstore)
       throws CaMgmtException {
     assertMasterModeAndSetuped();
@@ -513,7 +513,8 @@ class Ca2Manager {
     try {
       caCert = SelfSignedCertBuilder.generateSelfSigned(manager.securityFactory,
           base.signerType(), caEntry.signerConf(), certprofile,
-          subject, serialNumber, notBefore, notAfter);
+          subject, subjectAltNames, base.caUris(), base.extraControl(),
+          serialNumber, notBefore, notAfter);
     } catch (OperationException | InvalidConfException ex) {
       throw new CaMgmtException(ex.getClass().getName() + ": " + ex.getMessage(), ex);
     }

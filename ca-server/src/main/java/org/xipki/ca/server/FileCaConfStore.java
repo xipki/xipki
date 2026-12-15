@@ -465,8 +465,8 @@ public class FileCaConfStore implements CaConfStore {
             : DateUtil.parseUtcTimeyyyyMMddhhmmss(gsi.notBefore());
         Instant notAfter = gsi.notAfter() == null ? null
             : DateUtil.parseUtcTimeyyyyMMddhhmmss(gsi.notAfter());
-        CaConf.GenSelfIssued genSelfIssued = new CaConf.GenSelfIssued(
-            gsi.profile(), gsi.subject(), gsi.serialNumber(), notBefore, notAfter);
+        CaConf.GenSelfIssued genSelfIssued = new CaConf.GenSelfIssued(gsi.profile(),
+            gsi.subject(), gsi.subjectAltNames(), gsi.serialNumber(), notBefore, notAfter);
 
         IdentifiedCertprofile certprofile;
         try {
@@ -485,7 +485,8 @@ public class FileCaConfStore implements CaConfStore {
         try {
           cert = SelfSignedCertBuilder.generateSelfSigned(securityFactory,
               ci.base().signerType(), signerConf, certprofile,
-              genSelfIssued.subject(), genSelfIssued.serialNumber(),
+              genSelfIssued.subject(), genSelfIssued.subjectAltNames(),
+              ci.base().caUris(), ci.base().extraControl(), genSelfIssued.serialNumber(),
               genSelfIssued.notBefore(), genSelfIssued.notAfter());
         } catch (OperationException ex) {
           throw new CaMgmtException(ex.getClass().getName() + ": " + ex.getMessage(), ex);

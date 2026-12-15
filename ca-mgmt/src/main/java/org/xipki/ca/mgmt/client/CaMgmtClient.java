@@ -625,10 +625,11 @@ public class CaMgmtClient implements CaManager {
 
   @Override
   public X509Cert generateRootCa(
-      CaEntry caEntry, String certprofileName, String subject,
+      CaEntry caEntry, String certprofileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter) throws CaMgmtException {
     MgmtRequest.GenerateRootCa req = new MgmtRequest.GenerateRootCa(
         caEntry, certprofileName, subject);
+    req.setSubjectAltNames(subjectAltNames);
     req.setSerialNumber(serialNumber);
     req.setNotBefore(notBefore);
     req.setNotAfter(notAfter);

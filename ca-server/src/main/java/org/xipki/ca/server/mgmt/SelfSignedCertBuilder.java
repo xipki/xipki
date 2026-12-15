@@ -4,11 +4,14 @@
 package org.xipki.ca.server.mgmt;
 
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.Extensions;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.ca.api.CaUris;
 import org.xipki.ca.api.PublicCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.profile.ExtensionValues;
@@ -19,6 +22,7 @@ import org.xipki.ca.server.IdentifiedCertprofile;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.SignAlgo;
 import org.xipki.security.exception.BadCertTemplateException;
+import org.xipki.security.exception.BadInputException;
 import org.xipki.security.exception.ErrorCode;
 import org.xipki.security.exception.OperationException;
 import org.xipki.security.exception.XiSecurityException;
@@ -56,9 +60,29 @@ public class SelfSignedCertBuilder {
   private SelfSignedCertBuilder() {
   }
 
+  /**
+   * Generates a self-signed certificate.
+   *
+   * @param securityFactory the security factory.
+   * @param signerType the signer type.
+   * @param signerConf the signer configuration.
+   * @param certprofile the certificate profile, must be of level RootCA.
+   * @param subject the requested subject.
+   * @param subjectAltNames the requested subjectAltName entries, may be {@code null}.
+   * @param caUris the CA URIs (for the extensions AIA, CRLDistributionPoints and
+   *        FreshestCRL), may be {@code null}.
+   * @param extraControl extra control of the CA, may be {@code null}.
+   * @param serialNumber the serial number, may be {@code null}.
+   * @param notBefore the notBefore, may be {@code null}.
+   * @param notAfter the notAfter, may be {@code null}.
+   * @return the generated certificate.
+   * @throws OperationException if the certificate could not be generated.
+   * @throws InvalidConfException if the configuration is invalid.
+   */
   public static X509Cert generateSelfSigned(
       SecurityFactory securityFactory, String signerType, String signerConf,
-      IdentifiedCertprofile certprofile, String subject, String serialNumber,
+      IdentifiedCertprofile certprofile, String subject, List<String> subjectAltNames,
+      CaUris caUris, ConfPairs extraControl, String serialNumber,
       Instant notBefore, Instant notAfter) throws OperationException, InvalidConfException {
     Args.notNull(securityFactory, "securityFactory");
     Args.notBlank(signerType, "signerType");
@@ -116,12 +140,13 @@ public class SelfSignedCertBuilder {
       throw new OperationException(ErrorCode.SYSTEM_FAILURE, ex);
     }
 
-    return generateCertificate(signer, certprofile, subject,
-        serialOfThisCert, notBefore, notAfter);
+    return generateCertificate(signer, certprofile, subject, subjectAltNames,
+        caUris, extraControl, serialOfThisCert, notBefore, notAfter);
   }
 
   private static X509Cert generateCertificate(
       ConcurrentSigner signer, IdentifiedCertprofile certprofile, String subject,
+      List<String> subjectAltNames, CaUris caUris, ConfPairs extraControl,
       BigInteger serialNumber, Instant notBefore, Instant notAfter) throws OperationException {
     SubjectPublicKeyInfo publicKeyInfo;
 
@@ -141,6 +166,17 @@ public class SelfSignedCertBuilder {
     }
 
     X500Name requestedSubject = new X500Name(subject);
+
+    Extensions requestedExtensions = null;
+    if (CollectionUtil.isNotEmpty(subjectAltNames)) {
+      try {
+        Extension sanExtn = X509Util.createExtnSubjectAltName(subjectAltNames, false);
+        requestedExtensions = new Extensions(sanExtn);
+      } catch (BadInputException ex) {
+        throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
+            "invalid subjectAltNames: " + ex.getMessage());
+      }
+    }
 
     SubjectInfo subjectInfo;
     // subject
@@ -175,12 +211,12 @@ public class SelfSignedCertBuilder {
     try {
       byte[] ski = certprofile.getSubjectKeyIdentifier(publicKeyInfo);
       PublicCaInfo publicCaInfo = new PublicCaInfo(grantedSubject,
-          grantedSubject, serialNumber, null, ski, null, null);
+          grantedSubject, serialNumber, null, ski, caUris, extraControl);
 
       Signer signer0 = signer.borrowSigner();
 
       ExtensionValues extensionTuples = certprofile.getExtensions(
-          requestedSubject, grantedSubject, null, publicKeyInfo,
+          requestedSubject, grantedSubject, requestedExtensions, publicKeyInfo,
           publicCaInfo, null, notBefore, notAfter);
 
         X509v3CertificateBuilder certBuilder = new X509v3CertificateBuilder(

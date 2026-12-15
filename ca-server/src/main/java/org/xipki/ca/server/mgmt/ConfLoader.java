@@ -243,7 +243,8 @@ class ConfLoader {
         } else {
           if (genSelfIssued != null) {
             manager.generateRootCa(caEntry, genSelfIssued.profile(), genSelfIssued.subject(),
-                genSelfIssued.serialNumber(), genSelfIssued.notBefore(), genSelfIssued.notAfter());
+                genSelfIssued.subjectAltNames(), genSelfIssued.serialNumber(),
+                genSelfIssued.notBefore(), genSelfIssued.notAfter());
             LOG.info("generated root CA {}", caName);
           } else {
             try {

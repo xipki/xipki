@@ -34,6 +34,12 @@ See also <https://github.com/xipki/xipki/releases>
     configured. countryOfLegislation must be an ISO 3166 alpha-2 country code or 'EU'.
   - QcPSB in the request is validated before issuing, also if the extension
     QCStatements is copied from the request.
+- xipki-ca (root CA)
+  - Fixed: self-signed root CA certificates could not contain the extensions
+    SubjectAltName and CRLDistributionPoints. The extensions AuthorityInfoAccess,
+    CRLDistributionPoints and FreshestCRL now use the CA URIs of the CA. The
+    SubjectAltName entries are specified with the option --san of the command gen-rootca,
+    or the field subjectAltNames of genSelfIssued in the CA configuration.
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
