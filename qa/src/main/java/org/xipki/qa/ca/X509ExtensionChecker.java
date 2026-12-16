@@ -366,16 +366,15 @@ class X509ExtensionChecker {
 
   void checkExtnIssuerAltNames(
       StringBuilder failureMsg, byte[] extensionValue, IssuerInfo issuerInfo) {
-    byte[] caSubjectAltExtensionValue =
-        issuerInfo.getCert().getExtensionCoreValue(OIDs.Extn.subjectAlternativeName);
-    if (caSubjectAltExtensionValue == null) {
+    byte[] expected = issuerInfo.getSubjectAltNames();
+    if (expected == null) {
       failureMsg.append("issuerAlternativeName is present but expected 'none'; ");
       return;
     }
 
-    if (!Arrays.equals(caSubjectAltExtensionValue, extensionValue)) {
+    if (!Arrays.equals(expected, extensionValue)) {
       addViolation(failureMsg, "issuerAltNames",
-          Hex.encode(extensionValue), Hex.encode(caSubjectAltExtensionValue));
+          Hex.encode(extensionValue), Hex.encode(expected));
     }
   } // method checkExtnIssuerAltNames
 

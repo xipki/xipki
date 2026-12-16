@@ -73,6 +73,8 @@ public class QaconfType {
 
     private List<String> deltaCrlUrls;
 
+    private List<String> subjectAltNames;
+
     public Issuer(String name, FileOrBinary cert) {
       this.name = Args.notBlank(name, "name");
       this.cert = Args.notNull(cert, "cert");
@@ -134,6 +136,23 @@ public class QaconfType {
       this.deltaCrlUrls = deltaCrlUrls;
     }
 
+    /**
+     * Returns the SubjectAltName entries of the issuer in the form [tag]value, as
+     * configured in the extraControl of the CA. If empty, the extension SubjectAltName
+     * of the issuer certificate is used.
+     * @return the SubjectAltName entries, never {@code null}.
+     */
+    public List<String> getSubjectAltNames() {
+      if (subjectAltNames == null) {
+        subjectAltNames = new LinkedList<>();
+      }
+      return subjectAltNames;
+    }
+
+    public void setSubjectAltNames(List<String> subjectAltNames) {
+      this.subjectAltNames = subjectAltNames;
+    }
+
     public String getName() {
       return name;
     }
@@ -146,6 +165,7 @@ public class QaconfType {
       ret.setOcspUrls(json.getStringList("ocspUrls"));
       ret.setCrlUrls(json.getStringList("crlUrls"));
       ret.setDeltaCrlUrls(json.getStringList("deltaCrlUrls"));
+      ret.setSubjectAltNames(json.getStringList("subjectAltNames"));
       return ret;
     }
 

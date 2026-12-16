@@ -15,6 +15,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.ca.api.CertificateInfo;
 import org.xipki.ca.api.NameId;
+import org.xipki.ca.api.PublicCaInfo;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaProfileEntry;
 import org.xipki.ca.api.mgmt.CaStatus;
@@ -40,6 +42,7 @@ import org.xipki.ca.server.IdentifiedCertprofile;
 import org.xipki.ca.server.X509Ca;
 import org.xipki.security.OIDs;
 import org.xipki.security.SecurityFactory;
+import org.xipki.security.exception.BadInputException;
 import org.xipki.security.exception.ErrorCode;
 import org.xipki.security.exception.OperationException;
 import org.xipki.security.exception.XiSecurityException;
@@ -52,6 +55,7 @@ import org.xipki.security.sign.ConcurrentSigner;
 import org.xipki.security.sign.SignerConf;
 import org.xipki.security.util.X509Util;
 import org.xipki.util.codec.Args;
+import org.xipki.util.conf.ConfPairs;
 import org.xipki.util.conf.InvalidConfException;
 import org.xipki.util.datasource.DataAccessException;
 import org.xipki.util.extra.audit.AuditEvent;
@@ -285,6 +289,7 @@ class Ca2Manager {
     }
 
     BaseCaInfo base = caEntry.base();
+    checkExtraControl(base.extraControl());
 
     try {
       List<CaSignerConf> signerConfs = CaEntry.splitCaSignerConfs(caEntry.signerConf());
@@ -325,11 +330,30 @@ class Ca2Manager {
 
     entry.ident().setId(ident.id());
 
+    String extraControl = entry.extraControl();
+    if (extraControl != null && !CaManager.NULL.equalsIgnoreCase(extraControl)) {
+      checkExtraControl(new ConfPairs(extraControl));
+    }
+
     CaInfo caInfo0 = manager.caInfos.get(name);
     manager.caConfStore.changeCa(entry, caInfo0.caEntry().base(), manager.securityFactory);
 
     createAndStartCA(name);
   } // method changeCa
+
+  /**
+   * Checks the extraControl of a CA, e.g. the SubjectAltName of the CA.
+   * @param extraControl the extraControl, may be {@code null}.
+   * @throws CaMgmtException if the extraControl is invalid.
+   */
+  static void checkExtraControl(ConfPairs extraControl) throws CaMgmtException {
+    try {
+      PublicCaInfo.parseSubjectAltName(extraControl);
+    } catch (BadInputException ex) {
+      throw new CaMgmtException("invalid extraControl "
+          + PublicCaInfo.EXTRA_CONTROL_SAN + ": " + ex.getMessage(), ex);
+    }
+  }
 
   private void createAndStartCA(String caName) throws CaMgmtException {
     if (createCa(caName)) {
@@ -508,6 +532,8 @@ class Ca2Manager {
     if (certprofile == null) {
       throw new CaMgmtException("unknown certprofile " + profileName);
     }
+
+    checkExtraControl(base.extraControl());
 
     X509Cert caCert;
     try {

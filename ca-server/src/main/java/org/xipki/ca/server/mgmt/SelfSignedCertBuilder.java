@@ -6,6 +6,7 @@ package org.xipki.ca.server.mgmt;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.Extensions;
+import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
@@ -14,11 +15,13 @@ import org.slf4j.LoggerFactory;
 import org.xipki.ca.api.CaUris;
 import org.xipki.ca.api.PublicCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
+import org.xipki.ca.api.profile.ExtensionValue;
 import org.xipki.ca.api.profile.ExtensionValues;
 import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.api.profile.ctrl.SubjectInfo;
 import org.xipki.ca.server.CaUtil;
 import org.xipki.ca.server.IdentifiedCertprofile;
+import org.xipki.security.OIDs;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.SignAlgo;
 import org.xipki.security.exception.BadCertTemplateException;
@@ -99,6 +102,13 @@ public class SelfSignedCertBuilder {
       throw new IllegalArgumentException("certprofile is not of level " + CertLevel.RootCA);
     }
 
+    try {
+      PublicCaInfo.parseSubjectAltName(extraControl);
+    } catch (BadInputException ex) {
+      throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE, "invalid extraControl "
+          + PublicCaInfo.EXTRA_CONTROL_SAN + ": " + ex.getMessage());
+    }
+
     if (StringUtil.orEqualsIgnoreCase(signerType, "PKCS12", "JCEKS")) {
       ConfPairs keyValues = new ConfPairs(signerConf);
       Optional.ofNullable(keyValues.value("keystore")).orElseThrow(() ->
@@ -168,10 +178,12 @@ public class SelfSignedCertBuilder {
     X500Name requestedSubject = new X500Name(subject);
 
     Extensions requestedExtensions = null;
+    GeneralNames requestedSan = null;
     if (CollectionUtil.isNotEmpty(subjectAltNames)) {
       try {
         Extension sanExtn = X509Util.createExtnSubjectAltName(subjectAltNames, false);
         requestedExtensions = new Extensions(sanExtn);
+        requestedSan = GeneralNames.getInstance(sanExtn.getParsedValue());
       } catch (BadInputException ex) {
         throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
             "invalid subjectAltNames: " + ex.getMessage());
@@ -210,14 +222,40 @@ public class SelfSignedCertBuilder {
 
     try {
       byte[] ski = certprofile.getSubjectKeyIdentifier(publicKeyInfo);
-      PublicCaInfo publicCaInfo = new PublicCaInfo(grantedSubject,
-          grantedSubject, serialNumber, null, ski, caUris, extraControl);
+      // The issuer is the subject itself. Its SubjectAltName is the one specified for
+      // the root CA (subjectAltNames), and goes to the extensions SubjectAltName and
+      // IssuerAltName, if present in the certprofile. The SAN in the
+      // extraControl is not used here.
+      ConfPairs extraControl0 = extraControl;
+      if (extraControl0 != null
+          && extraControl0.value(PublicCaInfo.EXTRA_CONTROL_SAN) != null) {
+        extraControl0 = extraControl0.copy();
+        extraControl0.removePair(PublicCaInfo.EXTRA_CONTROL_SAN);
+      }
 
-      Signer signer0 = signer.borrowSigner();
+      PublicCaInfo publicCaInfo = new PublicCaInfo(grantedSubject,
+          grantedSubject, serialNumber, requestedSan, ski, caUris, extraControl0);
 
       ExtensionValues extensionTuples = certprofile.getExtensions(
           requestedSubject, grantedSubject, requestedExtensions, publicKeyInfo,
           publicCaInfo, null, notBefore, notAfter);
+
+      ExtensionValue grantedSanValue =
+          extensionTuples.getExtensionValue(OIDs.Extn.subjectAlternativeName);
+      if (grantedSanValue != null) {
+        GeneralNames grantedSan = GeneralNames.getInstance(grantedSanValue.value());
+        if (!grantedSan.equals(requestedSan)) {
+          // the certprofile has changed the SubjectAltName, compute again so that the
+          // IssuerAltName equals the granted SubjectAltName.
+          publicCaInfo = new PublicCaInfo(grantedSubject,
+              grantedSubject, serialNumber, grantedSan, ski, caUris, extraControl0);
+          extensionTuples = certprofile.getExtensions(
+              requestedSubject, grantedSubject, requestedExtensions, publicKeyInfo,
+              publicCaInfo, null, notBefore, notAfter);
+        }
+      }
+
+      Signer signer0 = signer.borrowSigner();
 
         X509v3CertificateBuilder certBuilder = new X509v3CertificateBuilder(
             grantedSubject, serialNumber, Date.from(notBefore), Date.from(notAfter),

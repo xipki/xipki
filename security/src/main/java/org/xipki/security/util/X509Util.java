@@ -684,7 +684,7 @@ public class X509Util {
     return new AccessDescription(accessMethod, location);
   } // method createAccessDescription
 
-  private static GeneralNames createGeneralNames(List<String> taggedValues)
+  public static GeneralNames createGeneralNames(List<String> taggedValues)
       throws BadInputException {
     if (CollectionUtil.isEmpty(taggedValues)) {
       return null;

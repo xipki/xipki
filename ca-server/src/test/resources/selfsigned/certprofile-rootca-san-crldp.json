@@ -68,6 +68,10 @@
       }
     },
     {
+      "type": "IssuerAltName",
+      "required": false
+    },
+    {
       "type": "AuthorityInfoAccess",
       "required": true,
       "authorityInfoAccess": {

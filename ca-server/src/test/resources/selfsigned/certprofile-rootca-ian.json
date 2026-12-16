@@ -1,0 +1,68 @@
+{
+  "metadata": {
+    "category": "A",
+    "details": "certprofile rootca (IACA of ISO/IEC 18013-5) without SubjectAltName, with IssuerAltName and CRLDistributionPoints"
+  },
+  "certLevel": "RootCA",
+  "maxSize": 8400,
+  "validity": "10y",
+  "notBeforeTime": "current",
+  "keyAlgorithms": [
+    "P256"
+  ],
+  "subject": [
+    {
+      "type": "country",
+      "minOccurs": 0
+    },
+    {
+      "type": "organization"
+    },
+    {
+      "type": "organizationalUnit",
+      "minOccurs": 0
+    },
+    {
+      "type": "serialNumber",
+      "minOccurs": 0
+    },
+    {
+      "type": "commonName"
+    }
+  ],
+  "extensions": [
+    {
+      "type": "SubjectKeyIdentifier",
+      "required": true
+    },
+    {
+      "type": "BasicConstraints",
+      "required": true,
+      "critical": true
+    },
+    {
+      "type": "KeyUsage",
+      "required": true,
+      "critical": true,
+      "inRequest": "optional",
+      "keyUsage": {
+        "usages": [
+          {
+            "required": [
+              "cRLSign",
+              "keyCertSign"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "IssuerAltName",
+      "required": true
+    },
+    {
+      "type": "CRLDistributionPoints",
+      "required": true
+    }
+  ]
+}

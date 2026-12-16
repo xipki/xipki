@@ -19,6 +19,7 @@ import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.security.KeySpec;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.SignAlgo;
+import org.xipki.security.exception.ErrorCode;
 import org.xipki.security.exception.OperationException;
 import org.xipki.security.exception.XiSecurityException;
 import org.xipki.security.pkix.CertRevocationInfo;
@@ -87,7 +88,12 @@ public class CaInfo {
     this.selfSigned = cert.isSelfSigned();
 
     BaseCaInfo base = caEntry.base();
-    this.publicCaInfo = new PublicCaInfo(cert, base.caUris(), base.extraControl());
+    try {
+      this.publicCaInfo = new PublicCaInfo(cert, base.caUris(), base.extraControl());
+    } catch (IllegalArgumentException ex) {
+      throw new OperationException(ErrorCode.SYSTEM_FAILURE,
+          "invalid configuration of CA " + caEntry.ident().name() + ": " + ex.getMessage());
+    }
     List<X509Cert> certs = caEntry.certchain();
     this.certchain = certs == null ? Collections.emptyList() : certs;
     this.noNewCertificateAfter = notAfter.minus(base.expirationPeriod(), ChronoUnit.DAYS);

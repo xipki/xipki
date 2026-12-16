@@ -5,6 +5,8 @@ package org.xipki.qa.ca;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.security.exception.BadInputException;
+import org.xipki.security.util.X509Util;
 import org.xipki.util.codec.Args;
 import org.xipki.util.codec.json.JsonMap;
 import org.xipki.util.codec.json.JsonParser;
@@ -90,11 +92,21 @@ public class CaQaSystemManagerImpl implements CaQaSystemManager {
         return false;
       }
 
+      byte[] subjectAltNames = null;
+      if (!issuer.getSubjectAltNames().isEmpty()) {
+        try {
+          subjectAltNames = X509Util.createGeneralNames(issuer.getSubjectAltNames()).getEncoded();
+        } catch (BadInputException | IOException ex) {
+          LogUtil.error(LOG, ex, "invalid subjectAltNames of issuer " + issuer.getName());
+          return false;
+        }
+      }
+
       IssuerInfo issuerInfo;
       try {
         issuerInfo = new IssuerInfo(issuer.getCaIssuerUrls(),
             issuer.getOcspUrls(), issuer.getCrlUrls(),
-            issuer.getDeltaCrlUrls(), certBytes, cutoffNotAfter);
+            issuer.getDeltaCrlUrls(), certBytes, cutoffNotAfter, subjectAltNames);
       } catch (CertificateException ex) {
         LogUtil.error(LOG, ex, "could not parse certificate of issuer " + issuer.getName());
         continue;

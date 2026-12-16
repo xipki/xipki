@@ -19,6 +19,15 @@ See also <https://github.com/xipki/xipki/releases>
     ignored. A certprofile defining a constant value for one of these extensions, or for
     BasicConstraints, KeyUsage, ExtendedKeyUsage, OCSP NoCheck and CertificatePolicies,
     is rejected.
+  - #404: the SubjectAltName of a CA can be configured with the key SAN in the
+    extraControl of the CA, as GeneralName entries in the form [tag]value separated by
+    '|', e.g. `SAN=[uri]https://iaca.example.org|[rfc822]pki@example.org`. It overrides
+    the extension SubjectAltName of the CA certificate, and is used as the IssuerAltName
+    of the certificates issued by the CA (not of the self-signed root CA certificate).
+    This is required for CAs whose certificate has no SubjectAltName but whose
+    certificates need the IssuerAltName, e.g. the IACA of ISO/IEC 18013-5. The value
+    can be specified in the QA configuration with the field subjectAltNames of an
+    issuer.
 - xipki-ca (KeyUsage)
   - Fixed #406: ML-KEM and composite ML-KEM certificates may have only keyEncipherment
     (RFC 9935, draft-ietf-lamps-pq-composite-kem), X25519 and X448 certificates only
@@ -40,6 +49,9 @@ See also <https://github.com/xipki/xipki/releases>
     CRLDistributionPoints and FreshestCRL now use the CA URIs of the CA. The
     SubjectAltName entries are specified with the option --san of the command gen-rootca,
     or the field subjectAltNames of genSelfIssued in the CA configuration.
+    These entries go to the extensions SubjectAltName and IssuerAltName of the root CA
+    certificate, if present in the certprofile; e.g. for the IACA of ISO/IEC 18013-5
+    only to IssuerAltName.
 - xipki-cli (CMP client)
   - certHash in certConf is computed as specified in RFC 9810, section 5.3.18. For
     ML-DSA (SHAKE256) and composite ML-DSA (SHA-512), the field hashAlg is set.
