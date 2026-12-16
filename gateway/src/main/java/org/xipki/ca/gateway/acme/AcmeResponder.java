@@ -160,6 +160,12 @@ public class AcmeResponder {
 
   private final boolean termsOfServicePresent;
 
+  /**
+   * Link header to the terms of service, sent with the error userActionRequired
+   * (RFC 8555, Section 7.3.3), or null if no terms of service are configured.
+   */
+  private final String termsOfServiceLinkHeader;
+
   private final byte[] directoryBytes;
 
   private final String directoryHeader;
@@ -310,6 +316,8 @@ public class AcmeResponder {
     }
 
     this.termsOfServicePresent = StringUtil.isNotBlank(conf.termsOfService());
+    this.termsOfServiceLinkHeader = termsOfServicePresent
+        ? "<" + conf.termsOfService() + ">;rel=\"terms-of-service\"" : null;
     if (termsOfServicePresent) {
       meta.put("termsOfService", conf.termsOfService());
     }
@@ -435,6 +443,9 @@ public class AcmeResponder {
         Problem problem = new Problem(ex.acmeError().qualifiedCode(), ex.acmeDetail(), null,
             algorithms);
         resp = buildProblemResp(ex.httpError(), problem);
+        if (ex.acmeError() == AcmeError.userActionRequired && termsOfServiceLinkHeader != null) {
+          resp.putHeader(HDR_LINK, termsOfServiceLinkHeader);
+        }
       } catch (DataAccessException | CodecException | AcmeSystemException ex) {
         LogUtil.error(LOG, ex, null);
         auditLevel = AuditLevel.ERROR;
@@ -638,6 +649,7 @@ public class AcmeResponder {
     // assert the account is valid
     if (account != null) {
       if (account.status() != AccountStatus.valid) {
+        // RFC 8555, Section 7.3.6: 401 for a deactivated account (MUST)
         throw new AcmeProtocolException(SC_UNAUTHORIZED,
             AcmeError.unauthorized, "account is not valid");
       }
@@ -666,7 +678,7 @@ public class AcmeResponder {
         boolean tosAgreed = !termsOfServicePresent || (b != null && b);
 
         if (!tosAgreed) {
-          throw new AcmeProtocolException(SC_UNAUTHORIZED, AcmeError.userActionRequired,
+          throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.userActionRequired,
               "terms of service has not been agreed");
         }
 
@@ -771,7 +783,7 @@ public class AcmeResponder {
         AccountStatus status = reqPayload.status();
 
         if (status == AccountStatus.revoked) {
-          throw new AcmeProtocolException(SC_UNAUTHORIZED, AcmeError.unauthorized,
+          throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
               "status revoked is not allowed");
         }
 
@@ -831,14 +843,14 @@ public class AcmeResponder {
             throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badPublicKey, "bad jwk");
           }
           if (!jwkAndCertMatch) {
-            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.unauthorized,
+            throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
                 "jwk and certificate do not match");
           }
         }
 
         AcmeOrder order = Optional.ofNullable(
             repo.getOrderForCert(certBytes)).orElseThrow(
-                () -> new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.unauthorized,
+                () -> new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
                     "certificate not enrolled through this ACME server"));
 
         if (jwk == null) {

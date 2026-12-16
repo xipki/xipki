@@ -56,6 +56,7 @@ import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
@@ -95,6 +96,14 @@ public class AcmeResponderTest {
   private static DataSourceWrapper acmeDatasource;
 
   private static AcmeResponder responder;
+
+  private static final String TOS_URL = "https://example.org/tos";
+
+  /** Responder with terms of service and without external account binding. */
+  private static AcmeResponder tosResponder;
+
+  /** The responder which receives the requests. */
+  private static AcmeResponder target;
 
   private static AcmeRepo repo;
 
@@ -150,6 +159,16 @@ public class AcmeResponderTest {
           ? JsonParser.parseMap(body, false) : null;
     }
 
+    List<String> headers(String name) {
+      List<String> ret = new ArrayList<>();
+      for (Map.Entry<String, List<String>> e : headers.entrySet()) {
+        if (e.getKey().equalsIgnoreCase(name)) {
+          ret.addAll(e.getValue());
+        }
+      }
+      return ret;
+    }
+
     String header(String name) {
       for (Map.Entry<String, List<String>> e : headers.entrySet()) {
         if (e.getKey().equalsIgnoreCase(name) && !e.getValue().isEmpty()) {
@@ -186,25 +205,32 @@ public class AcmeResponderTest {
     ScriptRunner.runScript(acmeDatasource, Paths.get(SQL_SCRIPT).toString(),
         workDir.resolve("acme-init.log"), workDir.resolve("acme-init.error.log"));
 
-    String conf = "{\n"
-        + "  \"baseUrl\": \"" + BASE_URL + "\",\n"
-        + "  \"dbConf\": \"" + dbConf.toAbsolutePath().toString().replace("\\", "/") + "\",\n"
-        + "  \"challengeTypes\": [\"dns-01\"],\n"
-        + "  \"externalAccountRequired\": true,\n"
-        + "  \"externalAccountKeys\": [" + eabKeysConf() + "],\n"
-        + "  \"caProfiles\": [{\"keyTypes\": [\"1.2.840.10045.2.1\"],"
-        + " \"ca\": \"myca\", \"tlsProfile\": \"tls\"}]\n"
-        + "}\n";
-    AcmeProtocolConf.Acme acmeConf = AcmeProtocolConf.Acme.parse(
-        JsonParser.parseMap(conf, false));
     // no CA: the SDK client is never answered
     SdkClient sdk = new SdkClient("http://127.0.0.1:1/ca/", null, null);
     PopControl popControl = new PopControl(new GatewayConf.PopControlConf(null, null, null));
-    responder = new AcmeResponder(sdk, securities.securityFactory(), popControl, acmeConf);
+    responder = new AcmeResponder(sdk, securities.securityFactory(), popControl,
+        acmeConf(dbConf, "  \"externalAccountRequired\": true,\n"
+            + "  \"externalAccountKeys\": [" + eabKeysConf() + "],\n"));
+    tosResponder = new AcmeResponder(sdk, securities.securityFactory(), popControl,
+        acmeConf(dbConf, "  \"termsOfService\": \"" + TOS_URL + "\",\n"));
+    target = responder;
 
     Field field = AcmeResponder.class.getDeclaredField("repo");
     field.setAccessible(true);
     repo = (AcmeRepo) field.get(responder);
+  }
+
+  private static AcmeProtocolConf.Acme acmeConf(Path dbConf, String extraFields)
+      throws Exception {
+    String conf = "{\n"
+        + "  \"baseUrl\": \"" + BASE_URL + "\",\n"
+        + "  \"dbConf\": \"" + dbConf.toAbsolutePath().toString().replace("\\", "/") + "\",\n"
+        + "  \"challengeTypes\": [\"dns-01\"],\n"
+        + extraFields
+        + "  \"caProfiles\": [{\"keyTypes\": [\"1.2.840.10045.2.1\"],"
+        + " \"ca\": \"myca\", \"tlsProfile\": \"tls\"}]\n"
+        + "}\n";
+    return AcmeProtocolConf.Acme.parse(JsonParser.parseMap(conf, false));
   }
 
   private static String eabKeysConf() {
@@ -235,6 +261,9 @@ public class AcmeResponderTest {
   public static void shutdown() throws Exception {
     if (responder != null) {
       responder.close();
+    }
+    if (tosResponder != null) {
+      tosResponder.close();
     }
     if (acmeDatasource != null) {
       acmeDatasource.close();
@@ -344,8 +373,8 @@ public class AcmeResponderTest {
   @Test
   public void urlMismatchIsUnauthorized() throws Exception {
     Client client = newAccount();
-    Resp resp = post(client, BASE_URL + "new-order", "/orders/xyz", newOrderPayload("a.example.org"),
-        "ES256");
+    Resp resp = post(client, BASE_URL + "new-order", "/orders/xyz",
+        newOrderPayload("a.example.org"), "ES256");
     assertProblem(resp, 403, "unauthorized");
   }
 
@@ -521,6 +550,69 @@ public class AcmeResponderTest {
     assertProblem(postKid(holder, revokeUrl, revokePayload), 500, "serverInternal");
   }
 
+  // ----- 403 instead of 401 and 400, Link to the terms of service -----
+
+  @Test
+  public void deactivatedAccountIsUnauthorized() throws Exception {
+    Client client = newAccount();
+    Resp resp = postKid(client, client.accountUrl, new JsonMap().put("status", "deactivated"));
+    Assert.assertEquals(200, resp.status);
+    // RFC 8555, Section 7.3.6: 401
+    assertProblem(postKid(client, BASE_URL + "new-order", newOrderPayload("deact.example.org")),
+        401, "unauthorized");
+  }
+
+  @Test
+  public void accountStatusRevokedIsForbidden() throws Exception {
+    Client client = newAccount();
+    assertProblem(postKid(client, client.accountUrl, new JsonMap().put("status", "revoked")),
+        403, "unauthorized");
+  }
+
+  @Test
+  public void revokeWithOtherCertificateKeyIsForbidden() throws Exception {
+    // signed with a jwk which is not the key of the certificate
+    Client client = new Client();
+    JsonMap payload = new JsonMap().put("certificate", b64(newCert("jwk.example.org")));
+    assertProblem(postJwk(client, BASE_URL + "revoke-cert", payload), 403, "unauthorized");
+  }
+
+  @Test
+  public void revokeUnknownCertificateIsForbidden() throws Exception {
+    Client client = newAccount();
+    JsonMap payload = new JsonMap().put("certificate", b64(newCert("unknown.example.org")));
+    assertProblem(postKid(client, BASE_URL + "revoke-cert", payload), 403, "unauthorized");
+  }
+
+  @Test
+  public void termsOfServiceNotAgreed() throws Exception {
+    target = tosResponder;
+    try {
+      String url = BASE_URL + "new-account";
+      String tosLink = "<" + TOS_URL + ">;rel=\"terms-of-service\"";
+
+      Client client = new Client();
+      Resp resp = postJwk(client, url, new JsonMap());
+      assertProblem(resp, 403, "userActionRequired");
+      Assert.assertTrue(resp.headers("Link").toString(), resp.headers("Link").contains(tosLink));
+
+      resp = postJwk(client, url, new JsonMap().put("termsOfServiceAgreed", false));
+      assertProblem(resp, 403, "userActionRequired");
+      Assert.assertTrue(resp.headers("Link").contains(tosLink));
+
+      // other errors have no link to the terms of service
+      resp = postJwk(client, BASE_URL + "new-order", new JsonMap());
+      Assert.assertTrue(resp.status >= 400);
+      Assert.assertFalse(resp.headers("Link").contains(tosLink));
+
+      resp = postJwk(client, url, new JsonMap().put("termsOfServiceAgreed", true));
+      Assert.assertEquals(201, resp.status);
+      Assert.assertTrue(resp.json.getBool("termsOfServiceAgreed"));
+    } finally {
+      target = responder;
+    }
+  }
+
   // ----- ACME-19: the orders of an account -----
 
   @Test
@@ -692,7 +784,7 @@ public class AcmeResponderTest {
   private static Resp call(String method, String path, String contentType, byte[] body)
       throws Exception {
     TestRequest req = new TestRequest(method, path, contentType, body);
-    return new Resp(responder.service(req, body, new AuditEvent("acme-test")));
+    return new Resp(target.service(req, body, new AuditEvent("acme-test")));
   }
 
   private static void assertProblem(Resp resp, int status, String type) throws Exception {
