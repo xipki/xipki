@@ -28,12 +28,24 @@ public class AuthzResponse implements JsonEncodable {
 
   private final List<ChallengeResponse> challenges;
 
+  /**
+   * RFC 8555, Section 7.1.4: true if the authorization is for a wildcard domain name,
+   * {@code null} (field absent) otherwise.
+   */
+  private final Boolean wildcard;
+
   public AuthzResponse(AuthzStatus status, String expires, Identifier identifier,
                       List<ChallengeResponse> challenges) {
+    this(status, expires, identifier, challenges, null);
+  }
+
+  public AuthzResponse(AuthzStatus status, String expires, Identifier identifier,
+                      List<ChallengeResponse> challenges, Boolean wildcard) {
     this.status = status;
     this.expires = expires;
     this.identifier = identifier;
     this.challenges = challenges;
+    this.wildcard = wildcard;
   }
 
   public AuthzStatus status() {
@@ -48,10 +60,19 @@ public class AuthzResponse implements JsonEncodable {
     return identifier;
   }
 
+  public List<ChallengeResponse> challenges() {
+    return challenges;
+  }
+
+  public Boolean wildcard() {
+    return wildcard;
+  }
+
   @Override
   public JsonMap toCodec() {
     return new JsonMap().putEnum("status", status).put("expires", expires)
-        .put("identifier", identifier).putEncodables("challenges", challenges);
+        .put("identifier", identifier).putEncodables("challenges", challenges)
+        .put("wildcard", wildcard);
   }
 
   public static AuthzResponse parse(JsonMap json) throws CodecException {
@@ -69,7 +90,8 @@ public class AuthzResponse implements JsonEncodable {
       }
     }
 
-    return new AuthzResponse(status, json.getString("expires"), identifier, challenges);
+    return new AuthzResponse(status, json.getString("expires"), identifier, challenges,
+        json.getBool("wildcard"));
   }
 
 }

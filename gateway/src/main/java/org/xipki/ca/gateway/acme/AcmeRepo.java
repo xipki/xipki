@@ -16,11 +16,14 @@ import org.xipki.util.extra.misc.LogUtil;
 import org.xipki.util.misc.LruCache;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -242,6 +245,24 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     return account;
   }
 
+  /**
+   * Returns whether an account is bound to the given key identifier of the external account
+   * binding.
+   * @param eabKid the key identifier.
+   * @return whether an account is bound to eabKid.
+   * @throws AcmeSystemException if a database error occurs.
+   */
+  public boolean hasAccountForEabKid(String eabKid) throws AcmeSystemException {
+    // from cache: the new accounts are written to the database later
+    for (AcmeAccount account : accountCache.snapshot().values()) {
+      if (eabKid.equals(account.eabKid())) {
+        return true;
+      }
+    }
+
+    return dataSource.hasAccountForEabKid(eabKid);
+  }
+
   public void addOrder(AcmeOrder order) {
     // set IDs
     orderCache.put(order.id(), order);
@@ -310,7 +331,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   public List<Long> getOrderIds(long accountId) throws AcmeSystemException {
-    List<Long> orderIds = new LinkedList<>();
+    // an order may be both in the cache and in the database
+    Set<Long> orderIds = new LinkedHashSet<>();
     // from cache
     for (Map.Entry<Long, AcmeOrder> entry : orderCache.snapshot().entrySet()) {
       if (entry.getValue().accountId() == accountId) {
@@ -319,9 +341,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     }
 
     // from database
-    List<Long> dbOrderIds = dataSource.getOrderIds(accountId);
-    orderIds.addAll(dbOrderIds);
-    return orderIds;
+    orderIds.addAll(dataSource.getOrderIds(accountId));
+    return new ArrayList<>(orderIds);
   }
 
   public Iterator<ChallId> getChallengesToValidate() throws AcmeSystemException {

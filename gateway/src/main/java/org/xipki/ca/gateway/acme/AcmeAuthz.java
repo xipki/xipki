@@ -6,6 +6,7 @@ package org.xipki.ca.gateway.acme;
 import org.xipki.ca.gateway.acme.msg.AuthzResponse;
 import org.xipki.ca.gateway.acme.msg.ChallengeResponse;
 import org.xipki.ca.gateway.acme.type.AuthzStatus;
+import org.xipki.ca.gateway.acme.type.Identifier;
 import org.xipki.util.codec.Args;
 import org.xipki.util.codec.CodecException;
 import org.xipki.util.codec.json.JsonBuilder;
@@ -28,7 +29,13 @@ public class AcmeAuthz implements JsonEncodable {
 
   private final int subId;
 
+  /**
+   * The identifier of the authorization. For a wildcard domain name, it is the domain name
+   * without the prefix "*." (RFC 8555, Section 7.1.4), see {@link #wildcard}.
+   */
   private final AcmeIdentifier identifier;
+
+  private final boolean wildcard;
 
   private AuthzStatus status;
 
@@ -39,14 +46,32 @@ public class AcmeAuthz implements JsonEncodable {
   private AcmeOrder order;
 
   public AcmeAuthz(int subId, AcmeIdentifier identifier) {
+    this(subId, identifier, false);
+  }
+
+  /**
+   * Constructor.
+   * @param subId the sub-ID within the order.
+   * @param identifier the identifier. A dns identifier with the prefix "*." is stored
+   *        without the prefix, and the authorization is marked as wildcard.
+   * @param wildcard whether the authorization is for a wildcard domain name.
+   */
+  public AcmeAuthz(int subId, AcmeIdentifier identifier, boolean wildcard) {
     this.subId = subId;
-    this.identifier = Args.notNull(identifier, "identifier");
+    Args.notNull(identifier, "identifier");
+    if ("dns".equals(identifier.type()) && identifier.value().startsWith("*.")) {
+      identifier = new AcmeIdentifier(identifier.type(), identifier.value().substring(2));
+      wildcard = true;
+    }
+    this.identifier = identifier;
+    this.wildcard = wildcard;
   }
 
   @Override
   public JsonMap toCodec() {
     JsonMap ret = new JsonMap().put("subId", subId)
-        .put("identifier", identifier).putEnum("status", status)
+        .put("identifier", identifier).put("wildcard", wildcard ? Boolean.TRUE : null)
+        .putEnum("status", status)
         .put("expires", expires == null ? null : expires.getEpochSecond());
 
     if (challenges != null) {
@@ -70,7 +95,10 @@ public class AcmeAuthz implements JsonEncodable {
 
     JsonList challMaps = json.getList("challenges");
 
-    AcmeAuthz authz = new AcmeAuthz(subId, identifier);
+    // authorizations stored by former versions keep the prefix "*." in the identifier,
+    // the constructor converts them.
+    Boolean wildcard = json.getBool("wildcard");
+    AcmeAuthz authz = new AcmeAuthz(subId, identifier, wildcard != null && wildcard);
     List<AcmeChallenge> challenges = null;
     if (challMaps != null) {
       challenges = new ArrayList<>(challMaps.size());
@@ -117,8 +145,25 @@ public class AcmeAuthz implements JsonEncodable {
     this.expires = expires;
   }
 
+  /**
+   * The identifier of the authorization, without the prefix "*." for wildcard domain names.
+   * @return the identifier of the authorization.
+   */
   public AcmeIdentifier identifier() {
     return identifier;
+  }
+
+  public boolean wildcard() {
+    return wildcard;
+  }
+
+  /**
+   * The identifier as requested in the order, with the prefix "*." for wildcard domain names.
+   * @return the identifier as requested in the order.
+   */
+  public Identifier orderIdentifier() {
+    return new Identifier(identifier.type(), wildcard ? "*." + identifier.value()
+        : identifier.value());
   }
 
   public List<AcmeChallenge> challenges() {
@@ -146,7 +191,8 @@ public class AcmeAuthz implements JsonEncodable {
     for (AcmeChallenge chall : challenges) {
       challResps.add(chall.toChallengeResponse(baseUrl, orderId, subId));
     }
-    return new AuthzResponse(status, expires.toString(), identifier.toIdentifier(), challResps);
+    return new AuthzResponse(status, expires.toString(), identifier.toIdentifier(), challResps,
+        wildcard ? Boolean.TRUE : null);
   }
 
   public String getUrl(String baseUrl) {
@@ -161,14 +207,14 @@ public class AcmeAuthz implements JsonEncodable {
     }
 
     AcmeAuthz b = (AcmeAuthz) other;
-    return status == b.status && subId == b.subId
+    return status == b.status && subId == b.subId && wildcard == b.wildcard
         && CompareUtil.equals(expires,    b.expires)
         && CompareUtil.equals(identifier, b.identifier)
         && CompareUtil.equals(challenges, b.challenges);
   }
 
   public AcmeAuthz copy() {
-    AcmeAuthz copy = new AcmeAuthz(subId, identifier);
+    AcmeAuthz copy = new AcmeAuthz(subId, identifier, wildcard);
     copy.status  = status;
     copy.expires = expires;
     if (challenges != null) {

@@ -170,7 +170,7 @@ public class AcmeOrder {
     for (AcmeAuthz authz : authzs) {
       AuthzId authzId = new AuthzId(id, authz.subId());
       authzUrls.add(baseUrl + "authz/" + authzId.toIdText());
-      identifiers.add(authz.identifier().toIdentifier());
+      identifiers.add(authz.orderIdentifier());
     }
 
     String certUrl = null;
@@ -198,6 +198,20 @@ public class AcmeOrder {
 
     // check the authz
     for (AcmeAuthz authz : authzs) {
+      AuthzStatus authzStatus = authz.status();
+      if (status != OrderStatus.processing
+          && (authzStatus == AuthzStatus.deactivated || authzStatus == AuthzStatus.expired
+              || authzStatus == AuthzStatus.revoked || authzStatus == AuthzStatus.invalid)) {
+        // RFC 8555, Section 7.1.6: an order which is not yet finalized becomes invalid.
+        status = OrderStatus.invalid;
+        return;
+      }
+
+      if (authzStatus != AuthzStatus.pending) {
+        // only a pending authorization is changed by its challenges
+        continue;
+      }
+
       for (AcmeChallenge chall : authz.challenges()) {
         if (chall.status() == ChallengeStatus.valid) {
           authz.setStatus(AuthzStatus.valid);

@@ -6,6 +6,7 @@ package org.xipki.ca.gateway.acme;
 import org.bouncycastle.asn1.pkcs.CertificationRequest;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.Certificate;
+import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.Extensions;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
@@ -67,6 +68,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.SecureRandom;
@@ -77,6 +79,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -86,6 +89,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import static org.xipki.ca.gateway.acme.AcmeConstants.*;
 
@@ -186,6 +192,18 @@ public class AcmeResponder {
 
   private final AtomicLong lastOrdersCleaned = new AtomicLong(0);
 
+  /**
+   * The supported JWS algorithms, sorted, for the error badSignatureAlgorithm.
+   */
+  private static final List<String> supportedJwsAlgorithms;
+
+  private final boolean externalAccountRequired;
+
+  /**
+   * MAC keys for the external account binding, by key identifier.
+   */
+  private final Map<String, byte[]> externalAccountKeys;
+
   static {
     knownCommands = CollectionUtil.asUnmodifiableSet(
         CMD_directory,  CMD_newNonce,  CMD_newAccount, CMD_newOrder,
@@ -213,6 +231,10 @@ public class AcmeResponder {
     joseAlgMap.put("PS384", SignAlgo.RSAPSS_SHA384);
     // RSASSA-PSS using SHA-512 and MGF1 with SHA-512
     joseAlgMap.put("PS512", SignAlgo.RSAPSS_SHA512);
+
+    List<String> algs = new ArrayList<>(joseAlgMap.keySet());
+    Collections.sort(algs);
+    supportedJwsAlgorithms = Collections.unmodifiableList(algs);
   }
 
   public AcmeResponder(SdkClient sdk, SecurityFactory securityFactory,
@@ -296,7 +318,29 @@ public class AcmeResponder {
       meta.putStrings("caaIdentities", conf.caaIdentities());
     }
 
-    meta.put("externalAccountRequired", false);
+    this.externalAccountRequired = conf.externalAccountRequired();
+    meta.put("externalAccountRequired", externalAccountRequired);
+
+    this.externalAccountKeys = new HashMap<>();
+    if (conf.externalAccountKeys() != null) {
+      for (AcmeProtocolConf.ExternalAccountKey key : conf.externalAccountKeys()) {
+        byte[] keyBytes;
+        try {
+          keyBytes = Base64.decodeFast(key.key());
+        } catch (IllegalArgumentException ex) {
+          throw new InvalidConfException("invalid key of the external account key " + key.kid());
+        }
+
+        if (keyBytes.length < 16) {
+          throw new InvalidConfException("key of the external account key " + key.kid()
+              + " is too short");
+        }
+
+        if (externalAccountKeys.put(key.kid(), keyBytes) != null) {
+          throw new InvalidConfException("duplicated external account key " + key.kid());
+        }
+      }
+    }
 
     this.directoryBytes = StringUtil.toUtf8Bytes(JsonBuilder.toJson(json));
 
@@ -377,13 +421,20 @@ public class AcmeResponder {
         auditLevel = ex.auditLevel();
         auditMessage = ex.auditMessage();
 
-        return new HttpResponse(ex.httpStatus(), null, null, null);
+        // RFC 8555, Section 6.3: e.g. 405 with the error malformed
+        int sc = ex.httpStatus();
+        AcmeError error = sc >= 500 ? AcmeError.serverInternal : AcmeError.malformed;
+        resp = buildProblemResp(sc, new Problem(error.qualifiedCode(), ex.auditMessage(), null));
       } catch (AcmeProtocolException ex) {
         auditLevel = AuditLevel.WARN;
         auditStatus = AuditStatus.FAILED;
         auditMessage = ex.getMessage();
-        Problem problem = new Problem(ex.acmeError().qualifiedCode(), ex.acmeDetail(), null);
-        return buildProblemResp(ex.httpError(), problem);
+        // RFC 8555, Section 6.2: badSignatureAlgorithm MUST include the field algorithms.
+        List<String> algorithms = (ex.acmeError() == AcmeError.badSignatureAlgorithm)
+            ? supportedJwsAlgorithms : null;
+        Problem problem = new Problem(ex.acmeError().qualifiedCode(), ex.acmeDetail(), null,
+            algorithms);
+        resp = buildProblemResp(ex.httpError(), problem);
       } catch (DataAccessException | CodecException | AcmeSystemException ex) {
         LogUtil.error(LOG, ex, null);
         auditLevel = AuditLevel.ERROR;
@@ -393,14 +444,15 @@ public class AcmeResponder {
         } else {
           auditMessage = "ACME system exception";
         }
-        return new HttpResponse(SC_INTERNAL_SERVER_ERROR, null, null, null);
+        resp = buildProblemResp(SC_INTERNAL_SERVER_ERROR,
+            new Problem(AcmeError.serverInternal.qualifiedCode(), null, null));
       }
     } catch (Throwable th) {
       LOG.error("Throwable thrown, this should not happen!", th);
       auditLevel = AuditLevel.ERROR;
       auditStatus = AuditStatus.FAILED;
       auditMessage = "internal error";
-      return new HttpResponse(SC_INTERNAL_SERVER_ERROR, null, null, null);
+      resp = new HttpResponse(SC_INTERNAL_SERVER_ERROR, null, null, null);
     } finally {
       event.setStatus(auditStatus);
       event.setLevel(auditLevel);
@@ -409,7 +461,10 @@ public class AcmeResponder {
       }
     }
 
-    if (command.text != null && !"directory".equals(command.text)) {
+    // RFC 8555, Section 6.5: Replay-Nonce in every response to a POST, and in error
+    // responses (MUST for badNonce).
+    boolean directorySucc = CMD_directory.equals(command.text) && resp.statusCode() == SC_OK;
+    if (!directorySucc) {
       String nonce = nonceManager.newNonce();
       resp.putHeader("Replay-Nonce", nonce).putHeader(HDR_LINK, directoryHeader);
     }
@@ -449,11 +504,10 @@ public class AcmeResponder {
     }
 
     String command = tokens[0].toLowerCase(Locale.ROOT);
-    commandContainer.text = command;
-
     if (StringUtil.isBlank(command)) {
       command = CMD_directory;
     }
+    commandContainer.text = command;
 
     event.addEventType(command);
 
@@ -503,7 +557,8 @@ public class AcmeResponder {
     }
 
     if (!protectedUrl.equals(baseUrl + path.substring(1))) {
-      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+      // RFC 8555, Section 6.4: MUST reject the request as unauthorized
+      throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
           "url is not valid: '" + protectedUrl + "'");
     }
 
@@ -574,7 +629,8 @@ public class AcmeResponder {
     // pre-check
     if (CMD_account.equals(command)) {
       if (!protectedUrl.equals(kid)) {
-        throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+        // the account may only access its own account URL
+        throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
             "kid and url do not match");
       }
     }
@@ -607,27 +663,53 @@ public class AcmeResponder {
 
         // create a new account
         Boolean b = reqPayload.termsOfServiceAgreed();
-        boolean tosAgreed = (b != null) ? b : !termsOfServicePresent;
+        boolean tosAgreed = !termsOfServicePresent || (b != null && b);
 
         if (!tosAgreed) {
           throw new AcmeProtocolException(SC_UNAUTHORIZED, AcmeError.userActionRequired,
               "terms of service has not been agreed");
         }
 
-        AcmeAccount newAccount = repo.newAcmeAccount();
+        // RFC 8555, Section 7.3.4
+        JoseMessage eab = reqPayload.externalAccountBinding();
+        String eabKid = null;
+        if (eab != null) {
+          eabKid = verifyExternalAccountBinding(eab, protectedUrl, jwk);
+        } else if (externalAccountRequired) {
+          throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.externalAccountRequired,
+              "external account binding is required");
+        }
+
         List<String> contacts = reqPayload.contact();
         if (contacts != null && !contacts.isEmpty()) {
           verifyContacts(contacts);
+        }
+
+        AcmeAccount newAccount = repo.newAcmeAccount();
+        if (contacts != null && !contacts.isEmpty()) {
           newAccount.setContact(contacts);
         }
-        newAccount.setExternalAccountBinding(reqPayload.externalAccountBinding());
-        if (b != null) {
+        newAccount.setExternalAccountBinding(eab);
+        newAccount.setEabKid(eabKid);
+        if (b != null && b) {
           newAccount.setTermsOfServiceAgreed(true);
         }
 
         newAccount.setJwk(jwk);
         newAccount.setStatus(AccountStatus.valid);
-        repo.addAccount(newAccount);
+
+        if (eabKid == null) {
+          repo.addAccount(newAccount);
+        } else {
+          // one account per key of the external account binding
+          synchronized (externalAccountKeys) {
+            if (repo.hasAccountForEabKid(eabKid)) {
+              throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+                  "the external account key is already bound to another account");
+            }
+            repo.addAccount(newAccount);
+          }
+        }
 
         AccountResponse resp = newAccount.toResponse(baseUrl);
 
@@ -762,10 +844,10 @@ public class AcmeResponder {
         if (jwk == null) {
           // account is non-null here.
           // request is signed with the account keypair.
-          // assert the certificate is owned by the account
-          if (order.accountId() != account.id()) {
-            // certificate has not been issued to the given account.
-            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.unauthorized,
+          // RFC 8555, Section 7.6: the account must have issued the certificate, or hold
+          // authorizations for all identifiers in the certificate.
+          if (order.accountId() != account.id() && !holdsAuthorizations(account, cert)) {
+            throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
                 "account and certificate do not match");
           }
         }
@@ -890,6 +972,8 @@ public class AcmeResponder {
             identifier = new Identifier(type, value);
           }
 
+          // RFC 8555, Section 7.1.4: the identifier of the authorization for a wildcard domain
+          // name has no prefix "*.", and the field wildcard is true.
           AcmeAuthz authz = new AcmeAuthz(authzIds[authzIdOffset++], identifier.toAcmeIdentifier());
           authzs.add(authz);
 
@@ -973,14 +1057,12 @@ public class AcmeResponder {
             .putHeader(HDR_LOCATION, order.getLocation(baseUrl));
       }
       case CMD_order: {
-        String id = tokens[1];
-        AcmeOrder order = getOrder(id);
+        AcmeOrder order = getOrder(tokens, account);
         return buildSuccJsonResp(SC_OK, order.toResponse(baseUrl))
             .putHeader(HDR_LOCATION, order.getLocation(baseUrl));
       }
       case CMD_finalize: {
-        String id = tokens[1];
-        AcmeOrder order = getOrder(id);
+        AcmeOrder order = getOrder(tokens, account);
         order.updateStatus();
 
         // check whether all authorizations have been finished
@@ -992,7 +1074,7 @@ public class AcmeResponder {
                 AcmeError.orderNotReady, "Order is not ready");
           case invalid:
             throw new AcmeProtocolException(SC_FORBIDDEN,
-                AcmeError.unauthorized, "Order is invalid");
+                AcmeError.orderNotReady, "Order is invalid");
           case processing:
             throw new AcmeProtocolException(SC_FORBIDDEN,
                 AcmeError.orderNotReady, "Enrolling certificate is processing");
@@ -1025,72 +1107,21 @@ public class AcmeResponder {
                     AcmeError.badCSR, "unsupported key type " + keyAlgOid));
 
         // verify the CSR
-        Set<Identifier> identifiers = new HashSet<>();
+        // RFC 8555, Section 7.4: the CSR MUST indicate exactly the identifiers of the order,
+        // in the commonName, in the extension subjectAltName, or in both.
+        List<String> orderIdentifiers = new ArrayList<>(order.authzs().size());
         for (AcmeAuthz authz : order.authzs()) {
-          identifiers.add(authz.identifier().toIdentifier());
+          orderIdentifiers.add(authz.orderIdentifier().value());
         }
 
         X500Name csrSubject = csr.getCertificationRequestInfo().getSubject();
         String cn = X509Util.getCommonName(csrSubject);
-        if (cn != null && !cn.isEmpty()) {
-          boolean match = false;
-          for (Identifier identifier : identifiers) {
-            if (identifier.value().equals(cn)) {
-              match = true;
-              break;
-            }
-          }
-
-          if (!match) {
-            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
-                "invalid commonName in CSR");
-          }
-        }
-
         Extensions csrExtensions = X509Util.getExtensions(csr.getCertificationRequestInfo());
-
         byte[] sanExtnValue = csrExtensions == null ? null
             : X509Util.getCoreExtValue(csrExtensions, OIDs.Extn.subjectAlternativeName);
-        if (sanExtnValue == null) {
-          throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
-              "no extension subjectAlternativeName in CSR");
-        }
+        GeneralNames sans = (sanExtnValue == null) ? null : GeneralNames.getInstance(sanExtnValue);
 
-        GeneralNames generalNames = GeneralNames.getInstance(sanExtnValue);
-        String firstSanValue = null;
-        for (GeneralName gn : generalNames.getNames()) {
-          int tagNo = gn.getTagNo();
-          if (tagNo == GeneralName.dNSName) {
-            String value = Asn1Util.getIA5String(gn.getName());
-            if (firstSanValue == null) {
-              firstSanValue = value;
-            }
-
-            Identifier matchedId = null;
-            for (Identifier identifier : identifiers) {
-              if ("dns".equalsIgnoreCase(identifier.type()) && value.equals(identifier.value())) {
-                matchedId = identifier;
-                break;
-              }
-            }
-
-            if (matchedId != null) {
-              identifiers.remove(matchedId);
-            } else {
-              throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
-                  "invalid DNS identifier in the extension subjectAlternativeName in CSR: "
-                      + value);
-            }
-          } else {
-            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
-                "unsupported name in the extension subjectAlternativeName in CSR.");
-          }
-        }
-
-        if (!identifiers.isEmpty()) {
-          throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
-              "missing identifier in the extension subjectAlternativeName in CSR: " + identifiers);
-        }
+        String firstSanValue = checkCsrIdentifiers(orderIdentifiers, cn, sans);
 
         try {
           if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
@@ -1125,8 +1156,7 @@ public class AcmeResponder {
             .putHeader(HDR_LOCATION, order.getLocation(baseUrl));
       }
       case CMD_cert: {
-        String id = tokens[1];
-        AcmeOrder order = getOrder(id);
+        AcmeOrder order = getOrder(tokens, account);
         byte[] certBytes = Optional.ofNullable(order.cert()).orElseThrow(
             () -> new AcmeProtocolException(SC_NOT_FOUND,
                 AcmeError.orderNotReady, "found no certificate"));
@@ -1174,9 +1204,38 @@ public class AcmeResponder {
           throw new HttpRespAuditException(SC_NOT_FOUND, "unknown authz",
               AuditLevel.ERROR, AuditStatus.FAILED);
         }
-        AcmeAuthz authz = Optional.ofNullable(repo.getAuthz(id)).orElseThrow(
-            () -> new HttpRespAuditException(SC_NOT_FOUND, "unknown authz",
-                AuditLevel.ERROR, AuditStatus.FAILED));
+        AcmeAuthz authz = repo.getAuthz(id);
+        if (authz == null || !ownedBy(id.orderId(), account)) {
+          throw new HttpRespAuditException(SC_NOT_FOUND, "unknown authz",
+              AuditLevel.ERROR, AuditStatus.FAILED);
+        }
+
+        byte[] authzPayload = decodeFast(body.payload());
+        if (authzPayload.length > 0) {
+          // RFC 8555, Section 7.5.2: deactivating an authorization
+          String status;
+          try {
+            status = toJsonMap(authzPayload).getString("status");
+          } catch (CodecException ex) {
+            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+                "invalid status");
+          }
+          if (!AuthzStatus.deactivated.name().equals(status)) {
+            throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+                "only the status deactivated may be set");
+          }
+
+          if (authz.status() != AuthzStatus.pending && authz.status() != AuthzStatus.valid) {
+            throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+                "authorization with status " + authz.status() + " cannot be deactivated");
+          }
+
+          authz.setStatus(AuthzStatus.deactivated);
+          if (authz.order() != null) {
+            authz.order().updateStatus();
+          }
+          LOG.info("deactivated authz {}", id);
+        }
 
         if (LOG.isInfoEnabled()) {
           LOG.info("downloaded authz {}: {}", id, JsonBuilder.toJson(
@@ -1197,21 +1256,30 @@ public class AcmeResponder {
           throw new HttpRespAuditException(SC_NOT_FOUND, "unknown challenge",
               AuditLevel.ERROR, AuditStatus.FAILED);
         }
-        AcmeChallenge2 chall2 = Optional.ofNullable(
-            repo.getChallenge(challId)).orElseThrow(
-                () -> new HttpRespAuditException(SC_NOT_FOUND,
-                    "unknown challenge", AuditLevel.ERROR, AuditStatus.FAILED));
+        AcmeChallenge2 chall2 = repo.getChallenge(challId);
+        if (chall2 == null || !ownedBy(challId.orderId(), account)) {
+          throw new HttpRespAuditException(SC_NOT_FOUND, "unknown challenge",
+              AuditLevel.ERROR, AuditStatus.FAILED);
+        }
 
         AcmeChallenge chall = chall2.challenge();
 
-        ChallengeStatus status = chall.status();
-        if (status == ChallengeStatus.pending) {
-          chall.setStatus(ChallengeStatus.processing);
+        // RFC 8555, Section 7.5.1: a POST with the payload {} starts the validation,
+        // a POST-as-GET (empty payload) only returns the challenge.
+        byte[] challPayload = decodeFast(body.payload());
+        if (challPayload.length > 0) {
+          toJsonMap(challPayload);
+          AcmeAuthz challAuthz = chall.authz();
+          if (chall.status() == ChallengeStatus.pending
+              && (challAuthz == null || challAuthz.status() == AuthzStatus.pending)) {
+            chall.setStatus(ChallengeStatus.processing);
+            LOG.info("Received ready for challenge {} of order {}", challId, challId.orderId());
+          }
         }
+
         ChallengeResponse resp = chall.toChallengeResponse(baseUrl,
             challId.orderId(), challId.authzId());
 
-        LOG.info("Received ready for challenge {} of order {}", challId, challId.orderId());
         //.putHeader(HDR_RETRY_AFTER, "2"); // wait for 2 seconds
         HttpResponse ret = buildSuccJsonResp(SC_OK, resp);
         String authzUrl = chall2.challenge().authz().getUrl(baseUrl);
@@ -1232,12 +1300,220 @@ public class AcmeResponder {
             respContent.isBase64(), respContent.content());
   }
 
-  private AcmeOrder getOrder(String id) throws HttpRespAuditException, AcmeSystemException {
-    Long lLabel = toLongId(id);
-    return Optional.ofNullable(lLabel == null ? null
-        : repo.getOrder(lLabel)).orElseThrow(
-            () -> new HttpRespAuditException(SC_NOT_FOUND, "unknown order",
-                AuditLevel.ERROR, AuditStatus.FAILED));
+  /**
+   * Returns the order of the path, if it exists and belongs to the account (RFC 8555,
+   * Section 7.4). For the orders of other accounts, the answer is the same as for unknown
+   * orders.
+   */
+  private AcmeOrder getOrder(String[] tokens, AcmeAccount account)
+      throws HttpRespAuditException, AcmeSystemException {
+    Long id = (tokens.length == 2) ? toLongId(tokens[1]) : null;
+    AcmeOrder order = (id == null) ? null : repo.getOrder(id);
+    if (order == null || order.accountId() != account.id()) {
+      throw new HttpRespAuditException(SC_NOT_FOUND, "unknown order",
+          AuditLevel.ERROR, AuditStatus.FAILED);
+    }
+    return order;
+  }
+
+  private boolean ownedBy(long orderId, AcmeAccount account) throws AcmeSystemException {
+    AcmeOrder order = repo.getOrder(orderId);
+    return order != null && order.accountId() == account.id();
+  }
+
+  /**
+   * Checks the identifiers in the CSR against those of the order (RFC 8555, Section 7.4).
+   *
+   * @param orderIdentifiers the values of the dns identifiers of the order.
+   * @param cn the commonName of the subject of the CSR, may be {@code null}.
+   * @param sans the extension subjectAltName in the CSR, may be {@code null}.
+   * @return the first dNSName in the subjectAltName, {@code null} if there is none.
+   * @throws AcmeProtocolException with badCSR if the identifiers do not match.
+   */
+  static String checkCsrIdentifiers(List<String> orderIdentifiers, String cn, GeneralNames sans)
+      throws AcmeProtocolException {
+    Set<String> csrNames = new HashSet<>();
+    if (cn != null && !cn.isEmpty()) {
+      if (!orderIdentifiers.contains(cn)) {
+        throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
+            "invalid commonName in CSR");
+      }
+      csrNames.add(cn);
+    }
+
+    String firstSanValue = null;
+    if (sans != null) {
+      for (GeneralName gn : sans.getNames()) {
+        if (gn.getTagNo() != GeneralName.dNSName) {
+          throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
+              "unsupported name in the extension subjectAlternativeName in CSR.");
+        }
+
+        String value = Asn1Util.getIA5String(gn.getName());
+        if (!orderIdentifiers.contains(value)) {
+          throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
+              "invalid DNS identifier in the extension subjectAlternativeName in CSR: " + value);
+        }
+
+        if (firstSanValue == null) {
+          firstSanValue = value;
+        }
+        csrNames.add(value);
+      }
+    }
+
+    List<String> missing = new ArrayList<>();
+    for (String id : orderIdentifiers) {
+      if (!csrNames.contains(id)) {
+        missing.add(id);
+      }
+    }
+
+    if (!missing.isEmpty()) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR,
+          "missing identifier in CSR: " + missing);
+    }
+
+    return firstSanValue;
+  }
+
+  /**
+   * Whether the account holds valid authorizations for all dns identifiers in the
+   * certificate (RFC 8555, Section 7.6).
+   */
+  private boolean holdsAuthorizations(AcmeAccount account, Certificate cert)
+      throws AcmeSystemException {
+    Set<String> names = certDnsNames(cert);
+    if (names.isEmpty()) {
+      return false;
+    }
+
+    Instant now = Instant.now();
+    for (Long orderId : repo.getOrderIds(account.id())) {
+      AcmeOrder order = repo.getOrder(orderId);
+      if (order == null || order.accountId() != account.id() || order.authzs() == null) {
+        continue;
+      }
+
+      for (AcmeAuthz authz : order.authzs()) {
+        boolean valid = authz.status() == AuthzStatus.valid
+            && (authz.expires() == null || authz.expires().isAfter(now))
+            && "dns".equals(authz.identifier().type());
+        if (valid) {
+          names.remove(authz.orderIdentifier().value().toLowerCase(Locale.ROOT));
+        }
+      }
+
+      if (names.isEmpty()) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * The dNSNames in the extension subjectAltName, or the commonName if the certificate has no
+   * extension subjectAltName, in lower case.
+   */
+  static Set<String> certDnsNames(Certificate cert) {
+    Set<String> names = new HashSet<>();
+    Extensions extns = cert.getTBSCertificate().getExtensions();
+    GeneralNames sans = (extns == null) ? null
+        : GeneralNames.fromExtensions(extns, Extension.subjectAlternativeName);
+    if (sans != null) {
+      for (GeneralName gn : sans.getNames()) {
+        if (gn.getTagNo() == GeneralName.dNSName) {
+          names.add(Asn1Util.getIA5String(gn.getName()).toLowerCase(Locale.ROOT));
+        }
+      }
+    } else {
+      String cn = X509Util.getCommonName(cert.getSubject());
+      if (cn != null && !cn.isEmpty()) {
+        names.add(cn.toLowerCase(Locale.ROOT));
+      }
+    }
+    return names;
+  }
+
+  /**
+   * Verifies the external account binding (RFC 8555, Section 7.3.4).
+   *
+   * @param eab the external account binding.
+   * @param outerUrl the url of the newAccount request.
+   * @param jwk the account key of the newAccount request.
+   * @return the key identifier of the binding.
+   * @throws AcmeProtocolException if the binding is invalid.
+   */
+  private String verifyExternalAccountBinding(
+      JoseMessage eab, String outerUrl, Map<String, String> jwk) throws AcmeProtocolException {
+    try {
+      return verifyExternalAccountBinding0(eab, outerUrl, jwk);
+    } catch (CodecException ex) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+          "invalid externalAccountBinding");
+    }
+  }
+
+  private String verifyExternalAccountBinding0(
+      JoseMessage eab, String outerUrl, Map<String, String> jwk)
+      throws AcmeProtocolException, CodecException {
+    if (eab.getProtected() == null || eab.payload() == null || eab.signature() == null) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+          "invalid externalAccountBinding");
+    }
+
+    JsonMap eabProtected = toJsonMap(decodeFast(eab.getProtected()));
+    String alg = eabProtected.getString("alg");
+    String macAlgo = "HS256".equals(alg) ? "HmacSHA256" : "HS384".equals(alg) ? "HmacSHA384"
+        : "HS512".equals(alg) ? "HmacSHA512" : null;
+    if (macAlgo == null) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+          "unsupported MAC algorithm of externalAccountBinding: " + alg);
+    }
+
+    if (eabProtected.getString("nonce") != null) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+          "externalAccountBinding must not contain nonce");
+    }
+
+    if (!outerUrl.equals(eabProtected.getString("url"))) {
+      throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+          "url of externalAccountBinding does not match");
+    }
+
+    String eabKid = eabProtected.getString("kid");
+    byte[] macKey = (eabKid == null) ? null : externalAccountKeys.get(eabKid);
+    if (macKey == null) {
+      throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+          "unknown key identifier of externalAccountBinding");
+    }
+
+    Map<String, String> eabJwk = toJsonMap(decodeFast(eab.payload())).toStringMap();
+
+    if (!AcmeUtils.jwkSha256(jwk).equals(AcmeUtils.jwkSha256(eabJwk))) {
+      throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+          "payload of externalAccountBinding is not the account key");
+    }
+
+    byte[] expectedMac;
+    try {
+      Mac mac = Mac.getInstance(macAlgo);
+      mac.init(new SecretKeySpec(macKey, macAlgo));
+      mac.update(eab.getProtected().getBytes(StandardCharsets.US_ASCII));
+      mac.update((byte) '.');
+      mac.update(eab.payload().getBytes(StandardCharsets.US_ASCII));
+      expectedMac = mac.doFinal();
+    } catch (NoSuchAlgorithmException | InvalidKeyException ex) {
+      throw new AcmeProtocolException(SC_INTERNAL_SERVER_ERROR, AcmeError.serverInternal,
+          "could not compute MAC");
+    }
+
+    if (!MessageDigest.isEqual(expectedMac, decodeFast(eab.signature()))) {
+      throw new AcmeProtocolException(SC_FORBIDDEN, AcmeError.unauthorized,
+          "invalid MAC of externalAccountBinding");
+    }
+    return eabKid;
   }
 
   private HttpResponse buildSuccJsonResp(int statusCode, JsonEncodable body) {

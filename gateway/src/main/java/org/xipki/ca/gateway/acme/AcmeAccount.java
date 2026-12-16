@@ -38,6 +38,12 @@ public class AcmeAccount {
 
     private Boolean termsOfServiceAgreed;
 
+    /**
+     * The key identifier of the external account binding, also stored separately to find the
+     * account bound to a key identifier.
+     */
+    private String eabKid;
+
     public Data() {
     }
 
@@ -77,6 +83,14 @@ public class AcmeAccount {
       return termsOfServiceAgreed;
     }
 
+    public String eabKid() {
+      return eabKid;
+    }
+
+    public void setEabKid(String eabKid) {
+      this.eabKid = eabKid;
+    }
+
     public void setTermsOfServiceAgreed(Boolean termsOfServiceAgreed) {
       this.termsOfServiceAgreed = termsOfServiceAgreed;
     }
@@ -85,14 +99,18 @@ public class AcmeAccount {
     public JsonMap toCodec() {
       return new JsonMap().putStringMap("jwk", jwk).putStrings("contact", contact)
           .put("externalAccountBinding", externalAccountBinding)
-          .put("termsOfServiceAgreed", termsOfServiceAgreed);
+          .put("termsOfServiceAgreed", termsOfServiceAgreed)
+          // eabKid must be the last field, see AcmeDataSource.hasAccountForEabKid()
+          .put("eabKid", eabKid);
     }
 
     public static Data parse(JsonMap json) throws CodecException {
       JsonMap map = json.getMap("externalAccountBinding");
       JoseMessage externalAccountBinding = (map == null) ? null : JoseMessage.parse(map);
-      return new Data(json.getStringMap("jwk"), json.getStringList("contact"),
+      Data data = new Data(json.getStringMap("jwk"), json.getStringList("contact"),
           externalAccountBinding, json.getBool("termsOfServiceAgreed"));
+      data.setEabKid(json.getString("eabKid"));
+      return data;
     }
 
   }
@@ -206,6 +224,15 @@ public class AcmeAccount {
     return data.termsOfServiceAgreed;
   }
 
+  public String eabKid() {
+    return data.eabKid;
+  }
+
+  public void setEabKid(String eabKid) {
+    markMe();
+    this.data.eabKid = eabKid;
+  }
+
   public void setTermsOfServiceAgreed(Boolean termsOfServiceAgreed) {
     markMe();
     this.data.termsOfServiceAgreed = termsOfServiceAgreed;
@@ -250,6 +277,7 @@ public class AcmeAccount {
     copy.setJwk(new HashMap<>(data.jwk));
     copy.setStatus(status);
     copy.setTermsOfServiceAgreed(data.termsOfServiceAgreed);
+    copy.setEabKid(data.eabKid);
     if (data.externalAccountBinding != null) {
       copy.setExternalAccountBinding(data.externalAccountBinding.copy());
     }

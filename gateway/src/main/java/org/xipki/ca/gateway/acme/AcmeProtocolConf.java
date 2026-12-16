@@ -16,6 +16,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * ACME Protocol configuration.
@@ -137,6 +138,16 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
     private List<CaProfile> caProfiles;
 
     private List<String> challengeTypes;
+
+    /**
+     * Whether a new account requires an external account binding (RFC 8555, Section 7.3.4).
+     */
+    private boolean externalAccountRequired;
+
+    /**
+     * The keys for the external account binding: key identifier and MAC key.
+     */
+    private List<ExternalAccountKey> externalAccountKeys;
 
     public String baseUrl() {
       if (baseUrl != null) {
@@ -280,6 +291,22 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
       this.challengeTypes = challengeTypes;
     }
 
+    public boolean externalAccountRequired() {
+      return externalAccountRequired;
+    }
+
+    public void setExternalAccountRequired(boolean externalAccountRequired) {
+      this.externalAccountRequired = externalAccountRequired;
+    }
+
+    public List<ExternalAccountKey> externalAccountKeys() {
+      return externalAccountKeys;
+    }
+
+    public void setExternalAccountKeys(List<ExternalAccountKey> externalAccountKeys) {
+      this.externalAccountKeys = externalAccountKeys;
+    }
+
     private void validate() throws InvalidConfException {
       if ((syncDbSeconds < 1)) {
         throw new InvalidConfException("syncDbSeconds must be not less than 1");
@@ -305,6 +332,12 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
           && (dnssecTrustAnchorsFile == null || dnssecTrustAnchorsFile.isBlank())) {
         throw new InvalidConfException(
             "dnssecTrustAnchorsFile must be specified if dnssecValidation is enabled");
+      }
+
+      if (externalAccountRequired
+          && (externalAccountKeys == null || externalAccountKeys.isEmpty())) {
+        throw new InvalidConfException(
+            "externalAccountKeys must be specified if externalAccountRequired is true");
       }
     }
 
@@ -356,8 +389,61 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
       }
 
       ret.setChallengeTypes(json.getStringList("challengeTypes"));
+
+      ret.setExternalAccountRequired(json.getBool("externalAccountRequired", false));
+      list = json.getList("externalAccountKeys");
+      if (list != null) {
+        List<ExternalAccountKey> keys = new ArrayList<>(list.size());
+        for (JsonMap v : list.toMapList()) {
+          keys.add(ExternalAccountKey.parse(v));
+        }
+        ret.setExternalAccountKeys(keys);
+      }
       return ret;
     }
+  }
+
+  /**
+   * Key for the external account binding (RFC 8555, Section 7.3.4): the key identifier and
+   * the MAC key (base64url-encoded), both given to the customer out-of-band.
+   */
+  public static class ExternalAccountKey {
+
+    private static final Pattern KID_PATTERN = Pattern.compile("[A-Za-z0-9._~+/=:@-]{1,64}");
+
+    private final String kid;
+
+    private final String key;
+
+    public ExternalAccountKey(String kid, String key) {
+      this.kid = Args.notBlank(kid, "kid");
+      this.key = Args.notBlank(key, "key");
+      if (!KID_PATTERN.matcher(kid).matches()) {
+        throw new IllegalArgumentException("invalid kid '" + kid + "', allowed are 1 to 64 "
+            + "characters of A-Z, a-z, 0-9 and ._~+/=:@-");
+      }
+    }
+
+    public String kid() {
+      return kid;
+    }
+
+    /**
+     * The MAC key, base64url-encoded.
+     * @return the MAC key, base64url-encoded.
+     */
+    public String key() {
+      return key;
+    }
+
+    public static ExternalAccountKey parse(JsonMap json) throws CodecException {
+      try {
+        return new ExternalAccountKey(json.getNnString("kid"), json.getNnString("key"));
+      } catch (IllegalArgumentException ex) {
+        throw new CodecException(ex.getMessage());
+      }
+    }
+
   }
 
   /**

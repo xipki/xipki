@@ -16,6 +16,7 @@ import org.xipki.util.codec.Base64;
 import org.xipki.util.codec.CodecException;
 import org.xipki.util.codec.json.JsonBuilder;
 import org.xipki.util.codec.json.JsonEncodable;
+import org.xipki.util.codec.json.JsonMap;
 import org.xipki.util.codec.json.JsonParser;
 import org.xipki.util.datasource.DataAccessException;
 import org.xipki.util.datasource.DataSourceWrapper;
@@ -65,7 +66,9 @@ public class AcmeDataSource {
   private static final String SQL_DELETE_NOT_FINISHED_ORDER =
       "DELETE FROM ORDER2 WHERE " + "STATUS != " + OrderStatus.valid.code() + " AND EXPIRES<?";
 
-  private static final String SQL_SELECT_ORDER_ID = "SELECT ID FROM ORDER2 WHERE ACCOUNT=?";
+  private static final String SQL_SELECT_ORDER_ID = "SELECT ID FROM ORDER2 WHERE ACCOUNT_ID=?";
+
+  private final String sqlGetAccountIdForEabKid;
 
   private static final Logger LOG = LoggerFactory.getLogger(AcmeDataSource.class);
 
@@ -89,6 +92,9 @@ public class AcmeDataSource {
         "ID,STATUS,JWK_SHA256,DATA FROM ACCOUNT WHERE ID=?");
     this.sqlGetAccountFowJwkSha256 = dataSource.buildSelectFirstSql(1,
         "ID,STATUS,JWK_SHA256,DATA FROM ACCOUNT WHERE JWK_SHA256=?");
+    // the key identifier is stored in the field eabKid of DATA (JSON)
+    this.sqlGetAccountIdForEabKid = dataSource.buildSelectFirstSql(1,
+        "ID FROM ACCOUNT WHERE DATA LIKE ? ESCAPE '!'");
     this.sqlGetOrderById = dataSource.buildSelectFirstSql(1,
         "ACCOUNT_ID,STATUS,EXPIRES,CERTREQ_META,AUTHZS,CERT_SHA256 " +
             "FROM ORDER2 WHERE ID=?");
@@ -149,6 +155,31 @@ public class AcmeDataSource {
       return str == null ? null : Base64.decodeFast(str);
     } catch (DataAccessException e) {
       throw new AcmeSystemException(e);
+    }
+  }
+
+  /**
+   * Returns whether an account is bound to the given key identifier of the external account
+   * binding.
+   * @param eabKid the key identifier, without the characters '"', '\\', '%' and '!'.
+   * @return whether an account is bound to eabKid.
+   * @throws AcmeSystemException if a database error occurs.
+   */
+  public boolean hasAccountForEabKid(String eabKid) throws AcmeSystemException {
+    // eabKid is the last field of DATA (see AcmeAccount.Data.toCodec()): DATA ends with
+    // the fragment written by JsonBuilder for {"eabKid": <kid>} without the leading '{'.
+    String fragment = JsonBuilder.toJson(new JsonMap().put("eabKid", eabKid)).substring(1);
+    String pattern = "%" + fragment.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    PreparedStatement ps = prepareStatement(sqlGetAccountIdForEabKid);
+    ResultSet rs = null;
+    try {
+      ps.setString(1, pattern);
+      rs = ps.executeQuery();
+      return rs.next();
+    } catch (SQLException ex) {
+      throw new AcmeSystemException(dataSource.translate(sqlGetAccountIdForEabKid, ex));
+    } finally {
+      dataSource.releaseResources(ps, rs);
     }
   }
 

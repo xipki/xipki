@@ -32,5 +32,12 @@ Deployment in Tomcat (10 and 11)
       `tomcat/xipki/etc/acme/root-trust-anchors.zone`. The example `.zone` file is derived from
       the IANA "Trust Anchors and Rollovers" publication:
       https://www.iana.org/dnssec/files
+   3. (Optional) To accept only new ACME accounts of known customers, enable the external
+      account binding (RFC 8555, Section 7.3.4) in `tomcat/xipki/etc/acme-gateway.json`:
+      - `externalAccountRequired`: set to `true`
+      - `externalAccountKeys`: one entry per customer, with the key identifier `kid` and the
+        base64url-encoded MAC key `key` (at least 16 bytes). Give both to the customer
+        out-of-band, e.g. for certbot: `--eab-kid <kid> --eab-hmac-key <key>`.
+        Each key can be bound to only one ACME account.
 4. Execute the command  
    `./install.sh -t <tomcat dir of proocol gaeway server>`.

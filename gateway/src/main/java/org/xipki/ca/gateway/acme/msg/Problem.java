@@ -24,10 +24,22 @@ public class Problem implements JsonEncodable {
 
   private final List<Subproblem> subproblems;
 
+  /**
+   * The accepted JWS algorithms, only for the error badSignatureAlgorithm
+   * (RFC 8555, Section 6.2).
+   */
+  private final List<String> algorithms;
+
   public Problem(String type, String detail, List<Subproblem> subproblems) {
+    this(type, detail, subproblems, null);
+  }
+
+  public Problem(String type, String detail, List<Subproblem> subproblems,
+                 List<String> algorithms) {
     this.type = type;
     this.detail = detail;
     this.subproblems = subproblems;
+    this.algorithms = algorithms;
   }
 
   public String type() {
@@ -42,10 +54,14 @@ public class Problem implements JsonEncodable {
     return subproblems;
   }
 
+  public List<String> algorithms() {
+    return algorithms;
+  }
+
   @Override
   public JsonMap toCodec() {
     return new JsonMap().put("type", type).put("detail", detail)
-        .putEncodables("subproblems", subproblems);
+        .putEncodables("subproblems", subproblems).putStrings("algorithms", algorithms);
   }
 
   public static Problem parse(JsonMap json) throws CodecException {
@@ -58,7 +74,8 @@ public class Problem implements JsonEncodable {
       }
     }
 
-    return new Problem(json.getString("type"), json.getString("detail"), subproblems);
+    return new Problem(json.getString("type"), json.getString("detail"), subproblems,
+        json.getStringList("algorithms"));
   }
 
 }
