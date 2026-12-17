@@ -9,7 +9,14 @@
     "confirmWaitTime":300,
     "requestSigAlgos":[
       "RSA-SHA256",
-      "ECDSA-SHA256"
+      "RSA-SHA384",
+      "RSA-SHA512",
+      "RSAPSS-SHA256",
+      "RSAPSS-SHA384",
+      "RSAPSS-SHA512",
+      "ECDSA-SHA256",
+      "ECDSA-SHA384",
+      "ECDSA-SHA512"
     ],
     "requestPbmMacs":[
       "HMAC-SHA256"

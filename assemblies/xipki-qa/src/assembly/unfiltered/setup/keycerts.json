@@ -15,49 +15,49 @@
     {
       "name": "dummy-server",
       "certType": "TLS-Server",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], OU=Dummy server, CN=$[ca.host]",
       "validity": "20y",
       "p12Password": "$[dummy.https.keyPassword]"
     },{
       "name": "ca-server",
       "certType": "TLS-Server",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], OU=CA server, CN=$[ca.host]",
       "validity": "20y",
       "p12Password": "$[ca.https.keyPassword]"
     },{
       "name": "ca-mgmt-client",
       "certType": "TLS-Client",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=CA management client",
       "validity": "20y",
       "p12Password": "$[ca.mgmt.client.keyPassword]"
     },{
       "name": "ra-sdk-client",
       "certType": "TLS-Client",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=RA SDK client",
       "validity": "20y",
       "p12Password": "$[ra.sdk.keyPassword]"
     },{
       "name": "gateway-server",
       "certType": "TLS-Server",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], OU=Gateway server,CN=$[gateway.host]",
       "validity": "20y",
       "p12Password": "$[gateway.https.keyPassword]"
     },{
       "name": "cmp-client-ca",
       "certType": "CA",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=CMP client CA",
       "validity": "20y",
       "p12Password": "$[cmp.client.ca.keyPassword]"
     },{
       "name": "cmp-client",
       "certType": "TLS-Client",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=CMP client",
       "validity": "20y",
       "p12Password": "$[cmp.client.keyPassword]",
@@ -65,14 +65,14 @@
     },{
       "name": "est-client-ca",
       "certType": "CA",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=EST client CA",
       "validity": "20y",
       "p12Password": "$[est.client.ca.keyPassword]"
     },{
       "name": "est-client",
       "certType": "TLS-Client",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=EST client",
       "validity": "20y",
       "p12Password": "$[est.client.keyPassword]",
@@ -80,14 +80,14 @@
     },{
       "name": "rest-client-ca",
       "certType": "CA",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=REST client CA",
       "validity": "20y",
       "p12Password": "$[rest.client.ca.keyPassword]"
     },{
       "name": "rest-client",
       "certType": "TLS-Client",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=REST client",
       "validity": "20y",
       "p12Password": "$[rest.client.keyPassword]",
@@ -95,14 +95,14 @@
     },{
       "name": "ocsp-client-ca",
       "certType": "CA",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=OCSP client CA",
       "validity": "20y",
       "p12Password": "$[ocsp.client.ca.keyPassword]"
     },{
       "name": "ocsp-client",
       "certType": "EE",
-      "keyType": "P256",
+      "keyType": "P384",
       "subject": "O=$[organization], CN=OCSP client",
       "validity": "20y",
       "p12Password": "$[ocsp.client.keyPassword]",

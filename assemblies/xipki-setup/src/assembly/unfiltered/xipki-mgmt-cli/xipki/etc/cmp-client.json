@@ -7,7 +7,7 @@
       "owfAlgos":["SHA256"]
     },
     "signature":{
-      "signatureAlgos":["ECDSA-SHA256"],
+      "signatureAlgos":["ECDSA-SHA256", "ECDSA-SHA384", "ECDSA-SHA512"],
       "cert":{
         "file":"xipki/keycerts/gateway-server-cert.pem"
       }
