@@ -75,26 +75,30 @@ public class PicocliShellBaseCommandTest {
   public void testSourcePrintsCommandsByDefault() throws Exception {
     Path dir = Files.createTempDirectory("xipki-source-trace-default-");
     Path script = dir.resolve("a.script");
-    Files.writeString(script, "echo one" + System.lineSeparator());
+    Files.writeString(script, String.join(System.lineSeparator(),
+        "sleep 0",
+        "echo one") + System.lineSeparator());
 
     TestShell shell = TestShell.withDefaults();
     Assert.assertEquals(0, shell.executeLine("source " + script));
-    // the printed command is styled with ANSI escape sequences
+    // the printed command is styled with ANSI escape sequences.
+    // the echo command is not printed, only its text.
     List<String> lines = shell.outputLines().stream()
         .map(line -> line.replaceAll("\u001B\\[[0-9;]*m", "")).collect(Collectors.toList());
-    Assert.assertEquals(List.of("echo one", "one"), lines);
+    Assert.assertEquals(List.of("sleep 0", "Sleep for 0.0 second", "one"), lines);
   }
 
   @Test
   public void testSourceMasksPasswordsInPrintedCommands() throws Exception {
     Path dir = Files.createTempDirectory("xipki-source-trace-mask-");
     Path script = dir.resolve("a.script");
-    Files.writeString(script, "echo --password secret" + System.lineSeparator());
+    // sleep ignores the further arguments
+    Files.writeString(script, "sleep 0 --password secret" + System.lineSeparator());
 
     TestShell shell = TestShell.withDefaults();
     Assert.assertEquals(0, shell.executeLine("source " + script));
     String printedCommand = shell.outputLines().get(0).replaceAll("\u001B\\[[0-9;]*m", "");
-    Assert.assertEquals("echo --password ******", printedCommand);
+    Assert.assertEquals("sleep 0 --password ******", printedCommand);
   }
 
   @Test

@@ -136,9 +136,19 @@ class SourceCommand implements Callable<Integer> {
       return;
     }
 
+    // the echo command prints its text itself, it is not printed again
+    if (isEchoCommand(command)) {
+      return;
+    }
+
     // passwords are not printed in plain text
     shell.out().println(formatDisplayedCommand(ShellHistorySupport.maskSensitiveValues(command)));
     shell.out().flush();
+  }
+
+  private static boolean isEchoCommand(String command) {
+    return command.equals("echo")
+        || (command.startsWith("echo") && Character.isWhitespace(command.charAt(4)));
   }
 
   private String formatDisplayedCommand(String command) {
