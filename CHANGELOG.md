@@ -3,7 +3,7 @@
 See also <https://github.com/xipki/xipki/releases>
 
 ## 6.7.2
-- Release date: 202y/mm/dd
+- Release date: 2026/12/19
 - xipki-ca, xipki-gateway (CMP)
   - Fixed #405: with confirmCert=true, confirmed certificates were revoked if not signed
     with SHA-1, because certHash was always compared with SHA-1.
