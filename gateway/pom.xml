@@ -10,6 +10,9 @@
   </parent>
   <artifactId>gateway</artifactId>
   <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <skipDeploy>true</skipDeploy>
+  </properties>
   <dependencies>
     <!-- For all components -->
     <dependency>

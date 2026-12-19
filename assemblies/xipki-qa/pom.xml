@@ -11,6 +11,9 @@
   <artifactId>xipki-qa</artifactId>
   <packaging>pom</packaging>
   <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <skipDeploy>true</skipDeploy>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.xipki.assembly</groupId>

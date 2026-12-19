@@ -2,6 +2,9 @@
 
 See also <https://github.com/xipki/xipki/releases>
 
+## 6.7.3
+- Release date: 2027/mm/dd
+
 ## 6.7.2
 - Release date: 2026/12/19
 - xipki-ca, xipki-gateway (CMP)
