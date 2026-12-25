@@ -36,6 +36,7 @@ import org.xipki.ca.gateway.CaNameSigners;
 import org.xipki.ca.gateway.GatewayUtil;
 import org.xipki.ca.gateway.PopControl;
 import org.xipki.ca.sdk.*;
+import org.xipki.security.HashAlgo;
 import org.xipki.security.OIDs;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.auth.Requestor;
@@ -621,17 +622,21 @@ public class CmpResponder extends BaseCmpResponder {
           "the certificates are not issued by the CA " + caName);
     }
 
+    // the SHA-1 fingerprint pins the CA: the CA server must not choose another CA with the same
+    // subject (and key identifier).
+    byte[] caCertSha1 = HashAlgo.SHA1.hash(encodedCaCert);
+
     SingleCertSerialEntry[] respEntries;
 
     X500NameType issuerType = new X500NameType(issuer);
     if (revoke) {
-      RevokeCertsRequest req = new RevokeCertsRequest(null, issuerType, aki,
+      RevokeCertsRequest req = new RevokeCertsRequest(caCertSha1, issuerType, aki,
           revokeEntries.toArray(new RevokeCertsRequest.Entry[0]));
       RevokeCertsResponse resp = sdk.revokeCerts(req);
       respEntries = resp.entries();
     } else {
       UnsuspendOrRemoveCertsRequest req = new UnsuspendOrRemoveCertsRequest(
-          null, issuerType, aki, unrevokeEntries.toArray(new BigInteger[0]));
+          caCertSha1, issuerType, aki, unrevokeEntries.toArray(new BigInteger[0]));
       UnSuspendOrRemoveCertsResponse resp = sdk.unsuspendCerts(req);
       respEntries = resp.entries();
     }

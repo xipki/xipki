@@ -294,10 +294,27 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
       if (Arrays.equals(existingCert, caCert.getEncoded())) {
         return;
-      } else {
+      }
+
+      // The certificate of a CA can only be changed while the CA has issued no certificates,
+      // and the caconf is the leading database: an interrupted change of the certificate is
+      // completed here.
+      long numCerts;
+      try {
+        numCerts = getCountOfCerts(ident, false);
+      } catch (OperationException ex) {
+        throw new CaMgmtException(ex);
+      }
+
+      if (numCerts > 0) {
         throw new CaMgmtException("an entry in table CA with ID=" +
             ident.id() + " exists, but the certificate differs");
       }
+
+      LOG.warn("the certificate of CA {} in the certstore differs from the one in the caconf, "
+          + "the CA has no certificates: replace it by the one in the caconf", ident);
+      changeCaCert(ident, caCert);
+      return;
     }
 
     int num;
@@ -332,7 +349,9 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     }
 
     if (num == 0) {
-      throw new CaMgmtException("could not change the certificate of CA " + ident);
+      // no entry: the CA is added with the new certificate at its start
+      LOG.info("CA {} is not in the certstore yet, the certificate is stored at its start",
+          ident);
     }
   }
 

@@ -46,6 +46,7 @@ import org.xipki.security.sign.Signer;
 import org.xipki.security.util.X509Util;
 import org.xipki.util.codec.Args;
 import org.xipki.util.extra.audit.AuditEvent;
+import org.xipki.util.extra.audit.Audits;
 import org.xipki.util.extra.misc.CollectionUtil;
 import org.xipki.util.extra.misc.DateUtil;
 import org.xipki.util.extra.misc.LogUtil;
@@ -713,6 +714,16 @@ public class X509Ca extends X509CaModule implements Closeable {
 
     if (healthy) {
       healthy = crlModule.healthy();
+    }
+
+    if (healthy) {
+      // e.g. the last audit entry could not be stored
+      try {
+        healthy = Audits.getAuditService().healthy();
+      } catch (RuntimeException ex) {
+        // the audit service is not initialized
+        healthy = false;
+      }
     }
 
     return healthy;

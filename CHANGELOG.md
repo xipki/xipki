@@ -9,7 +9,9 @@ See also <https://github.com/xipki/xipki/releases>
     contain certificates twice.
   - Fixed: the certificate of a CA without issued certificates could not be changed
     (`ca-up --cert`), if the caconf is in its own database: the table `CERT` was searched
-    there. The certificate is now changed in both databases.
+    there. The certificate is now changed in both databases. If the change in the CA
+    database fails, the CA takes the certificate of the caconf at its start, as long as it
+    has no issued certificates (before: the CA did not start, "the certificate differs").
   - Fixed: re-enrollment takes over keyUsage, extendedKeyUsage, subjectAltName (only if the
     subject is unchanged), qcStatements, biometricInfo and subjectInfoAccess from the old
     certificate, if they are not in the request. Formerly exactly these were left out, and
@@ -39,7 +41,8 @@ See also <https://github.com/xipki/xipki/releases>
     revoke and unsuspend (`ALL` for all CAs, an empty list for none), default the CAs of
     `caProfiles`. `ALL` is case-insensitive in all elements of the requestors. The target CA
     must be the CA of the URL. A requestor that revokes at CAs outside its `caProfiles` needs
-    `revokeCas`.
+    `revokeCas`. With CMP, the request to the CA contains the SHA-1 fingerprint of the CA
+    certificate, so that no other CA with the same subject revokes the certificates.
   - SDK: new command `cacert_hash` (hash value of the CA certificate),
     `SdkClient.getHash(HashAlgo, caName)`. With a CA server that does not support it, the
     client gets the CA certificate instead.
@@ -63,6 +66,17 @@ See also <https://github.com/xipki/xipki/releases>
 - xipki-ca, xipki-ocsp, xipki-gateway
   - Fixed: the audit service `file-mac` could not be started if the latest log file was
     empty, i.e. after a start without any audit entry on that day.
+  - Fixed: audit `file-mac` and `database-mac`: an error while storing an audit entry let
+    the audited operation fail after it had been executed (e.g. a certificate was issued,
+    but an error returned). The error is now logged, the operation succeeds, and the CA
+    reports unhealthy until an entry is stored again. The MAC chain stays consistent. New
+    option `fail-on-store-error=true` for the former behaviour.
+  - Fixed: audit `database-mac` did not start with a database created with 6.7.1 or older:
+    6.7.2 had renamed `INTEGRITY.ID` to `INTEGRITY.SHARD_ID`. The column is `ID` again, its
+    value the shard id; the integrity row of 6.7.1 (`ID=1`) is taken over by its shard.
+    Databases created with 6.7.2 must rename `INTEGRITY.SHARD_ID` back to `ID`.
+  - Upgrade from 6.7.1 or older with audit `database-mac`: change `AUDIT.TIME` to `CHAR(24)`
+    (time with the ending `Z` since 6.7.2); otherwise the audit service does not start.
 
 ## 6.7.2
 - Release date: 2026/12/19

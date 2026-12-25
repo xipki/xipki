@@ -54,6 +54,11 @@ public abstract class MacAuditService implements AuditService {
 
   public static final String KEY_ENC_INTERVAL = "enc-interval";
 
+  /**
+   * Whether a failure to store an audit entry lets the audited operation fail, default false.
+   */
+  public static final String KEY_FAIL_ON_STORE_ERROR = "fail-on-store-error";
+
   private static final int ALGO_ID_HMAC_SHA256 = 1;
 
   private static final String VERSION_V1 = "v1";
@@ -88,6 +93,12 @@ public abstract class MacAuditService implements AuditService {
   private Cipher cipher;
 
   private int encInterval;
+
+  private boolean failOnStoreError;
+
+  private volatile boolean lastStoreFailed;
+
+  private final AtomicLong storeErrors = new AtomicLong();
 
   public MacAuditService() {
   }
@@ -131,6 +142,52 @@ public abstract class MacAuditService implements AuditService {
       throw new IllegalStateException("integrityText deleted unexpectedly");
     }
 
+    StringTokenizer tokenizer = new StringTokenizer(
+        decryptIntegrityText(integrityText, confPairs), DELIM);
+    String version = tokenizer.nextToken();
+    if (!VERSION_V1.equalsIgnoreCase(version)) {
+      throw new IllegalStateException("unknown version " + version);
+    }
+
+    int integrityShardId = Integer.parseInt(tokenizer.nextToken());
+    long integrityId = Long.parseLong(tokenizer.nextToken());
+    String thisTag = tokenizer.nextToken();
+    if (integrityShardId != this.shardId) {
+      throw new IllegalStateException(String.format(
+          "shardId in integrityText (%d) != configured shardId (%d)",
+          integrityShardId, this.shardId));
+    }
+
+    if (integrityId == id) {
+      if (!tag.equals(thisTag)) {
+        throw new IllegalStateException("tag in integrityText does not match the audit entry.");
+      }
+    } else if (integrityId > id) {
+      throw new IllegalStateException(String.format("audit entries deleted " +
+          "unexpectedly, id in the latest entry is %d, but expected %d", id, integrityId));
+    } else {
+      LOG.warn("id in the last entry is{}, but in the integrityText is {}", id, integrityId);
+    }
+  }
+
+  /**
+   * Returns the shard id contained in the integrity text.
+   * @param integrityText the integrity text, not blank.
+   * @param confPairs the configuration, for the old key.
+   * @return the shard id.
+   * @throws IllegalStateException if the integrity text cannot be decrypted or parsed.
+   */
+  protected int shardIdOfIntegrityText(String integrityText, ConfPairs confPairs) {
+    StringTokenizer tokenizer = new StringTokenizer(
+        decryptIntegrityText(integrityText, confPairs), DELIM);
+    String version = tokenizer.nextToken();
+    if (!VERSION_V1.equalsIgnoreCase(version)) {
+      throw new IllegalStateException("unknown version " + version);
+    }
+    return Integer.parseInt(tokenizer.nextToken());
+  }
+
+  private String decryptIntegrityText(String integrityText, ConfPairs confPairs) {
     StringTokenizer tokenizer = new StringTokenizer(integrityText, DELIM);
     String version = tokenizer.nextToken();
     if (!VERSION_V1.equalsIgnoreCase(version)) {
@@ -171,32 +228,7 @@ public abstract class MacAuditService implements AuditService {
     } catch (Exception ex) {
       throw new IllegalStateException("error while decrypting the integrityText");
     }
-
-    tokenizer = new StringTokenizer(plaintext, DELIM);
-    version = tokenizer.nextToken();
-    if (!VERSION_V1.equalsIgnoreCase(version)) {
-      throw new IllegalStateException("unknown version " + version);
-    }
-
-    int integrityShardId = Integer.parseInt(tokenizer.nextToken());
-    long integrityId = Long.parseLong(tokenizer.nextToken());
-    String thisTag = tokenizer.nextToken();
-    if (integrityShardId != this.shardId) {
-      throw new IllegalStateException(String.format(
-          "shardId in integrityText (%d) != configured shardId (%d)",
-          integrityShardId, this.shardId));
-    }
-
-    if (integrityId == id) {
-      if (!tag.equals(thisTag)) {
-        throw new IllegalStateException("tag in integrityText does not match the audit entry.");
-      }
-    } else if (integrityId > id) {
-      throw new IllegalStateException(String.format("audit entries deleted " +
-          "unexpectedly, id in the latest entry is %d, but expected %d", id, integrityId));
-    } else {
-      LOG.warn("id in the last entry is{}, but in the integrityText is {}", id, integrityId);
-    }
+    return plaintext;
   }
 
   @Override
@@ -209,6 +241,8 @@ public abstract class MacAuditService implements AuditService {
 
     str = conf.value(KEY_ENC_INTERVAL);
     encInterval = (str == null) ? 1 : Integer.parseInt(str);
+
+    failOnStoreError = Boolean.parseBoolean(conf.value(KEY_FAIL_ON_STORE_ERROR));
 
     String algo = conf.value(KEY_ALGO);
     int algoId;
@@ -295,16 +329,54 @@ public abstract class MacAuditService implements AuditService {
     byte[] tag = mac.doFinal();
     String tagWithMeta = tagPrefix + Base64.getEncoder().encodeToString(tag);
 
-    // throws an exception if the entry could not be stored: the chain is only continued
-    // with stored entries, otherwise the next start would detect a deleted entry.
-    storeLog(date, thisId, eventType, levelText, previousId, message, tagWithMeta);
+    // the chain is only continued with stored entries, otherwise the next start would detect a
+    // deleted entry. The audit entry is written after the operation, a failure does not let the
+    // operation fail (unless fail-on-store-error=true): it is logged and makes the service
+    // unhealthy until an entry is stored again.
+    try {
+      storeLog(date, thisId, eventType, levelText, previousId, message, tagWithMeta);
+    } catch (RuntimeException ex) {
+      onStoreError("could not store the audit entry " + thisId + " (" + message + ")", ex);
+      return;
+    }
     id.set(thisId);
     this.previousTag = tagWithMeta;
 
     if (encInterval <= 1 || thisId % encInterval == 0) {
-      String integrityText = buildIntegrityText();
-      storeIntegrity(integrityText);
+      try {
+        storeIntegrity(buildIntegrityText());
+      } catch (RuntimeException ex) {
+        onStoreError("could not store the integrity text after the audit entry " + thisId, ex);
+        return;
+      }
     }
+    lastStoreFailed = false;
+  }
+
+  private void onStoreError(String message, RuntimeException ex) {
+    lastStoreFailed = true;
+    long n = storeErrors.incrementAndGet();
+    LOG.error(message + ", " + n + " store errors since the start", ex);
+    if (failOnStoreError) {
+      throw ex;
+    }
+  }
+
+  /**
+   * Returns false if the last audit entry or integrity text could not be stored.
+   * @return whether the audit service is healthy.
+   */
+  @Override
+  public boolean healthy() {
+    return !lastStoreFailed;
+  }
+
+  /**
+   * Returns the number of store errors since the start.
+   * @return the number of store errors.
+   */
+  public long storeErrors() {
+    return storeErrors.get();
   }
 
   private String buildIntegrityText() {

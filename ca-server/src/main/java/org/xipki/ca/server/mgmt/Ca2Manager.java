@@ -361,8 +361,15 @@ class Ca2Manager {
     CaInfo caInfo0 = manager.caInfos.get(name);
     manager.caConfStore.changeCa(entry, caInfo0.caEntry().base(), manager.securityFactory);
     if (newCert != null) {
-      // both databases must have the same certificate, else the CA system does not start
-      manager.certstore.changeCaCert(ident, newCert);
+      // Both databases should have the same certificate. If the certstore could not be
+      // changed, the start of the CA (DbCertStore.addCa) takes the certificate of the caconf,
+      // since the CA has no issued certificates.
+      try {
+        manager.certstore.changeCaCert(ident, newCert);
+      } catch (CaMgmtException ex) {
+        LogUtil.error(LOG, ex, "could not change the certificate of CA " + name
+            + " in the certstore, it will be changed at the start of the CA");
+      }
     }
 
     createAndStartCA(name);

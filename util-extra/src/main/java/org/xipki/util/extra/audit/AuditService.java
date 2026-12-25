@@ -38,6 +38,15 @@ public interface AuditService {
    */
   void logEvent(PciAuditEvent event);
 
+  /**
+   * Returns whether the audit service is healthy, e.g. whether the last audit entry could be
+   * stored.
+   * @return true if healthy, false otherwise.
+   */
+  default boolean healthy() {
+    return true;
+  }
+
   void close() throws Exception;
 
 }

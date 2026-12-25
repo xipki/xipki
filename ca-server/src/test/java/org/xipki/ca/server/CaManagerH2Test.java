@@ -289,6 +289,42 @@ public class CaManagerH2Test {
     }
   }
 
+  /**
+   * The certificate was changed in the caconf, but not in the certstore (e.g. a database error):
+   * since the CA has no issued certificates, the start of the CA takes the one of the caconf.
+   */
+  @Test
+  public void changeCaCertificateInterrupted() throws Exception {
+    String name = "renew-ca2";
+    CaEntry entry = newCaEntry(name);
+    X509Cert oldCert = generateRootCa(entry, "CN=" + name + ",O=myorg,C=DE", "1");
+
+    String tmpName = "renew-ca2-tmp";
+    X509Cert newCert = generateRootCa(newCaEntry(tmpName, entry.signerConf()),
+        "CN=renewed2,O=myorg,C=DE", "2");
+    caManager.removeCa(tmpName);
+
+    ChangeCaEntry change = new ChangeCaEntry(new NameId(null, name));
+    change.setEncodedCert(newCert.getEncoded());
+    caManager.changeCa(change);
+
+    // simulate the missing update of the certstore
+    try (Connection conn = caDatasource.getConnection();
+         Statement stmt = conn.createStatement()) {
+      stmt.executeUpdate("UPDATE CA SET SUBJECT='" + oldCert.subjectText() + "',CERT='"
+          + Base64.encodeToString(oldCert.getEncoded()) + "' WHERE NAME='" + name + "'");
+    }
+    assertCaCert(caDatasource, name, oldCert);
+
+    CaManagerImpl restarted = newCaManager();
+    try {
+      Assert.assertEquals(newCert, restarted.getX509Ca(name).caInfo().cert());
+    } finally {
+      restarted.close();
+    }
+    assertCaCert(caDatasource, name, newCert);
+  }
+
   // ---------------------------------------------------------------- re-enrollment
 
   /** Same subject, no SubjectAltName in the request: the old one is taken over. */

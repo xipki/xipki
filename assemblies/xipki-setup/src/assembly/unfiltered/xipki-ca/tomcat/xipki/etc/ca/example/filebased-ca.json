@@ -75,6 +75,9 @@
     //"type": "file-mac",
     //"conf": {
     //  "enc-interval": "<integer>",
+    //  // true: an error while storing an entry lets the audited operation fail. Default false:
+    //  // the error is logged, and the CA reports unhealthy until an entry is stored again.
+    //  "fail-on-store-error": "<true or false>",
     //  "keyid": "<key-id>",
     //  "password": "<password or its PBE encrypted form>",
     //  "file": "<audit log file>"
@@ -86,6 +89,9 @@
     //"type": "file-mac",
     //"conf": {
     //  "enc-interval": "<integer>",
+    //  // true: an error while storing an entry lets the audited operation fail. Default false:
+    //  // the error is logged, and the CA reports unhealthy until an entry is stored again.
+    //  "fail-on-store-error": "<true or false>",
     //  "keyid": "<key-id>",
     //  "password": "<password or its PBE encrypted form>",
     //  "datasource": "<database conf file>"

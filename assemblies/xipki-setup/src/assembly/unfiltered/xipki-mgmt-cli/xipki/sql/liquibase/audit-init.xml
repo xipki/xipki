@@ -65,8 +65,8 @@
     </createTable>
     <!-- table INTEGRITY -->
     <createTable tableName="INTEGRITY">
-      <!-- one row per shard, inserted by the audit service -->
-      <column name="SHARD_ID" type="SMALLINT">
+      <!-- one row per shard, ID is the shard id, inserted by the audit service -->
+      <column name="ID" type="SMALLINT">
         <constraints primaryKey="true" nullable="false"/>
       </column>
       <column name="TEXT" type="VARCHAR(1000)">

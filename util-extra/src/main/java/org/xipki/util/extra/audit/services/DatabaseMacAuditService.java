@@ -23,6 +23,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 
 /**
@@ -39,12 +40,14 @@ public class DatabaseMacAuditService extends MacAuditService {
   private static final String SQL_ADD_AUDIT = SqlUtil.buildInsertSql("AUDIT",
           "SHARD_ID,ID,TIME,LEVEL,EVENT_TYPE,PREVIOUS_ID,MESSAGE,TAG");
 
-  // one row per shard, inserted with the first integrity text of the shard.
-  private static final String SQL_UPDATE_INTEGRITY =
-      "UPDATE INTEGRITY SET TEXT=? WHERE SHARD_ID=?";
+  // one row per shard, the column ID is the shard id. Inserted with the first integrity text
+  // of the shard.
+  private static final String SQL_UPDATE_INTEGRITY = "UPDATE INTEGRITY SET TEXT=? WHERE ID=?";
 
-  private static final String SQL_ADD_INTEGRITY =
-      SqlUtil.buildInsertSql("INTEGRITY", "SHARD_ID,TEXT");
+  private static final String SQL_ADD_INTEGRITY = SqlUtil.buildInsertSql("INTEGRITY", "ID,TEXT");
+
+  /** Length of AUDIT.TIME, with the ending 'Z'. */
+  private static final int TIME_LENGTH = 24;
 
   private int maxMessageLength = 1000;
 
@@ -140,6 +143,8 @@ public class DatabaseMacAuditService extends MacAuditService {
       String str = datasource.getDbSchemaEntry(conn, "MAX_MESSAGE_LEN");
       this.maxMessageLength = str == null ? 1000: Integer.parseInt(str);
 
+      checkTimeColumn(conn);
+
       long maxId = datasource.getMax(conn, "AUDIT", "ID", "SHARD_ID=" + shardId);
       if (maxId < 1) {
         id.set(0);
@@ -166,7 +171,10 @@ public class DatabaseMacAuditService extends MacAuditService {
 
       // null if the shard has no integrity text yet: then it must not have audit entries
       String integrityText = datasource.getFirstStringValue(conn, "INTEGRITY", "TEXT",
-          "SHARD_ID=" + shardId);
+          "ID=" + shardId);
+      if (integrityText == null && shardId != 1) {
+        integrityText = takeOverOldIntegrityRow(conn, confPairs);
+      }
 
       verify(id.get(), previousTag, integrityText, confPairs);
     } catch (IOException | DataAccessException ex) {
@@ -176,6 +184,64 @@ public class DatabaseMacAuditService extends MacAuditService {
         datasource.returnConnection(conn);
       }
     }
+  }
+
+  /**
+   * AUDIT.TIME must have 24 characters, for the time with the ending 'Z'. The databases of
+   * 6.7.1 or older have 23.
+   */
+  private void checkTimeColumn(Connection conn) throws DataAccessException {
+    Statement stmt = datasource.createStatement(conn);
+    ResultSet rs = null;
+    String sql = "SELECT TIME FROM AUDIT WHERE 1=0";
+    int timeLength;
+    try {
+      rs = stmt.executeQuery(sql);
+      timeLength = rs.getMetaData().getPrecision(1);
+    } catch (SQLException ex) {
+      throw datasource.translate(sql, ex);
+    } finally {
+      datasource.releaseResources(stmt, rs, false);
+    }
+
+    if (timeLength > 0 && timeLength < TIME_LENGTH) {
+      throw new IllegalStateException("the column AUDIT.TIME has " + timeLength
+          + " characters, but " + TIME_LENGTH + " are required (database of 6.7.1 or older):"
+          + " change it to CHAR(" + TIME_LENGTH + ")");
+    }
+  }
+
+  /**
+   * In the databases of 6.7.1 or older, the integrity text is in the row with ID=1 for all
+   * shards. If it is the one of this shard, its ID is changed to the shard id.
+   * @return the integrity text of this shard, or {@code null}.
+   */
+  private String takeOverOldIntegrityRow(Connection conn, ConfPairs confPairs)
+      throws DataAccessException {
+    String text = datasource.getFirstStringValue(conn, "INTEGRITY", "TEXT", "ID=1");
+    if (StringUtil.isBlank(text)) {
+      return null;
+    }
+
+    int textShardId = shardIdOfIntegrityText(text, confPairs);
+    if (textShardId != shardId) {
+      LOG.info("the integrity text with ID=1 belongs to the shard {}, not to {}",
+          textShardId, shardId);
+      return null;
+    }
+
+    String sql = "UPDATE INTEGRITY SET ID=" + shardId + " WHERE ID=1";
+    Statement stmt = datasource.createStatement(conn);
+    try {
+      stmt.executeUpdate(sql);
+    } catch (SQLException ex) {
+      throw datasource.translate(sql, ex);
+    } finally {
+      datasource.releaseResources(stmt, null, false);
+    }
+    LOG.info("the integrity text with ID=1 (6.7.1 or older) is now the one of shard {}",
+        shardId);
+    return text;
   }
 
 }
