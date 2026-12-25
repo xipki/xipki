@@ -43,6 +43,7 @@ See also <https://github.com/xipki/xipki/releases>
     must be the CA of the URL. A requestor that revokes at CAs outside its `caProfiles` needs
     `revokeCas`. With CMP, the request to the CA contains the SHA-1 fingerprint of the CA
     certificate, so that no other CA with the same subject revokes the certificates.
+    Thanks to Kate Gray for reporting this issue.
   - SDK: new command `cacert_hash` (hash value of the CA certificate),
     `SdkClient.getHash(HashAlgo, caName)`. With a CA server that does not support it, the
     client gets the CA certificate instead.
