@@ -10,7 +10,8 @@
           "ca":"ALL",
           "profiles":["ALL"]
         }
-      ]
+      ],
+      "revokeCas": ["ALL"]
     }
   ],
   "certs": [
@@ -25,7 +26,8 @@
           "ca":"ALL",
           "profiles":["ALL"]
         }
-      ]
+      ],
+      "revokeCas": ["ALL"]
     },
     {
       "cert": {
@@ -38,7 +40,8 @@
           "ca":"ALL",
           "profiles":["ALL"]
         }
-      ]
+      ],
+      "revokeCas": ["ALL"]
     },
     {
       "cert": {
@@ -51,7 +54,8 @@
           "ca":"ALL",
           "profiles":["ALL"]
         }
-      ]
+      ],
+      "revokeCas": ["ALL"]
     }
   ]
 }

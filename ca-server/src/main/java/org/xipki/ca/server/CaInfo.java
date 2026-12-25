@@ -16,6 +16,7 @@ import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
 import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.profile.ctrl.ValidityMode;
+import org.xipki.security.HashAlgo;
 import org.xipki.security.KeySpec;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.SignAlgo;
@@ -39,6 +40,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * CA information.
@@ -76,6 +78,9 @@ public class CaInfo {
   private ConcurrentSigner dfltSigner;
 
   private final ConfPairs extraControl;
+
+  /** Cache of the hash values of the encoded CA certificate. */
+  private final Map<HashAlgo, byte[]> certHashes = new ConcurrentHashMap<>();
 
   public CaInfo(CaEntry caEntry, CertStore certStore) throws OperationException {
     this.caEntry = Args.notNull(caEntry, "caEntry");
@@ -162,6 +167,15 @@ public class CaInfo {
 
   public X509Cert cert() {
     return publicCaInfo.caCert();
+  }
+
+  /**
+   * Returns the hash value of the encoded CA certificate, computed once per hash algorithm.
+   * @param hashAlgo the hash algorithm.
+   * @return the hash value.
+   */
+  public byte[] certHash(HashAlgo hashAlgo) {
+    return certHashes.computeIfAbsent(hashAlgo, a -> a.hash(cert().getEncoded())).clone();
   }
 
   public List<X509Cert> certchain() {

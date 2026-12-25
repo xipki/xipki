@@ -26,6 +26,7 @@ import org.xipki.ca.sdk.SdkClient;
 import org.xipki.ca.sdk.SdkErrorResponseException;
 import org.xipki.ca.sdk.UnsuspendOrRemoveCertsRequest;
 import org.xipki.ca.sdk.X500NameType;
+import org.xipki.security.HashAlgo;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.auth.Requestor;
 import org.xipki.security.auth.RequestorAuthenticator;
@@ -429,7 +430,7 @@ public class RestResponder {
           break;
         case CMD_revoke_cert:
         case CMD_unsuspend_cert:
-          unRevoke(command, requestor, httpRetriever, event);
+          unRevoke(command, caName, requestor, httpRetriever, event);
           respContent = null;
           break;
         case CMD_kem_encapkey:
@@ -945,7 +946,8 @@ public class RestResponder {
   }
 
   private void unRevoke(
-      String command, Requestor requestor, XiHttpRequest httpRetriever, AuditEvent event)
+      String command, String caName, Requestor requestor, XiHttpRequest httpRetriever,
+      AuditEvent event)
       throws OperationException, HttpRespAuditException, SdkErrorResponseException {
     boolean revoke = command.equals(CMD_revoke_cert);
     Requestor.Permission permission = revoke
@@ -956,12 +958,28 @@ public class RestResponder {
       throw new OperationException(NOT_PERMITTED, command + " is not allowed");
     }
 
+    // the CA of the URL must be one of the revokeCas of the requestor
+    if (caName == null || !requestor.isRevokeCaPermitted(caName)) {
+      throw new OperationException(NOT_PERMITTED, command + " at CA " + caName
+          + " is not allowed");
+    }
+
     String strCaSha1 = httpRetriever.getParameter(PARAM_ca_sha1);
     if (StringUtil.isBlank(strCaSha1)) {
       throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
           "required parameter " + PARAM_ca_sha1 + " not specified", INFO, FAILED);
     }
     byte[] caSha1 = Hex.decode(strCaSha1);
+
+    // the certificate must be issued by the CA of the URL
+    byte[] caCertSha1 = sdk.getHash(HashAlgo.SHA1, caName);
+    if (caCertSha1 == null) {
+      throw new OperationException(SYSTEM_FAILURE, "could not get the certificate of CA " + caName);
+    }
+    if (!Arrays.areEqual(caSha1, caCertSha1)) {
+      throw new OperationException(NOT_PERMITTED, PARAM_ca_sha1
+          + " is not the SHA-1 fingerprint of the certificate of CA " + caName);
+    }
 
     String strSerialNumber = httpRetriever.getParameter(PARAM_serial_number);
     if (StringUtil.isBlank(strSerialNumber)) {

@@ -40,6 +40,7 @@ import org.xipki.security.OIDs;
 import org.xipki.security.SecurityFactory;
 import org.xipki.security.auth.Requestor;
 import org.xipki.security.auth.RequestorAuthenticator;
+import org.xipki.security.pkix.X509Cert;
 import org.xipki.security.cmp.CmpUtf8Pairs;
 import org.xipki.security.cmp.CmpUtil;
 import org.xipki.security.exception.ErrorCode;
@@ -474,7 +475,8 @@ public class CmpResponder extends BaseCmpResponder {
     return new CertRepMessage(caPubs, certResponses);
   }
 
-  private PKIBody unRevokeCertificates(RevReqContent rr, boolean revoke, AuditEvent event)
+  private PKIBody unRevokeCertificates(
+      String caName, RevReqContent rr, boolean revoke, AuditEvent event)
       throws SdkErrorResponseException {
     RevDetails[] revContent = rr.toRevDetailsArray();
     if (revContent == null || revContent.length == 0) {
@@ -596,6 +598,27 @@ public class CmpResponder extends BaseCmpResponder {
         unrevokeEntries.add(serialNumber);
       }
       event.addEventData(CaAuditConstants.NAME_serial, LogUtil.formatCsn(serialNumber));
+    }
+
+    // the certificates must be issued by the CA of the URL
+    byte[] encodedCaCert = sdk.cacert(caName);
+    if (encodedCaCert == null) {
+      return buildErrorMsgPkiBody(rejection, systemFailure, "no CA certificate is available");
+    }
+
+    X509Cert caCert;
+    try {
+      caCert = new X509Cert(Certificate.getInstance(encodedCaCert), encodedCaCert);
+    } catch (RuntimeException ex) {
+      return buildErrorMsgPkiBody(rejection, systemFailure, "invalid CA certificate");
+    }
+
+    if (!caCert.subject().equals(issuer)
+        || (aki != null && !Arrays.equals(aki, caCert.subjectKeyId()))) {
+      event.setStatus(AuditStatus.FAILED);
+      event.addEventData(CaAuditConstants.NAME_message, "NOT_PERMITTED");
+      return buildErrorMsgPkiBody(rejection, notAuthorized,
+          "the certificates are not issued by the CA " + caName);
     }
 
     SingleCertSerialEntry[] respEntries;
@@ -833,8 +856,16 @@ public class CmpResponder extends BaseCmpResponder {
       return buildErrorMsgPkiBody(rejection, notAuthorized, null);
     }
 
+    // the CA of the URL must be one of the revokeCas of the requestor
+    if (!requestor.isRevokeCaPermitted(caName)) {
+      event.setStatus(AuditStatus.FAILED);
+      event.addEventData(CaAuditConstants.NAME_message, "NOT_PERMITTED");
+      return buildErrorMsgPkiBody(rejection, notAuthorized,
+          "revocation at CA " + caName + " is not allowed");
+    }
+
     boolean revoke = requiredPermission == Requestor.Permission.REVOKE_CERT;
-    return unRevokeCertificates(rr, revoke, event);
+    return unRevokeCertificates(caName, rr, revoke, event);
   } // method cmpUnRevokeCertificates
 
 }

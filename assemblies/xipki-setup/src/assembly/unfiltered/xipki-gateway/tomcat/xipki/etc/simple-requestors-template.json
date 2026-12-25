@@ -19,7 +19,11 @@
           // Certificate profile name or ALL for all profiles.
           "profiles":[]
         }
-      ]
+      ],
+      // optional, CA names or ALL (case-insensitive): the CAs whose certificates the requestor
+      // may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT), only through
+      // the URL of the same CA. An empty list means no CA. Default: the CAs of caProfiles.
+      "revokeCas": []
     }
   ],
   // optional
@@ -43,7 +47,11 @@
           // Certificate profile name or ALL for all profiles.
           "profiles":[]
         }
-      ]
+      ],
+      // optional, CA names or ALL (case-insensitive): the CAs whose certificates the requestor
+      // may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT), only through
+      // the URL of the same CA. An empty list means no CA. Default: the CAs of caProfiles.
+      "revokeCas": []
     }
   ]
 }

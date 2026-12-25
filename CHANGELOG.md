@@ -32,6 +32,17 @@ See also <https://github.com/xipki/xipki/releases>
     the reference database. If only revoked certificates are compared, the good certificates
     were reported as missing in the target database.
 - xipki-gateway
+  - Fixed (security): a requestor could revoke, suspend and unsuspend certificates of any CA
+    of the gateway with CMP and REST, also of CAs outside its `caProfiles`, and through the
+    URL of another CA (REST `ca-sha1`, CMP issuer). New optional element `revokeCas` of the
+    requestors (`simple-requestors.json`): the CAs whose certificates the requestor may
+    revoke and unsuspend (`ALL` for all CAs, an empty list for none), default the CAs of
+    `caProfiles`. `ALL` is case-insensitive in all elements of the requestors. The target CA
+    must be the CA of the URL. A requestor that revokes at CAs outside its `caProfiles` needs
+    `revokeCas`.
+  - SDK: new command `cacert_hash` (hash value of the CA certificate),
+    `SdkClient.getHash(HashAlgo, caName)`. With a CA server that does not support it, the
+    client gets the CA certificate instead.
   - Fixed: a request with DH-based proof of possession (`dhPop`) was answered with an internal
     error instead of a bad proof of possession, if the subject key is e.g. an RSA key, if the
     issuer and serial number of the DH certificate are missing, or if the signature is

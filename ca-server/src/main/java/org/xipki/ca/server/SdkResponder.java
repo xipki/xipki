@@ -278,6 +278,8 @@ public class SdkResponder {
               : new ErrorResponse(null, SYSTEM_UNAVAILABLE, "CA is not healthy");
         case CMD_cacert:
           return buildCertChainResponse(ca.caInfo().cert(), null);
+        case CMD_cacert_hash:
+          return getCaCertHash(ca, requireNonNullRequest(request));
         case CMD_cacerts:
           return buildCertChainResponse(ca.caInfo().cert(), ca.caInfo().certchain());
         case CMD_enroll: assertPermitted(requestor, ENROLL_CERT);
@@ -345,6 +347,20 @@ public class SdkResponder {
   private static byte[] requireNonNullRequest(byte[] reqBytes) throws CodecException {
     return Optional.ofNullable(reqBytes).orElseThrow(
         () -> new CodecException("request must no be null"));
+  }
+
+  /**
+   * Returns the hash value of the encoded CA certificate, as {@code cacert} returns it.
+   */
+  private static PayloadResponse getCaCertHash(X509Ca ca, byte[] request)
+      throws OperationException, CodecException {
+    HashAlgo hashAlgo;
+    try {
+      hashAlgo = HashAlgo.getInstance(CaCertHashRequest.decode(request).hashAlgo());
+    } catch (NoSuchAlgorithmException e) {
+      throw new OperationException(BAD_REQUEST, "unsupported hash algorithm");
+    }
+    return new PayloadResponse(ca.caInfo().certHash(hashAlgo));
   }
 
   private CertChainResponse buildCertChainResponse(X509Cert cert, List<X509Cert> certchain) {

@@ -6,6 +6,7 @@ package org.xipki.ca.sdk;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.security.HashAlgo;
 import org.xipki.security.exception.ErrorCode;
 import org.xipki.security.pkix.KeyCertBytesPair;
 import org.xipki.util.codec.CodecException;
@@ -42,6 +43,12 @@ public class SdkClient {
   private final XiHttpClient client;
 
   private boolean logReqResp = false;
+
+  /**
+   * Whether the server supports the command {@code cacert_hash}, false after the first answer of
+   * a server that does not.
+   */
+  private volatile boolean cacertHashSupported = true;
 
   public SdkClient(SdkClientConf conf) throws ObjectCreationException {
     this.serverUrl = conf.serverUrl();
@@ -126,6 +133,44 @@ public class SdkClient {
     }
     byte[][] certs = resp.certificates();
     return certs == null || certs.length == 0 ? null : certs[0];
+  }
+
+  /**
+   * Returns the hash value of the encoded certificate of the given CA, e.g. the SHA-1
+   * fingerprint used as {@code ca-sha1} to identify the CA. If the server does not support the
+   * command {@code cacert_hash}, the CA certificate is retrieved and hashed.
+   * @param hashAlgo the hash algorithm.
+   * @param caName the CA name.
+   * @return the hash value, {@code null} if the CA has no certificate.
+   * @throws SdkErrorResponseException if the hash value could not be retrieved.
+   */
+  public byte[] getHash(HashAlgo hashAlgo, String caName) throws SdkErrorResponseException {
+    if (cacertHashSupported) {
+      try {
+        byte[] respBytes = send(caName, CMD_cacert_hash,
+            new CaCertHashRequest(hashAlgo.oid().getId()));
+        return PayloadResponse.decode(respBytes).payload();
+      } catch (CodecException e) {
+        throw new SdkErrorResponseException(ErrorCode.CLIENT_RESPONSE_DECODE_ERROR,
+            e.getMessage());
+      } catch (SdkErrorResponseException e) {
+        ErrorResponse error = e.errorResponse();
+        if (error == null || error.code() != ErrorCode.PATH_NOT_FOUND) {
+          throw e;
+        }
+        // either the CA is unknown, or the server does not support the command (older CA
+        // server): get the certificate.
+      }
+    }
+
+    byte[] cert = cacert(caName);
+    if (cacertHashSupported) {
+      // the CA is known: the server does not support the command.
+      LOG.info("the CA server does not support the command {}, use {}",
+          CMD_cacert_hash, CMD_cacert);
+      cacertHashSupported = false;
+    }
+    return cert == null ? null : hashAlgo.hash(cert);
   }
 
   public byte[][] cacerts(String ca) throws SdkErrorResponseException {

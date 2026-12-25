@@ -206,10 +206,13 @@ Time format for `not-before`, `not-after`, `invalidity-time`:
 - Methods: `GET`, `POST`
 - Auth: Required
 - Query:
-  - Required `ca-sha1`
+  - Required `ca-sha1`: SHA-1 fingerprint of the certificate of the CA of the path, otherwise
+    the request is rejected
   - Required `serial-number`
   - Optional `reason` (default `UNSPECIFIED`, `REMOVE_FROM_CRL` rejected)
   - Optional `invalidity-time`
+- The CA of the path must be in `revokeCas` of the requestor (default: the CAs of
+  `caProfiles`), see `simple-requestors-template.json` of the gateway
 - Response:
   - Empty body on success
 
@@ -218,8 +221,11 @@ Time format for `not-before`, `not-after`, `invalidity-time`:
 - Methods: `GET`, `POST`
 - Auth: Required
 - Query:
-  - Required `ca-sha1`
+  - Required `ca-sha1`: SHA-1 fingerprint of the certificate of the CA of the path, otherwise
+    the request is rejected
   - Required `serial-number`
+- The CA of the path must be in `revokeCas` of the requestor (default: the CAs of
+  `caProfiles`), see `simple-requestors-template.json` of the gateway
 - Response:
   - Empty body on success
 

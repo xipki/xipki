@@ -18,6 +18,12 @@ public class SdkConstants {
 
   public static final String CMD_cacert2 = "cacert2";
 
+  /**
+   * Hash value of the CA certificate, request {@link CaCertHashRequest}, response
+   * {@link PayloadResponse}.
+   */
+  public static final String CMD_cacert_hash = "cacert_hash";
+
   public static final String CMD_cacerts = "cacerts";
 
   public static final String CMD_cacerts2 = "cacerts2";
