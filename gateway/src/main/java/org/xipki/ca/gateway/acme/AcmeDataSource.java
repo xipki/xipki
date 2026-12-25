@@ -107,6 +107,11 @@ public class AcmeDataSource {
     this.idChecker = idChecker;
   }
 
+  /** Closes the connections to the database. */
+  public void close() {
+    dataSource.close();
+  }
+
   private PreparedStatement prepareStatement(String sql) throws AcmeSystemException {
     try {
       return dataSource.prepareStatement(sql);

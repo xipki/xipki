@@ -79,14 +79,26 @@ public class GatewayUtil {
 
     if (OIDs.Xipki.id_alg_dhPop_x25519.equals(algOid)
         || OIDs.Xipki.id_alg_dhPop_x448.equals(algOid)) {
-      DhSigStatic dhSigStatic = DhSigStatic.getInstance(csr.getSignature().getBytes());
+      DhSigStatic dhSigStatic;
+      try {
+        dhSigStatic = DhSigStatic.getInstance(csr.getSignature().getBytes());
+      } catch (IllegalArgumentException e) {
+        return false;
+      }
 
       IssuerAndSerialNumber isn = dhSigStatic.getIssuerAndSerial();
+      if (isn == null) {
+        return false;
+      }
 
       ASN1ObjectIdentifier keyOid = csr.getCertificationRequestInfo()
           .getSubjectPublicKeyInfo().getAlgorithm().getAlgorithm();
       EcCurveEnum curve = EcCurveEnum.ofOid(keyOid);
-      assert curve != null;
+      if (curve == null) {
+        // e.g. an RSA key, which is not suitable for the DH-based POP
+        return false;
+      }
+
       kaKeyAndCert = popControl.getDhKeyCertPair(isn.getName(),
           isn.getSerialNumber().getValue(), curve.mainAlias());
 

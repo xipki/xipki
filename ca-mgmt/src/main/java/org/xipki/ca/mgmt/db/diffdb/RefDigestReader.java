@@ -151,7 +151,11 @@ class RefDigestReader implements Closeable {
         releaseResources(null, rs);
       }
 
-      if (result.getEntries().isEmpty()) {
+      if (result.getException() != null) {
+        // also without entries: the comparison must not end as if all certificates were read
+        endReached = true;
+        outQueue.put(result);
+      } else if (result.getEntries().isEmpty()) {
         endReached = true;
         outQueue.put(QueueEntry.END_OF_QUEUE);
       } else {
@@ -293,6 +297,8 @@ class RefDigestReader implements Closeable {
 
     certSet = (DigestEntrySet) next;
     if (certSet.getException() != null) {
+      // the last entry of the queue: the other threads must not wait for more
+      endReached.set(true);
       throw certSet.getException();
     }
 

@@ -118,6 +118,7 @@ public class SdkResponder {
 
   private static final Logger LOG = LoggerFactory.getLogger(SdkResponder.class);
 
+  /** Extensions taken over from the old certificate, if they are not in the request. */
   private static final Set<String> reenrollCertExtnIds;
 
   private final String reverseProxyMode;
@@ -494,17 +495,25 @@ public class SdkResponder {
           }
         }
 
-        // extract extensions from the certificate
+        // Take over the missing extensions from the old certificate. The old SubjectAltName
+        // belongs to the old subject: it is not taken over if the subject changes. The order of
+        // the attributes is ignored, since the CA issues them in the order of the profile.
+        boolean sameSubject = X509Util.canonicalizeName(subject).equals(
+            X509Util.canonicalizeName(oldCert.cert().cert().subject()));
+        // null if the old certificate has no extensions
         Extensions oldExtensions = oldCert.cert().cert().getCertHolder().getExtensions();
-        ASN1ObjectIdentifier[] oldOids = oldExtensions.getExtensionOIDs();
-        for (ASN1ObjectIdentifier oid : oldOids) {
-          String id = oid.getId();
-          if (!(extns.containsKey(id) || reenrollCertExtnIds.contains(id))) {
-            extns.put(id, oldExtensions.getExtension(oid));
+        if (oldExtensions != null) {
+          for (ASN1ObjectIdentifier oid : oldExtensions.getExtensionOIDs()) {
+            String id = oid.getId();
+            if (!extns.containsKey(id) && reenrollCertExtnIds.contains(id)
+                && (sameSubject || !OIDs.Extn.subjectAlternativeName.equals(oid))) {
+              extns.put(id, oldExtensions.getExtension(oid));
+            }
           }
         }
 
-        extensions = new Extensions(extns.values().toArray(new Extension[0]));
+        extensions = extns.isEmpty() ? null
+            : new Extensions(extns.values().toArray(new Extension[0]));
       }
 
       if (profile == null) {

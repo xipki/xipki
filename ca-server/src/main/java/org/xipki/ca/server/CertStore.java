@@ -71,6 +71,9 @@ public interface CertStore {
 
   void addCa(NameId ident, X509Cert caCert, CertRevocationInfo caRevInfo) throws CaMgmtException;
 
+  /** Replaces the certificate of the CA. */
+  void changeCaCert(NameId ident, X509Cert caCert) throws CaMgmtException;
+
   void revokeCa(String caName, CertRevocationInfo revocationInfo) throws CaMgmtException;
 
   void unrevokeCa(String caName) throws CaMgmtException;
@@ -105,8 +108,12 @@ public interface CertStore {
   List<SerialWithId> getSerialNumbers(
       NameId ca,  long startId, int numEntries, boolean onlyRevoked) throws OperationException;
 
-  List<SerialWithId> getExpiredUnrevokedSerialNumbers(NameId ca, long expiredAt, int numEntries)
-      throws OperationException;
+  /**
+   * Returns the expired and not revoked certificates with ID &gt;= {@code startId}, in ascending
+   * order of the ID.
+   */
+  List<SerialWithId> getExpiredUnrevokedSerialNumbers(
+      NameId ca, long startId, long expiredAt, int numEntries) throws OperationException;
 
   List<SerialWithId> getSuspendedCertSerials(NameId ca, Instant latestLastUpdate, int numEntries)
       throws OperationException;

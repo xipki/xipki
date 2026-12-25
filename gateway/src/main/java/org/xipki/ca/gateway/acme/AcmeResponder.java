@@ -900,7 +900,7 @@ public class AcmeResponder {
         // clean the orders.
         cleanOrders();
 
-        Long id = toLongId(tokens[1]);
+        Long id = tokens.length == 2 ? toLongId(tokens[1]) : null;
         if (id == null || id != account.id()) {
           throw new AcmeProtocolException(SC_NOT_FOUND, AcmeError.accountDoesNotExist, null);
         }
@@ -1145,11 +1145,9 @@ public class AcmeResponder {
           throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.badCSR, null);
         }
 
-        CertReqMeta certReqMeta = order.certReqMeta();
-        if (certReqMeta == null) {
-          certReqMeta = new CertReqMeta();
-          order.setCertReqMeta(certReqMeta);
-        }
+        // a copy: a change of the object in the order would not be written to the database.
+        CertReqMeta certReqMeta = order.certReqMeta() == null
+            ? new CertReqMeta() : order.certReqMeta().copy();
 
         if (cn == null || cn.isEmpty()) {
           // DNS
@@ -1159,6 +1157,7 @@ public class AcmeResponder {
         certReqMeta.setCa(caProfile.ca());
         certReqMeta.setCertProfile(caProfile.tlsProfile());
 
+        order.setCertReqMeta(certReqMeta);
         order.setCsr(csrBytes);
         order.setStatus(OrderStatus.processing);
 
@@ -1169,7 +1168,7 @@ public class AcmeResponder {
       }
       case CMD_cert: {
         AcmeOrder order = getOrder(tokens, account);
-        byte[] certBytes = Optional.ofNullable(order.cert()).orElseThrow(
+        byte[] certBytes = Optional.ofNullable(repo.getCert(order)).orElseThrow(
             () -> new AcmeProtocolException(SC_NOT_FOUND,
                 AcmeError.orderNotReady, "found no certificate"));
 

@@ -122,7 +122,8 @@ public class NonceManager {
     // save the unused nonces
     int sum = 0;
     try (OutputStream os = Files.newOutputStream(Paths.get(".nonces"),
-        StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+        StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+        StandardOpenOption.TRUNCATE_EXISTING)) {
       for (Map.Entry<String, Long> entry : noncePool.entrySet()) {
         if (entry.getValue() < now) {
           continue;

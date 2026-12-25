@@ -390,17 +390,7 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      File processLogFile = new File(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
-      if (resume) {
-        if (!processLogFile.exists()) {
-          throw new Exception("could not process with '--resume' option");
-        }
-      } else {
-        if (processLogFile.exists()) {
-          throw new Exception("please either specify '--resume' option or delete the file " +
-              processLogFile.getPath() + " first");
-        }
-      }
+      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
 
       long start = Clock.systemUTC().millis();
       try {
@@ -466,18 +456,7 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      File processLogFile = new File(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
-
-      if (resume) {
-        if (!processLogFile.exists()) {
-          throw new Exception("could not process with '--resume' option");
-        }
-      } else {
-        if (processLogFile.exists()) {
-          throw new Exception("please either specify '--resume' option or delete the " +
-              "file " + processLogFile.getPath() + " first");
-        }
-      }
+      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
 
       long start = Clock.systemUTC().millis();
       try {
@@ -674,9 +653,9 @@ public abstract class DbPortWorker extends DbWorker {
         throws InvalidConfException, IOException {
       super(datasourceFactory, dbConfFile, password);
 
-      this.destFolder = Args.notBlank(destFolder, destFolder);
+      this.destFolder = IoUtil.expandFilepath(destFolder);
 
-      File file = new File(destFolder);
+      File file = new File(this.destFolder);
       if (!file.exists()) {
         IoUtil.mkdirs(file);
       } else {
@@ -756,6 +735,8 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
+      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
+
       long start = Clock.systemUTC().millis();
       if (password != null) {
         decrypt(srcFolder);
@@ -810,6 +791,8 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
+      checkSrcFolder(srcFolder, DbPorter.IMPORT_TO_OCSP_PROCESS_LOG_FILENAME, resume);
+
       long start = Clock.systemUTC().millis();
       if (password != null) {
         decrypt(srcFolder);
@@ -834,6 +817,39 @@ public abstract class DbPortWorker extends DbWorker {
     }
 
   } // class ImportOcspFromCaDb
+
+  /**
+   * Checks the folder of an import: with resume it must have the process file, otherwise it must
+   * not exist or be empty. The import decrypts the export into this folder and deletes the
+   * folder at the end, it must not contain anything else.
+   */
+  private static void checkSrcFolder(String srcFolder, String processLogFilename, boolean resume)
+      throws IOException {
+    File folder = new File(srcFolder);
+    File processLogFile = new File(folder, processLogFilename);
+    if (resume) {
+      if (!processLogFile.exists()) {
+        throw new IOException("could not process with '--resume' option: found no file "
+            + processLogFile.getPath());
+      }
+      return;
+    }
+
+    if (processLogFile.exists()) {
+      throw new IOException("please either specify '--resume' option or delete the folder "
+          + folder.getPath() + " first");
+    }
+
+    if (folder.exists()) {
+      // null if it is not a folder, or not readable
+      String[] children = folder.list();
+      if (children == null || children.length > 0) {
+        throw new IOException(folder.getPath() + " is not an empty folder. The export is decrypted"
+            + " into this folder, and the folder is deleted after the import: please move or"
+            + " delete it first");
+      }
+    }
+  }
 
   private static void printFinishedIn(long startMs) {
     long duration = (Clock.systemUTC().millis() - startMs) / 1000;

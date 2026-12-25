@@ -87,11 +87,12 @@ class TargetDigestReader implements Closeable {
             DigestEntry refCert = refCerts.get(serialNumber);
             DigestEntry targetCert = resp.get(serialNumber);
 
-            if (revokedOnly) {
-              if (!refCert.isRevoked() && targetCert != null) {
+            if (revokedOnly && !refCert.isRevoked()) {
+              // the target contains only revoked certificates
+              if (targetCert != null) {
                 reporter.addUnexpected(serialNumber);
-                continue;
               }
+              continue;
             }
 
             if (targetCert != null) {

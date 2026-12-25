@@ -63,6 +63,8 @@ public class GatewayHttpFilter implements XiHttpFilter {
   private static final String REST_CFG = "etc/rest-gateway.json";
   private static final String SCEP_CFG = "etc/scep-gateway.json";
 
+  private AcmeResponder acmeResponder;
+
   private AcmeHttpServlet acmeServlet;
 
   private CmpHttpServlet cmpServlet;
@@ -155,6 +157,7 @@ public class GatewayHttpFilter implements XiHttpFilter {
           securities.securityFactory(), popControl, pconf.acme());
 
       responder.start();
+      acmeResponder = responder;
       acmeServlet = new AcmeHttpServlet(logReqResp, responder);
       LOG.info("started ACME gateway");
     } catch (Throwable ex) {
@@ -285,6 +288,11 @@ public class GatewayHttpFilter implements XiHttpFilter {
   @Override
   public void destroy() {
     try {
+      if (acmeResponder != null) {
+        acmeResponder.close();
+        acmeResponder = null;
+      }
+
       if (securities != null) {
         securities.close();
         securities = null;

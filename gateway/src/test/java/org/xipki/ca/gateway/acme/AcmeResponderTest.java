@@ -4,13 +4,16 @@
 package org.xipki.ca.gateway.acme;
 
 import org.bouncycastle.asn1.DERIA5String;
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.Extensions;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
@@ -21,9 +24,12 @@ import org.xipki.ca.gateway.acme.type.AccountStatus;
 import org.xipki.ca.gateway.acme.type.AcmeError;
 import org.xipki.ca.gateway.acme.type.AuthzStatus;
 import org.xipki.ca.gateway.acme.type.ChallengeStatus;
+import org.xipki.ca.gateway.acme.type.OrderStatus;
 import org.xipki.ca.sdk.SdkClient;
 import org.xipki.security.Securities;
+import org.xipki.security.util.X509Util;
 import org.xipki.util.codec.Base64;
+import org.xipki.util.codec.Hex;
 import org.xipki.util.codec.json.JsonBuilder;
 import org.xipki.util.codec.json.JsonList;
 import org.xipki.util.codec.json.JsonMap;
@@ -148,12 +154,14 @@ public class AcmeResponderTest {
 
     private final Map<String, List<String>> headers;
 
+    private final byte[] body;
+
     private final JsonMap json;
 
     Resp(HttpResponse resp) throws Exception {
       this.status = resp.statusCode();
       this.headers = resp.headers();
-      byte[] body = resp.body();
+      this.body = resp.body();
       String ct = resp.contentType();
       this.json = (body != null && body.length > 0 && ct != null && ct.contains("json"))
           ? JsonParser.parseMap(body, false) : null;
@@ -635,6 +643,78 @@ public class AcmeResponderTest {
     assertProblem(postAsGet(newAccount(), client.ordersUrl), 404, "accountDoesNotExist");
   }
 
+  /** The URL of the orders list without the account ID. */
+  @Test
+  public void ordersWithoutAccountIdIsNotFound() throws Exception {
+    Client client = newAccount();
+    assertProblem(postAsGet(client, BASE_URL + "orders"), 404, "accountDoesNotExist");
+    assertProblem(postAsGet(client, BASE_URL + "orders/"), 404, "accountDoesNotExist");
+  }
+
+  // ----- the orders in the database -----
+
+  /** The CA and the profile set by finalize are saved, also if the order has a notAfter. */
+  @Test
+  public void certReqMetaOfOrderWithNotAfterIsSaved() throws Exception {
+    String domain = "notafter.example.org";
+    Instant notAfter = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+    Client client = newAccount();
+    Resp resp = postKid(client, BASE_URL + "new-order",
+        newOrderPayload(domain).put("notAfter", notAfter.toString()));
+    Assert.assertEquals(201, resp.status);
+
+    // the validated order is written to the database before it is finalized
+    repo.getAccount(orderId(client.accountUrl)).flush();
+    AcmeOrder order = repo.getOrder(orderId(resp.header("Location")));
+    order.authzs().get(0).setStatus(AuthzStatus.valid);
+    order.flush();
+    Assert.assertEquals(OrderStatus.ready, order.status());
+
+    resp = postKid(client, resp.json.getString("finalize"),
+        new JsonMap().put("csr", b64(newCsr(domain))));
+    Assert.assertEquals(200, resp.status);
+    order.flush();
+
+    AcmeOrder saved = new AcmeDataSource(acmeDatasource).getOrder(order.id());
+    Assert.assertEquals(OrderStatus.processing, saved.status());
+    Assert.assertEquals(notAfter, saved.certReqMeta().notAfter());
+    Assert.assertEquals("myca", saved.certReqMeta().ca());
+    Assert.assertEquals("tls", saved.certReqMeta().certProfile());
+  }
+
+  /** The certificate of an order which is not in the cache, e.g. after a restart. */
+  @Test
+  public void downloadCertOfOrderInDatabase() throws Exception {
+    Client client = newAccount();
+    Resp resp = newOrder(client, "download.example.org");
+    String certUrl = resp.header("Location").replace("/order/", "/cert/");
+    byte[] cert = newCert("download.example.org");
+    AcmeOrder order = repo.getOrder(orderId(resp.header("Location")));
+    order.setCert(cert);
+    order.setStatus(OrderStatus.valid);
+    repo.getAccount(orderId(client.accountUrl)).flush();
+    order.flush();
+
+    // the other responder has the same database, but its own cache. There is no CA in this test:
+    // provide the CA certificate.
+    Field field = AcmeResponder.class.getDeclaredField("cacertsMap");
+    field.setAccessible(true);
+    @SuppressWarnings("unchecked")
+    Map<String, byte[][]> cacerts = (Map<String, byte[][]>) field.get(tosResponder);
+    byte[] caCert = newCert("ca.example.org");
+    cacerts.put(Hex.encode(X509Util.extractCertIssuer(cert)), new byte[][]{caCert});
+
+    target = tosResponder;
+    try {
+      resp = postAsGet(client, certUrl);
+      Assert.assertEquals("status, problem " + resp.problemType(), 200, resp.status);
+      Assert.assertEquals(X509Util.encodeCertificates(new byte[][]{cert, caCert}),
+          new String(resp.body, StandardCharsets.UTF_8));
+    } finally {
+      target = responder;
+    }
+  }
+
   // ----- ACME-13: identifiers in the CSR -----
 
   @Test
@@ -805,6 +885,19 @@ public class AcmeResponderTest {
         Date.from(now.plus(1, ChronoUnit.DAYS)), name, kp.getPublic());
     builder.addExtension(Extension.subjectAlternativeName, false, sans(dnsName));
     return builder.build(new JcaContentSignerBuilder("SHA256withECDSA").build(kp.getPrivate()))
+        .getEncoded();
+  }
+
+  /** A PKCS#10 request with the name in the SubjectAltName. */
+  private static byte[] newCsr(String dnsName) throws Exception {
+    KeyPairGenerator kpGen = KeyPairGenerator.getInstance("EC");
+    kpGen.initialize(new ECGenParameterSpec("secp256r1"));
+    KeyPair kp = kpGen.generateKeyPair();
+    return new JcaPKCS10CertificationRequestBuilder(new X500Name("CN=" + dnsName),
+        kp.getPublic())
+        .addAttribute(PKCSObjectIdentifiers.pkcs_9_at_extensionRequest, new Extensions(
+            Extension.create(Extension.subjectAlternativeName, false, sans(dnsName))))
+        .build(new JcaContentSignerBuilder("SHA256withECDSA").build(kp.getPrivate()))
         .getEncoded();
   }
 

@@ -281,7 +281,7 @@ public class X509Cert {
 
   public String issuerText() {
     if (issuerText == null) {
-      issuerText = X509Util.x500NameText(subject);
+      issuerText = X509Util.x500NameText(issuer);
     }
     return issuerText;
   }

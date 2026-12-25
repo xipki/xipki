@@ -784,12 +784,27 @@ public abstract class BaseCmpResponder {
 
       DHSigStaticKeyCertPair kaKeyAndCert = null;
       if (SignAlgo.DHPOP_X25519 == popAlg || SignAlgo.DHPOP_X448 == popAlg) {
-        DhSigStatic dhSigStatic = DhSigStatic.getInstance(popSign.getSignature().getBytes());
+        DhSigStatic dhSigStatic;
+        try {
+          dhSigStatic = DhSigStatic.getInstance(popSign.getSignature().getBytes());
+        } catch (IllegalArgumentException ex) {
+          LOG.warn("malformed signature of the DH-based POP");
+          return false;
+        }
+
         IssuerAndSerialNumber isn = dhSigStatic.getIssuerAndSerial();
+        if (isn == null) {
+          LOG.warn("no issuer and serial number in the DH-based POP");
+          return false;
+        }
 
         ASN1ObjectIdentifier keyAlgOid = spki.getAlgorithm().getAlgorithm();
         EcCurveEnum curve = EcCurveEnum.ofOid(keyAlgOid);
-        assert curve != null;
+        if (curve == null) {
+          LOG.warn("public key with algorithm {} is not suitable for the DH-based POP",
+              keyAlgOid.getId());
+          return false;
+        }
 
         kaKeyAndCert = popControl.getDhKeyCertPair(isn.getName(),
             isn.getSerialNumber().getValue(), curve.mainAlias());

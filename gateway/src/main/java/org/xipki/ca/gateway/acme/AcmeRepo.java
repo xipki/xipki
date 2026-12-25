@@ -126,6 +126,11 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
           } catch (InterruptedException e) {
           }
 
+          if (stopMe) {
+            // close() has written the data and closed the database
+            break;
+          }
+
           writeToDb();
         } catch (Throwable t) {
           LogUtil.error(LOG, t, "unexpected error");
@@ -172,7 +177,7 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   private final int syncDbSeconds;
 
-  private boolean stopMe;
+  private volatile boolean stopMe;
 
   public AcmeRepo(AcmeDataSource dataSource, int cacheSize, int syncDbSeconds) {
     this.accountCache  = new AccountLruCache(Args.min(cacheSize, "cacheSize", 1));
@@ -216,6 +221,19 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     } else {
       return dataSource.getCsr(orderId);
     }
+  }
+
+  /**
+   * Returns the certificate of the order. An order read from the database does not contain its
+   * certificate: it is then read separately.
+   * @param order the order.
+   * @return the certificate, or {@code null} if no certificate has been issued.
+   * @throws AcmeSystemException if a database error occurs.
+   */
+  public byte[] getCert(AcmeOrder order) throws AcmeSystemException {
+    byte[] cert = order.cert();
+    return cert != null || order.status() != OrderStatus.valid ? cert
+        : dataSource.getCert(order.id());
   }
 
   public AcmeAccount getAccount(long accountId) throws AcmeSystemException {
@@ -426,6 +444,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
       writeToDb();
     } catch (Exception e) {
       LogUtil.error(LOG, e, "error closing AcmeRepo.");
+    } finally {
+      dataSource.close();
     }
   }
 

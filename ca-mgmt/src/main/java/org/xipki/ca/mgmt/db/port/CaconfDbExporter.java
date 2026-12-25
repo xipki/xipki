@@ -354,10 +354,6 @@ class CaconfDbExporter extends DbPorter {
           }
         }
 
-        if (!aliases.isEmpty()) {
-          aliases = null;
-        }
-
         CaConfType.Ca ca = new CaConfType.Ca(null, name, ci, aliases,
             caHasProfilesMap.get(id), caHasRequestorsMap.get(id), caHassPublishersMap.get(id));
         caconf.cas().add(ca);
@@ -455,7 +451,9 @@ class CaconfDbExporter extends DbPorter {
     base.setNumCrls(cc.numCrls());
     base.setExpirationPeriod(cc.expirationPeriod());
     base.setKeepExpiredCertDays(cc.keepExpiredCertDays());
-    cc.setValidityMode(cc.validityMode());
+    if (cc.validityMode() != null) {
+      base.setValidityMode(cc.validityMode());
+    }
   }
 
   private Map<String, Integer> getCaAliases() throws DataAccessException {
@@ -531,7 +529,9 @@ class CaconfDbExporter extends DbPorter {
         String profileNameAndAliases = profileIdToNameMap.get(profileId);
         if (dbSchemaVersion > 8) {
           String aliases = rs.getString("ALIASES");
-          profileNameAndAliases += ":" + aliases;
+          if (StringUtil.isNotBlank(aliases)) {
+            profileNameAndAliases += ":" + aliases;
+          }
         }
 
         List<String> set = ret.computeIfAbsent(caId, k -> new LinkedList<>());

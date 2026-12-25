@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.StringTokenizer;
+import java.util.TreeSet;
 
 /**
  * File Mac Audit Service.
@@ -130,7 +131,7 @@ public class FileMacAuditService extends MacAuditService {
     this.lastMsOfToday = DateUtil.getLastMsOfDay(now);
 
     File[] existingLogFiles = logDir.listFiles();
-    int latestYyyyMMdd = 0;
+    TreeSet<Integer> logDays = new TreeSet<>();
     if (existingLogFiles != null) {
       for (File f : existingLogFiles) {
         String fName = f.getName();
@@ -142,20 +143,20 @@ public class FileMacAuditService extends MacAuditService {
 
         int startOffset = logFileNamePrefix.length();
         String ds = f.getName().substring(startOffset, startOffset + 10);
+        int yyyyMMdd;
         try {
-          int yyyyMMdd = Integer.parseInt(
+          yyyyMMdd = Integer.parseInt(
               ds.substring(0, 4) + ds.substring(5, 7) + ds.substring(8, 10));
-          if (yyyyMMdd > latestYyyyMMdd) {
-            latestYyyyMMdd = yyyyMMdd;
-          }
         } catch (Exception ex) {
           LOG.warn("could not parse name of file {}, ignore it", f.getAbsolutePath());
+          continue;
         }
 
-        if (latestYyyyMMdd > yyyyMMddNow) {
+        if (yyyyMMdd > yyyyMMddNow) {
           throw new IllegalStateException("audit file " + f.getAbsolutePath()
                   + " is generated after " + yyyyMMddNow + ", this is not allowed.");
         }
+        logDays.add(yyyyMMdd);
       }
     }
 
@@ -172,15 +173,23 @@ public class FileMacAuditService extends MacAuditService {
       throw new IllegalStateException("error reading " + integrityFile.getPath(), ex);
     }
 
-    if (latestYyyyMMdd > 0) {
-      String lastLine;
-      File latestFile = new File(logDir, buildFilename(latestYyyyMMdd));
+    // The log file is created at the start of the service: it is empty if nothing has been
+    // logged since then. The last entry is in the latest file which is not empty.
+    String lastLine = "";
+    for (Integer logDay : logDays.descendingSet()) {
+      File file = new File(logDir, buildFilename(logDay));
       try {
-        lastLine = IoUtil.readLastNonBlankLine(latestFile);
+        lastLine = IoUtil.readLastNonBlankLine(file);
       } catch (IOException e) {
-        throw new IllegalStateException("error while reading " + latestFile.getPath());
+        throw new IllegalStateException("error while reading " + file.getPath());
       }
 
+      if (!lastLine.isEmpty()) {
+        break;
+      }
+    }
+
+    if (!lastLine.isEmpty()) {
       StringTokenizer tokenizer = new StringTokenizer(lastLine, DELIM);
       int count = tokenizer.countTokens();
       String[] tokens = new String[count];

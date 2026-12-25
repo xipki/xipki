@@ -586,20 +586,6 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
         securityFactory, "securityFactory");
 
     byte[] encodedCert = changeCaEntry.encodedCert();
-    if (encodedCert != null) {
-      boolean anyCertIssued;
-      try {
-        anyCertIssued = datasource.columnExists(null, "CERT", "CA_ID",
-            changeCaEntry.ident().id());
-      } catch (DataAccessException ex) {
-        throw new CaMgmtException(ex);
-      }
-
-      if (anyCertIssued) {
-        throw new CaMgmtException("Cannot change certificate of CA which has issued certificates");
-      }
-    }
-
     String signerType = changeCaEntry.signerType();
     String signerConf = changeCaEntry.signerConf();
 
@@ -654,7 +640,8 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
     String base64Cert = null;
     if (encodedCert != null) {
       try {
-        subject = X509Util.parseCert(encodedCert).issuerText();
+        subject = X509Util.cutText(X509Util.parseCert(encodedCert).subjectText(),
+            getMaxX500nameLen());
         base64Cert = Base64.encodeToString(encodedCert);
       } catch (CertificateException ex) {
         throw new CaMgmtException("could not parse the certificate", ex);

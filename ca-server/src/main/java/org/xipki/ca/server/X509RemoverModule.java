@@ -156,13 +156,17 @@ public class X509RemoverModule extends X509CaModule implements Closeable {
     final long expiredAt = expiredAtTime.getEpochSecond();
 
     int sum = 0;
+    // Each certificate is tried only once: the ones which cannot be removed, e.g. since a
+    // publisher is not available, remain in the database and are retried by the next run.
+    long startId = 0;
     while (true) {
       List<SerialWithId> serials = certstore.getExpiredUnrevokedSerialNumbers(
-          caIdent, expiredAt, numEntries);
+          caIdent, startId, expiredAt, numEntries);
 
       if (CollectionUtil.isEmpty(serials)) {
         return sum;
       }
+      startId = serials.get(serials.size() - 1).id() + 1;
 
       for (SerialWithId serial : serials) {
         // do not delete CA's own certificate

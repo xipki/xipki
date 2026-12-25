@@ -66,6 +66,7 @@ import org.xipki.util.misc.StringUtil;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.security.cert.CertificateException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -335,8 +336,34 @@ class Ca2Manager {
       checkExtraControl(new ConfPairs(extraControl));
     }
 
+    byte[] encodedCert = entry.encodedCert();
+    X509Cert newCert = null;
+    if (encodedCert != null) {
+      try {
+        newCert = X509Util.parseCert(encodedCert);
+      } catch (CertificateException ex) {
+        throw new CaMgmtException("could not parse the certificate", ex);
+      }
+
+      // the certificates are in the certstore, which may be another database than the caconf
+      long numCerts;
+      try {
+        numCerts = manager.certstore.getCountOfCerts(ident, false);
+      } catch (OperationException ex) {
+        throw new CaMgmtException(ex);
+      }
+
+      if (numCerts > 0) {
+        throw new CaMgmtException("Cannot change certificate of CA which has issued certificates");
+      }
+    }
+
     CaInfo caInfo0 = manager.caInfos.get(name);
     manager.caConfStore.changeCa(entry, caInfo0.caEntry().base(), manager.securityFactory);
+    if (newCert != null) {
+      // both databases must have the same certificate, else the CA system does not start
+      manager.certstore.changeCaCert(ident, newCert);
+    }
 
     createAndStartCA(name);
   } // method changeCa

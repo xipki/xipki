@@ -4,6 +4,54 @@ See also <https://github.com/xipki/xipki/releases>
 
 ## 6.7.3
 - Release date: 2027/mm/dd
+- xipki-ca
+  - Fixed: a delta CRL with 1000 or more certificates revoked since the base CRL could
+    contain certificates twice.
+  - Fixed: the certificate of a CA without issued certificates could not be changed
+    (`ca-up --cert`), if the caconf is in its own database: the table `CERT` was searched
+    there. The certificate is now changed in both databases.
+  - Fixed: re-enrollment takes over keyUsage, extendedKeyUsage, subjectAltName (only if the
+    subject is unchanged), qcStatements, biometricInfo and subjectInfoAccess from the old
+    certificate, if they are not in the request. Formerly exactly these were left out, and
+    all others were taken over.
+  - Fixed: the re-enrollment of a certificate without extensions failed with an internal
+    error.
+  - Fixed: the removal of expired certificates did not end if a certificate could not be
+    removed, e.g. since a publisher was not available. Such a certificate is now tried again
+    by the next daily run.
+- xipki-mgmt-cli (database tool)
+  - Fixed: the export of the CA configuration did not contain the aliases of the CAs, always
+    contained the validity mode STRICT, and added the alias `null` to certprofiles without
+    aliases.
+  - Fixed: the imports deleted the folder `--in-dir` at the end, also if it contained other
+    files, e.g. if a wrong folder was specified. An import is now rejected if the folder is
+    not empty (except with `--resume`).
+  - Fixed: the export of the OCSP database to a folder starting with `~`: the encrypted
+    export was empty, and the database was exported unencrypted to the home directory.
+  - Fixed: the digest comparison could end without any message after an error while reading
+    the reference database. If only revoked certificates are compared, the good certificates
+    were reported as missing in the target database.
+- xipki-gateway
+  - Fixed: a request with DH-based proof of possession (`dhPop`) was answered with an internal
+    error instead of a bad proof of possession, if the subject key is e.g. an RSA key, if the
+    issuer and serial number of the DH certificate are missing, or if the signature is
+    malformed.
+- xipki-gateway (ACME)
+  - Fixed: the ACME responder was not closed at the shutdown: its threads and database
+    connections stayed open, and the unused nonces were not saved.
+  - Fixed: the certificate could not be downloaded any more after a restart of the gateway,
+    or once the order was no longer in the cache.
+  - Fixed: the CA and the certificate profile of an order with notBefore or notAfter could be
+    missing in the database. After a restart of the gateway, the certificate of such an order
+    could not be issued.
+  - Fixed: the URL of the orders list without account ID was answered with HTTP 500 instead
+    of 404.
+- xipki-ca, xipki-ocsp
+  - Fixed: log and audit messages contained the subject of the certificate instead of its
+    issuer.
+- xipki-ca, xipki-ocsp, xipki-gateway
+  - Fixed: the audit service `file-mac` could not be started if the latest log file was
+    empty, i.e. after a start without any audit entry on that day.
 
 ## 6.7.2
 - Release date: 2026/12/19

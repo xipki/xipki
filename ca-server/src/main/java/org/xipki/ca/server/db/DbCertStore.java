@@ -317,6 +317,25 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     }
   }
 
+  @Override
+  public void changeCaCert(NameId ident, X509Cert caCert) throws CaMgmtException {
+    Args.notNull(ident, "ident");
+    Args.notNull(caCert, "caCert");
+
+    int num;
+    try {
+      num = execUpdatePrepStmt0("UPDATE CA SET SUBJECT=?,CERT=? WHERE ID=?",
+          col2Str(X509Util.cutText(caCert.subjectText(), maxX500nameLen)),
+          col2Str(Base64.encodeToString(caCert.getEncoded())), col2Int(ident.id()));
+    } catch (OperationException ex) {
+      throw new CaMgmtException(ex);
+    }
+
+    if (num == 0) {
+      throw new CaMgmtException("could not change the certificate of CA " + ident);
+    }
+  }
+
   private boolean existsIdent(NameId ident, String table) throws CaMgmtException {
     String existingName;
     try {
@@ -715,18 +734,19 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   @Override
   public List<SerialWithId> getExpiredUnrevokedSerialNumbers(
-      NameId ca, long expiredAt, int numEntries) throws OperationException {
+      NameId ca, long startId, long expiredAt, int numEntries) throws OperationException {
     Args.notNull(ca, "ca");
     Args.positive(numEntries, "numEntries");
 
     String sql = cacheSqlExpiredSerials.get(numEntries);
     if (sql == null) {
-      sql = datasource.buildSelectFirstSql(numEntries,
-          "ID,SN FROM CERT WHERE CA_ID=? AND NAFTER<? AND REV=0");
+      sql = datasource.buildSelectFirstSql(numEntries, "ID ASC",
+          "ID,SN FROM CERT WHERE ID>? AND CA_ID=? AND NAFTER<? AND REV=0");
       cacheSqlExpiredSerials.put(numEntries, sql);
     }
 
-    return getSerialNumbers0(sql, numEntries, col2Int(ca.id()), col2Long(expiredAt));
+    return getSerialNumbers0(sql, numEntries, col2Long(startId - 1), col2Int(ca.id()),
+        col2Long(expiredAt));
   } // method getExpiredSerialNumbers
 
   @Override
@@ -1162,7 +1182,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
         "AND REV=1 AND NAFTER>? AND LUPDATE>?";
     String sql = datasource.buildSelectFirstSql(numEntries, "ID ASC", coreSql);
     ps = prepareStatement(sql);
-    long startId = 1;
+    // ID of the last read row, the next page starts after it
+    long lastId = 0;
 
     // -1: so that no entry is ignored: consider all revoked certificates with
     // Database.lastUpdate >= CRL.thisUpdate
@@ -1171,7 +1192,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     try {
       ResultSet rs;
       while (true) {
-        ps.setLong(1, startId - 1);
+        ps.setLong(1, lastId);
         ps.setInt(2, ca.id());
         ps.setLong(3, notExpiredAt.getEpochSecond() + 1);
         ps.setLong(4, updatedSince);
@@ -1182,9 +1203,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
           while (rs.next()) {
             num++;
             long id = rs.getLong("ID");
-            if (id > startId) {
-              startId = id;
-            }
+            lastId = id;
 
             BigInteger sn = new BigInteger(rs.getString("SN"), 16);
             if (allSnSet != null && allSnSet.contains(sn)) {
