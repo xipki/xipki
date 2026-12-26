@@ -222,21 +222,9 @@ class OcspCertstoreDbImporter extends AbstractOcspCertstoreDbImporter {
         String certsFile = baseDir + File.separator + type.dirName()
             + File.separator + certsFileIterator.next();
 
-        // extract the toId from the filename
-        int fromIdx = certsFile.indexOf('-');
-        int toIdx = certsFile.indexOf(".zip");
-        if (fromIdx != -1 && toIdx != -1) {
-          try {
-            long toId = Long.parseLong(certsFile.substring(fromIdx + 1, toIdx));
-            if (toId < minId) {
-              // try next file
-              continue;
-            }
-          } catch (Exception ex) {
-            LOG.warn("invalid file name '{}', but will still be processed", certsFile);
-          }
-        } else {
-          LOG.warn("invalid file name '{}', but will still be processed", certsFile);
+        if (maxIdInFile(certsFile) < minId) {
+          // already imported
+          continue;
         }
 
         try {
@@ -283,7 +271,8 @@ class OcspCertstoreDbImporter extends AbstractOcspCertstoreDbImporter {
 
     try {
       int numEntriesInBatch = 0;
-      long lastSuccessfulCertId = 0;
+      // the certificates of the previous files: they are kept if the first batch of this file fails
+      long lastSuccessfulCertId = minId - 1;
 
       List<OcspCertstore.Cert> list = certs.certs();
       final int n = list.size();

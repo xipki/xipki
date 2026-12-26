@@ -24,8 +24,8 @@ public abstract class ExtensionSpec {
 
   private static final Set<String> specialUseDomains =
       new HashSet<>(Arrays.asList(
-          ".in-addr.arpa", // [RFC6761]
-          ".ip6.arpa",     // [RFC6762]
+          "in-addr.arpa",  // [RFC6761]
+          "ip6.arpa",      // [RFC6762]
           "home.arpa",     // [RFC8375]
           "example",       // [RFC6761]
           "example.com",   // [RFC6761]
@@ -61,7 +61,8 @@ public abstract class ExtensionSpec {
 
     String loDomain = domain.toLowerCase();
     for (String m : specialUseDomains) {
-      if (loDomain.endsWith(m)) {
+      // complete labels only: myexample.com is not a subdomain of example.com
+      if (loDomain.equals(m) || loDomain.endsWith("." + m)) {
         return false;
       }
     }

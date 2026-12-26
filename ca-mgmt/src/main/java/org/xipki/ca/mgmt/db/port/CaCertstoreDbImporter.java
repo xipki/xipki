@@ -62,12 +62,15 @@ class CaCertstoreDbImporter extends DbPorter {
 
   private final int numCertsPerCommit;
 
+  private final boolean resume;
+
   CaCertstoreDbImporter(
       DataSourceWrapper datasource, String srcDir, int numCertsPerCommit,
       boolean resume, AtomicBoolean stopMe) throws Exception {
     super(datasource, srcDir, stopMe);
 
     this.numCertsPerCommit = Args.positive(numCertsPerCommit, "numCertsPerCommit");
+    this.resume = resume;
 
     File processLogFile = new File(baseDir, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
     if (resume) {
@@ -156,9 +159,11 @@ class CaCertstoreDbImporter extends DbPorter {
           + VERSION_V2 + ": " + certstore.version());
     }
 
-    importRequestorOrProfile(certstore.profiles(), "PROFILE");
-    importRequestorOrProfile(certstore.requestors(), "REQUESTOR");
-    importCa(certstore.cas());
+    if (!resume) {
+      importRequestorOrProfile(certstore.profiles(), "PROFILE");
+      importRequestorOrProfile(certstore.requestors(), "REQUESTOR");
+      importCa(certstore.cas());
+    }
 
     File processLogFile = new File(baseDir, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
     System.out.println("importing CA certstore to database");
@@ -270,21 +275,9 @@ class CaCertstoreDbImporter extends DbPorter {
           String entriesFile = baseDir + File.separator + type.dirName()
               + File.separator + entriesFileIterator.next();
 
-          // extract the toId from the filename
-          int fromIdx = entriesFile.indexOf('-');
-          int toIdx = entriesFile.indexOf(".zip");
-          if (fromIdx != -1 && toIdx != -1) {
-            try {
-              long toId = Integer.parseInt(entriesFile.substring(fromIdx + 1, toIdx));
-              if (toId < minId) {
-                // try next file
-                continue;
-              }
-            } catch (Exception ex) {
-              LOG.warn("invalid file name '{}', but will still be processed", entriesFile, ex);
-            }
-          } else {
-            LOG.warn("invalid file name '{}', but will still be processed", entriesFile);
+          if (maxIdInFile(entriesFile) < minId) {
+            // already imported
+            continue;
           }
 
           try {

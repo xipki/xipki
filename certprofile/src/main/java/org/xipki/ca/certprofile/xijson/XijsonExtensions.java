@@ -1028,8 +1028,10 @@ public class XijsonExtensions {
 
   private void initRfc8226Extensions(
       Set<ASN1ObjectIdentifier> extnIds, Map<String, ExtensionType> extensions) {
-    ASN1ObjectIdentifier type = ExtensionID.STIR_JWTClaimConstraints.oid();
-    if (extensionsControl.containsID(type)) {
+    ASN1ObjectIdentifier type = ExtensionID.STIR_TNAuthList.oid();
+    // the value is always taken from the request
+    if (extensionsControl.containsID(type)
+        && extensionsControl.getControl(type).isPermittedInRequest()) {
       extnIds.remove(type);
     }
   }

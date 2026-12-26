@@ -60,8 +60,11 @@ class RefDigestReader implements Closeable {
 
   private int caId;
 
+  private volatile boolean closed;
+
   private ExecutorService executor;
 
+  /** Returned to the datasource by the retriever, once it is started. */
   private Connection conn;
 
   private String selectCertSql;
@@ -76,29 +79,39 @@ class RefDigestReader implements Closeable {
     private boolean endReached;
 
     Retriever() throws DataAccessException {
-      try {
-        selectCertStmt = datasource.prepareStatement(conn, selectCertSql);
-      } catch (DataAccessException ex) {
-        datasource.returnConnection(conn);
-        throw ex;
-      }
-
+      selectCertStmt = datasource.prepareStatement(conn, selectCertSql);
     } // constructor
 
     @Override
     public void run() {
-      while (!endReached && !stopMe.get()) {
-        try {
+      try {
+        while (!endReached && !isStopped()) {
           query();
-        } catch (InterruptedException ex) {
-          LOG.error("InterruptedException: {}", ex.getMessage());
+        }
+      } catch (InterruptedException ex) {
+        LOG.debug("the reader has been closed before all certificates were read");
+      } finally {
+        releaseResources(selectCertStmt, null);
+        datasource.returnConnection(conn);
+        selectCertStmt = null;
+      }
+    } // method run
+
+    private boolean isStopped() {
+      return closed || stopMe.get();
+    }
+
+    /**
+     * Adds the entry to the queue. If the queue is full, nobody may read it any more: the
+     * interruption by {@link #close()} may have been consumed by the JDBC driver.
+     */
+    private void enqueue(QueueEntry entry) throws InterruptedException {
+      while (!isStopped()) {
+        if (outQueue.offer(entry, 1, TimeUnit.SECONDS)) {
+          return;
         }
       }
-
-      releaseResources(selectCertStmt, null);
-      datasource.returnConnection(conn);
-      selectCertStmt = null;
-    } // method run
+    }
 
     private void query() throws InterruptedException {
       long startId = lastProcessedId + 1;
@@ -154,12 +167,12 @@ class RefDigestReader implements Closeable {
       if (result.getException() != null) {
         // also without entries: the comparison must not end as if all certificates were read
         endReached = true;
-        outQueue.put(result);
+        enqueue(result);
       } else if (result.getEntries().isEmpty()) {
         endReached = true;
-        outQueue.put(QueueEntry.END_OF_QUEUE);
+        enqueue(QueueEntry.END_OF_QUEUE);
       } else {
-        outQueue.put(result);
+        enqueue(result);
       }
     } // method query
 
@@ -179,7 +192,6 @@ class RefDigestReader implements Closeable {
   private void init(DbType dbType, HashAlgo certhashAlgo, int caId, int numPerSelect)
       throws Exception {
     this.caId = caId;
-    this.conn = datasource.getConnection();
     this.dbType = dbType;
     this.certhashAlgo = certhashAlgo;
 
@@ -201,14 +213,17 @@ class RefDigestReader implements Closeable {
 
     this.selectCertSql = datasource.buildSelectFirstSql(numPerSelect, "ID ASC", coreSql);
 
+    this.conn = datasource.getConnection();
     try {
+      Retriever retriever = new Retriever();
       executor = Executors.newFixedThreadPool(1);
-      executor.execute(new Retriever());
+      executor.execute(retriever);
     } catch (Exception ex) {
       LOG.error("could not initialize DigestReader", ex);
-      close();
+      // the retriever has not been started
+      datasource.returnConnection(conn);
 
-      throw new Exception("could not initialize me");
+      throw new Exception("could not initialize me", ex);
     }
 
   } // method init
@@ -315,12 +330,15 @@ class RefDigestReader implements Closeable {
 
   @Override
   public void close() {
-    if (executor != null) {
-      executor.shutdownNow();
-    }
-
-    if (conn != null) {
-      datasource.returnConnection(conn);
+    closed = true;
+    executor.shutdownNow();
+    try {
+      // the retriever returns the connection
+      if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
+        LOG.warn("the running query of the reader has not been finished yet");
+      }
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
     }
   } // method close
 

@@ -145,7 +145,8 @@ public class EmbedAuditService implements AuditService {
     storeLog(AuditService.PCI_AUDIT_EVENT, event.level(), event.toTextMessage());
   }
 
-  protected void storeLog(int eventType, AuditLevel level, String message) {
+  // synchronized: called by several threads, and the log file may be replaced
+  protected synchronized void storeLog(int eventType, AuditLevel level, String message) {
     Instant date = Instant.now();
 
     String payload = DTF.format(date.atZone(timeZone)) + DELIM
@@ -213,7 +214,7 @@ public class EmbedAuditService implements AuditService {
   }
 
   @Override
-  public void close() throws Exception {
+  public synchronized void close() throws Exception {
     if (writer != null) {
       writer.flush();
       writer.close();

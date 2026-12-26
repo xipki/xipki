@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.security.HashAlgo;
 import org.xipki.security.pkix.X509Cert;
+import org.xipki.security.util.X509Util;
 import org.xipki.util.benchmark.ProcessLog;
 import org.xipki.util.codec.Args;
 import org.xipki.util.codec.Base64;
@@ -22,12 +23,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.LinkedList;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -115,53 +114,38 @@ class DigestDiff {
 
   public void diff() throws Exception {
     Map<Integer, byte[]> caIdCertMap = getCas(targetDatasource, targetDbType);
-    List<Integer> refCaIds = new LinkedList<>();
-    String refSql = (refDbType == DbType.XIPKI_OCSP_v4)
-        ? "SELECT ID FROM ISSUER" : "SELECT ID FROM CA";
-
-    PreparedStatement refStmt = null;
-    try {
-      refStmt = refDatasource.prepareStatement(refSql);
-      ResultSet refRs = null;
-      try {
-        refRs = refStmt.executeQuery();
-        while (refRs.next()) {
-          refCaIds.add(refRs.getInt(1));
-        }
-      } catch (SQLException ex) {
-        throw refDatasource.translate(refSql, ex);
-      } finally {
-        refDatasource.releaseResources(refStmt, refRs);
-      }
-    } finally {
-      refDatasource.releaseResources(refStmt, null);
-    }
+    Map<Integer, byte[]> refCaIdCertMap = getCas(refDatasource, refDbType);
 
     final int numBlocksToRead = numTargetThreads * 3 / 2;
-    for (Integer refCaId : refCaIds) {
+    for (Entry<Integer, byte[]> refCa : refCaIdCertMap.entrySet()) {
+      if (!isIncluded(refCa.getValue())) {
+        System.out.println("skipped CA " + X509Util.parseCert(refCa.getValue()).subjectText());
+        continue;
+      }
+
       RefDigestReader refReader = RefDigestReader.getInstance(refDatasource, refDbType,
-          certhashAlgo, refCaId, numBlocksToRead, numPerSelect, stopMe);
+          certhashAlgo, refCa.getKey(), numBlocksToRead, numPerSelect, stopMe);
       diffSingleCa(refReader, caIdCertMap);
     }
   } // method diff
+
+  private boolean isIncluded(byte[] caCertBytes) {
+    if (includeCaCerts == null || includeCaCerts.isEmpty()) {
+      return true;
+    }
+
+    for (byte[] m : includeCaCerts) {
+      if (Arrays.equals(m, caCertBytes)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   private void diffSingleCa(RefDigestReader refReader, Map<Integer, byte[]> caIdCertBytesMap)
       throws IOException, InterruptedException {
     X509Cert caCert = refReader.caCert();
     byte[] caCertBytes = caCert.getEncoded();
-
-    if (includeCaCerts != null && !includeCaCerts.isEmpty()) {
-      boolean include = false;
-      for (byte[] m : includeCaCerts) {
-        if (Arrays.equals(m, caCertBytes)) {
-          include = true;
-          break;
-        }
-      }
-      if (!include) {
-        System.out.println("skipped CA " + refReader.caSubjectName());
-      }
-    }
 
     String commonName = caCert.commonName();
     File caReportDir = new File(reportDirName, "ca-" + commonName);
@@ -218,11 +202,11 @@ class DigestDiff {
 
   private static Map<Integer, byte[]> getCas(DataSourceWrapper datasource, DbType dbType)
       throws DataAccessException {
-    // get a list of available CAs in the target database
+    // get a list of available CAs in the database, sorted by the ID
     String sql = "SELECT ID,CERT FROM " + (dbType == DbType.XIPKI_OCSP_v4 ? "ISSUER" : "CA");
 
     PreparedStatement stmt = datasource.prepareStatement(sql);
-    Map<Integer, byte[]> caIdCertMap = new HashMap<>(5);
+    Map<Integer, byte[]> caIdCertMap = new TreeMap<>();
     ResultSet rs = null;
     try {
       rs = stmt.executeQuery();

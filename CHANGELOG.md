@@ -21,6 +21,21 @@ See also <https://github.com/xipki/xipki/releases>
   - Fixed: the removal of expired certificates did not end if a certificate could not be
     removed, e.g. since a publisher was not available. Such a certificate is now tried again
     by the next daily run.
+  - Fixed: a certificate profile with the extension STIR-TNAuthList could not be loaded, if
+    `inRequest` is `optional`.
+  - Fixed: the conversion of the CA configuration file to a ZIP file failed with a
+    NullPointerException, if the certificate of a signer is in a file.
+  - Fixed: with several CA configuration files, the entries of `dbSchemas` that are not in the
+    first file were ignored.
+  - Fixed: integers of the type NUMBER could not be read from an Oracle database.
+  - Fixed: certificate profiles of the CA/Browser Forum: public domains which only end with
+    the text of a domain for special use, e.g. `myexample.com`, were rejected, and the
+    reverse domains (`in-addr.arpa`, `ip6.arpa`) were accepted.
+- xipki-ocsp
+  - Fixed: after an error of the database, the store `ejbca-db` did not work again until the
+    restart of the OCSP responder or a change of the CAs.
+  - Fixed: `includes` and `excludes` of `caCerts` of the store `ejbca-db` never matched a CA:
+    with `includes`, the store had no CA, and `excludes` had no effect.
 - xipki-mgmt-cli (database tool)
   - Fixed: the export of the CA configuration did not contain the aliases of the CAs, always
     contained the validity mode STRICT, and added the alias `null` to certprofiles without
@@ -33,6 +48,17 @@ See also <https://github.com/xipki/xipki/releases>
   - Fixed: the digest comparison could end without any message after an error while reading
     the reference database. If only revoked certificates are compared, the good certificates
     were reported as missing in the target database.
+  - Fixed: the option `--ca-cert` of `diff-digest` had no effect, always all CAs were compared.
+  - Fixed: if the digest comparison failed, the thread reading the reference database could
+    remain, so that the command did not end.
+  - Fixed: the option `--resume` of the imports never worked: the folder with the progress
+    was deleted after a failure. It is now kept after a failure (it contains the decrypted
+    export) and deleted after success. Resuming also failed if the path of the folder
+    contained `-`.
+  - Fixed: the import of the OCSP database deleted all certificates imported before, if the
+    first certificates of a file could not be imported.
+  - Fixed: the decrypted ZIP file remained in the parent folder of `--in-dir`, if it could not
+    be unpacked, and an import from a folder whose path contains `..` or `.` failed.
 - xipki-gateway
   - Fixed (security): a requestor could revoke, suspend and unsuspend certificates of any CA
     of the gateway with CMP and REST, also of CAs outside its `caProfiles`, and through the
@@ -51,6 +77,8 @@ See also <https://github.com/xipki/xipki/releases>
     error instead of a bad proof of possession, if the subject key is e.g. an RSA key, if the
     issuer and serial number of the DH certificate are missing, or if the signature is
     malformed.
+  - Fixed: EST `serverkeygen`: the boundary of the multipart response could contain `/`,
+    which is only allowed in a quoted parameter.
 - xipki-gateway (ACME)
   - Fixed: the ACME responder was not closed at the shutdown: its threads and database
     connections stayed open, and the unused nonces were not saved.
@@ -65,6 +93,9 @@ See also <https://github.com/xipki/xipki/releases>
   - Fixed: log and audit messages contained the subject of the certificate instead of its
     issuer.
 - xipki-ca, xipki-ocsp, xipki-gateway
+  - Fixed: password-based encrypted passwords (`PBE:`) with non-ASCII characters were
+    decrypted to a wrong password.
+  - Fixed: audit `embed`: entries could be lost if several threads logged at the same time.
   - Fixed: the audit service `file-mac` could not be started if the latest log file was
     empty, i.e. after a start without any audit entry on that day.
   - Fixed: audit `file-mac` and `database-mac`: an error while storing an audit entry let

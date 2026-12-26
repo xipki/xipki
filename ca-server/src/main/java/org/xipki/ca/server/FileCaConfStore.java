@@ -640,6 +640,8 @@ public class FileCaConfStore implements CaConfStore {
               throw new InvalidConfException("Duplicated DbSchema '" +
                   name + "' but with differnt values");
             }
+          } else {
+            dbSchemas.put(name, entry.getValue());
           }
         }
       }

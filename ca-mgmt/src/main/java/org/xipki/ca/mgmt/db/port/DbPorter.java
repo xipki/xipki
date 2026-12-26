@@ -269,4 +269,26 @@ public class DbPorter extends DbToolBase {
         StringUtil.toUtf8Bytes(Args.notNull(content, "content")));
   }
 
+  /**
+   * Returns the greatest ID in the ZIP file &lt;fromId&gt;-&lt;toId&gt;.zip. Only the name of
+   * the file is considered, the folders may contain any character.
+   *
+   * @return the ID, or {@link Long#MAX_VALUE} if the file name is invalid: the file must be read.
+   */
+  static long maxIdInFile(String path) {
+    String name = new File(path).getName();
+    int fromIdx = name.lastIndexOf('-');
+    int toIdx = name.lastIndexOf(".zip");
+    if (fromIdx != -1 && fromIdx < toIdx) {
+      try {
+        return Long.parseLong(name.substring(fromIdx + 1, toIdx));
+      } catch (NumberFormatException ex) {
+        // the same as for other invalid names
+      }
+    }
+    LoggerFactory.getLogger(DbPorter.class).warn(
+        "invalid file name '{}', but will still be processed", path);
+    return Long.MAX_VALUE;
+  }
+
 }

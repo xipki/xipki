@@ -137,7 +137,9 @@ public class EjbcaCertStatusStore extends OcspStore {
             EjbcaIssuerEntry issuerEntry = new EjbcaIssuerEntry(cert);
             String sha1Fp = issuerEntry.id();
 
-            if (!issuerFilter.includeIssuerWithSha1Fp(sha1Fp)) {
+            // the filter uses base64, the EJBCA database (id of the entry) hex fingerprints
+            if (!issuerFilter.includeIssuerWithSha1Fp(
+                HashAlgo.SHA1.base64Hash(cert.getEncoded()))) {
               continue;
             }
 
@@ -168,7 +170,7 @@ public class EjbcaCertStatusStore extends OcspStore {
           Set<String> newIds = newIssuers.keySet();
           Set<String> ids = (issuerStore != null) ? issuerStore.ids() : Collections.emptySet();
 
-          boolean issuersUnchanged = (ids.size() == newIds.size())
+          boolean issuersUnchanged = issuerStore != null && (ids.size() == newIds.size())
               && ids.containsAll(newIds) && newIds.containsAll(ids);
 
           if (issuersUnchanged) {
@@ -183,6 +185,8 @@ public class EjbcaCertStatusStore extends OcspStore {
           }
 
           if (issuersUnchanged) {
+            // the previous update may have failed
+            initializationFailed = false;
             return;
           }
 

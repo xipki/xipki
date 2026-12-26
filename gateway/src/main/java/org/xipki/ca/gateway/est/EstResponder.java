@@ -602,7 +602,8 @@ public class EstResponder {
 
     byte[] t = new byte[9]; // length must be multiple of 3
     random.nextBytes(t);
-    String boundary = "estBounary_" + Base64.encodeToString(t);
+    // base64url: '/' and '=' are only allowed in a quoted boundary parameter
+    String boundary = "estBoundary_" + Base64.getUrlNoPaddingEncoder().encodeToString(t);
     byte[] boundaryBytes = StringUtil.toUtf8Bytes("--" + boundary);
 
     try (ByteArrayOutputStream bo = new ByteArrayOutputStream()) {

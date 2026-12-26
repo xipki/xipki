@@ -80,12 +80,8 @@ public class PBEPasswordService {
       throw new PasswordResolverException("could not decrypt the password: " + ex.getMessage());
     }
 
-    char[] ret = new char[pwd.length];
-    for (int i = 0; i < pwd.length; i++) {
-      ret[i] = (char) pwd[i];
-    }
-
-    return ret;
+    // encryptPassword encodes the password in UTF-8
+    return StringUtil.toUtf8String(pwd).toCharArray();
   } // method decryptPassword
 
   public static String encryptPassword(

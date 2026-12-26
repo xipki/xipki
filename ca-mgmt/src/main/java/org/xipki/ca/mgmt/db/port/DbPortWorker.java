@@ -217,31 +217,35 @@ public abstract class DbPortWorker extends DbWorker {
       }
     }
 
-    // now do the decrypt
-    try (InputStream encIs = new FileInputStream(encZipFile);
-        OutputStream zipOs = new FileOutputStream(zipFile)) {
-      IoUtil.readExactBytes(encIs, cipherTextOffset); // skip mata data
-      byte[] inBuf = new byte[4096];
-      int readLen;
-      while ((readLen = encIs.read(inBuf)) != -1) {
-        if (readLen == 0) {
-          continue;
+    try {
+      // now do the decrypt
+      try (InputStream encIs = new FileInputStream(encZipFile);
+          OutputStream zipOs = new FileOutputStream(zipFile)) {
+        IoUtil.readExactBytes(encIs, cipherTextOffset); // skip mata data
+        byte[] inBuf = new byte[4096];
+        int readLen;
+        while ((readLen = encIs.read(inBuf)) != -1) {
+          if (readLen == 0) {
+            continue;
+          }
+
+          byte[] encBuf = cipherSuite.cipher.update(inBuf, 0, readLen);
+          if (encBuf != null && encBuf.length > 0) {
+            zipOs.write(encBuf);
+          }
         }
 
-        byte[] encBuf = cipherSuite.cipher.update(inBuf, 0, readLen);
+        byte[] encBuf = cipherSuite.cipher.doFinal();
         if (encBuf != null && encBuf.length > 0) {
           zipOs.write(encBuf);
         }
       }
 
-      byte[] encBuf = cipherSuite.cipher.doFinal();
-      if (encBuf != null && encBuf.length > 0) {
-        zipOs.write(encBuf);
-      }
+      unzip(zipFile.toPath(), dir.toPath());
+    } finally {
+      // the decrypted content must not remain, also after an error
+      IoUtil.deleteFile(zipFile);
     }
-
-    unzip(zipFile.toPath(), dir.toPath());
-    IoUtil.deleteFile(zipFile);
   }
 
   private static CipherSuite initCipherSuite(
@@ -318,12 +322,15 @@ public abstract class DbPortWorker extends DbWorker {
       Files.createDirectories(targetDir);
     }
 
+    // the target directory may contain "." and "..", e.g. ./export
+    Path normalizedTargetDir = targetDir.toAbsolutePath().normalize();
+
     try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(zipFile))) {
       ZipEntry entry;
       while ((entry = zis.getNextEntry()) != null) {
         // 2. Resolve the path and protect against "Zip Slip" attacks
-        Path newPath = targetDir.resolve(entry.getName()).normalize();
-        if (!newPath.startsWith(targetDir)) {
+        Path newPath = targetDir.resolve(entry.getName());
+        if (!newPath.toAbsolutePath().normalize().startsWith(normalizedTargetDir)) {
           throw new IOException("Entry is outside of the target dir: " + entry.getName());
         }
 
@@ -390,26 +397,29 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
+      File processLogFile = new File(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
+      checkSrcFolder(processLogFile, resume);
 
       long start = Clock.systemUTC().millis();
+      boolean successful = false;
       try {
-        if (password != null) {
+        if (!resume) {
           decrypt(srcFolder);
         }
 
         CaconfDbImporter caConfImporter = new CaconfDbImporter(datasource, srcFolder, stopMe);
+        CaCertstoreDbImporter certStoreImporter = new CaCertstoreDbImporter(
+            caDataSource, srcFolder, batchEntriesPerCommit, resume, stopMe);
         if (!resume) {
           // CAConfiguration
           caConfImporter.importToDb();
-          caConfImporter.close();
         }
+        caConfImporter.close();
 
         // CertStore
-        CaCertstoreDbImporter certStoreImporter = new CaCertstoreDbImporter(
-            caDataSource, srcFolder, batchEntriesPerCommit, resume, stopMe);
         certStoreImporter.importToDb();
         certStoreImporter.close();
+        successful = true;
       } finally {
         try {
           datasource.close();
@@ -422,7 +432,7 @@ public abstract class DbPortWorker extends DbWorker {
         } catch (Throwable th) {
           LOG.error("certStoreDataSource.close()", th);
         }
-        IoUtil.deleteDir(new File(srcFolder));
+        finishSrcFolder(processLogFile, successful);
         printFinishedIn(start);
       }
     } // method run0
@@ -456,11 +466,13 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
+      File processLogFile = new File(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
+      checkSrcFolder(processLogFile, resume);
 
       long start = Clock.systemUTC().millis();
+      boolean successful = false;
       try {
-        if (password != null) {
+        if (!resume) {
           decrypt(srcFolder);
         }
 
@@ -469,6 +481,7 @@ public abstract class DbPortWorker extends DbWorker {
             datasource, srcFolder, batchEntriesPerCommit, resume, stopMe);
         certStoreImporter.importToDb();
         certStoreImporter.close();
+        successful = true;
       } finally {
         try {
           datasource.close();
@@ -476,7 +489,7 @@ public abstract class DbPortWorker extends DbWorker {
           LOG.error("datasource.close()", th);
         }
 
-        IoUtil.deleteDir(new File(srcFolder));
+        finishSrcFolder(processLogFile, successful);
         printFinishedIn(start);
       }
     } // method run0
@@ -497,7 +510,6 @@ public abstract class DbPortWorker extends DbWorker {
         throws InvalidConfException, IOException {
       super(datasourceFactory, caDbFile, destFolder,
           resume, numCertsInBundle, numCertsPerSelect, password);
-      checkDestFolder();
 
       if (caConfDbFile != null) {
         ConfigurableProperties props = DbPorter.getDbConfProperties(
@@ -575,39 +587,12 @@ public abstract class DbPortWorker extends DbWorker {
       this.resume = resume;
       this.numCertsInBundle = numCertsInBundle;
       this.numCertsPerSelect = numCertsPerSelect;
-      checkDestFolder();
+      checkDestFolder(this.destFolder, resume);
     }
 
     @Override
     protected void close0() {
     }
-
-    protected void checkDestFolder() throws IOException {
-      File file = new File(destFolder);
-      if (!file.exists()) {
-        IoUtil.mkdirs(file);
-      } else {
-        if (!file.isDirectory()) {
-          throw new IOException(destFolder + " is not a folder");
-        }
-
-        if (!file.canWrite()) {
-          throw new IOException(destFolder + " is not writable");
-        }
-      }
-
-      File processLogFile = new File(destFolder, DbPorter.EXPORT_PROCESS_LOG_FILENAME);
-      if (resume) {
-        if (!processLogFile.exists()) {
-          throw new IOException("could not process with '--resume' option");
-        }
-      } else {
-        String[] children = file.list();
-        if (children != null && children.length > 0) {
-          throw new IOException(destFolder + " is not empty");
-        }
-      }
-    } // method checkDestFolder
 
     @Override
     protected void run0() throws Exception {
@@ -654,29 +639,10 @@ public abstract class DbPortWorker extends DbWorker {
       super(datasourceFactory, dbConfFile, password);
 
       this.destFolder = IoUtil.expandFilepath(destFolder);
-
-      File file = new File(this.destFolder);
-      if (!file.exists()) {
-        IoUtil.mkdirs(file);
-      } else {
-        if (!file.isDirectory()) {
-          throw new IOException(destFolder + " is not a folder");
-        }
-
-        if (!file.canWrite()) {
-          throw new IOException(destFolder + " is not writable");
-        }
-      }
-
-      if (!resume) {
-        String[] children = file.list();
-        if (children != null && children.length > 0) {
-          throw new IOException(destFolder + " is not empty");
-        }
-      }
       this.resume = resume;
       this.numCertsInBundle = numCertsInBundle;
       this.numCertsPerSelect = numCertsPerSelect;
+      checkDestFolder(this.destFolder, resume);
     } // constructor
 
     @Override
@@ -735,26 +701,29 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      checkSrcFolder(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME, resume);
+      File processLogFile = new File(srcFolder, DbPorter.IMPORT_PROCESS_LOG_FILENAME);
+      checkSrcFolder(processLogFile, resume);
 
       long start = Clock.systemUTC().millis();
-      if (password != null) {
-        decrypt(srcFolder);
-      }
-
-      // CertStore
+      boolean successful = false;
       try {
+        if (!resume) {
+          decrypt(srcFolder);
+        }
+
+        // CertStore
         OcspCertstoreDbImporter certStoreImporter = new OcspCertstoreDbImporter(
             datasource, srcFolder, batchEntriesPerCommit, resume, stopMe);
         certStoreImporter.importToDb();
         certStoreImporter.close();
+        successful = true;
       } finally {
         try {
           datasource.close();
         } catch (Throwable th) {
           LOG.error("datasource.close()", th);
         }
-        IoUtil.deleteDir(new File(srcFolder));
+        finishSrcFolder(processLogFile, successful);
         printFinishedIn(start);
       }
     }
@@ -791,19 +760,23 @@ public abstract class DbPortWorker extends DbWorker {
 
     @Override
     protected void run0() throws Exception {
-      checkSrcFolder(srcFolder, DbPorter.IMPORT_TO_OCSP_PROCESS_LOG_FILENAME, resume);
+      File processLogFile =
+          new File(srcFolder, DbPorter.IMPORT_TO_OCSP_PROCESS_LOG_FILENAME);
+      checkSrcFolder(processLogFile, resume);
 
       long start = Clock.systemUTC().millis();
-      if (password != null) {
-        decrypt(srcFolder);
-      }
-
-      // CertStore
+      boolean successful = false;
       try {
+        if (!resume) {
+          decrypt(srcFolder);
+        }
+
+        // CertStore
         OcspCertStoreFromCaDbImporter certStoreImporter = new OcspCertStoreFromCaDbImporter(
             datasource, srcFolder, publisherName, batchEntriesPerCommit, resume, stopMe);
         certStoreImporter.importToDb();
         certStoreImporter.close();
+        successful = true;
       } finally {
         try {
           datasource.close();
@@ -811,7 +784,7 @@ public abstract class DbPortWorker extends DbWorker {
           LOG.error("datasource.close()", th);
         }
 
-        IoUtil.deleteDir(new File(srcFolder));
+        finishSrcFolder(processLogFile, successful);
         printFinishedIn(start);
       }
     }
@@ -819,14 +792,37 @@ public abstract class DbPortWorker extends DbWorker {
   } // class ImportOcspFromCaDb
 
   /**
+   * Checks the folder of an export: with resume it must have a process file, otherwise it must
+   * be empty. It is created if it does not exist.
+   */
+  private static void checkDestFolder(String destFolder, boolean resume) throws IOException {
+    File file = new File(destFolder);
+    if (!file.exists()) {
+      IoUtil.mkdirs(file);
+    } else if (!file.isDirectory()) {
+      throw new IOException(destFolder + " is not a folder");
+    } else if (!file.canWrite()) {
+      throw new IOException(destFolder + " is not writable");
+    }
+
+    if (resume) {
+      if (!new File(destFolder, DbPorter.EXPORT_PROCESS_LOG_FILENAME).exists()) {
+        throw new IOException("could not process with '--resume' option");
+      }
+    } else {
+      String[] children = file.list();
+      if (children != null && children.length > 0) {
+        throw new IOException(destFolder + " is not empty");
+      }
+    }
+  }
+
+  /**
    * Checks the folder of an import: with resume it must have the process file, otherwise it must
    * not exist or be empty. The import decrypts the export into this folder and deletes the
    * folder at the end, it must not contain anything else.
    */
-  private static void checkSrcFolder(String srcFolder, String processLogFilename, boolean resume)
-      throws IOException {
-    File folder = new File(srcFolder);
-    File processLogFile = new File(folder, processLogFilename);
+  private static void checkSrcFolder(File processLogFile, boolean resume) throws IOException {
     if (resume) {
       if (!processLogFile.exists()) {
         throw new IOException("could not process with '--resume' option: found no file "
@@ -835,6 +831,7 @@ public abstract class DbPortWorker extends DbWorker {
       return;
     }
 
+    File folder = processLogFile.getParentFile();
     if (processLogFile.exists()) {
       throw new IOException("please either specify '--resume' option or delete the folder "
           + folder.getPath() + " first");
@@ -848,6 +845,20 @@ public abstract class DbPortWorker extends DbWorker {
             + " into this folder, and the folder is deleted after the import: please move or"
             + " delete it first");
       }
+    }
+  }
+
+  /**
+   * Deletes the folder with the decrypted export, except if the import has failed and can be
+   * resumed: then the folder is needed, the encrypted export contains no progress.
+   */
+  private static void finishSrcFolder(File processLogFile, boolean successful) {
+    File folder = processLogFile.getParentFile();
+    if (successful || !processLogFile.exists()) {
+      IoUtil.deleteDir(folder);
+    } else {
+      System.err.println("The folder " + folder.getPath() + " contains the DECRYPTED export.\n"
+          + "Continue the import with the option '--resume', or delete the folder.");
     }
   }
 

@@ -9,6 +9,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.junit.AfterClass;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.xipki.ca.mgmt.db.DbWorker;
@@ -40,6 +41,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -207,13 +209,96 @@ public class OcspDbToolsH2Test {
     Assert.assertEquals("lines in error", 1, lines(reportDir, "error"));
   }
 
+  /** The comparison fails while the reader waits for a free place in its queue. */
+  @Test(timeout = 60000)
+  public void failedDigestDiffStopsReader() throws Exception {
+    Path target = copyOfSource("broken-target");
+    try (DataSourceWrapper datasource = datasource(target);
+        Connection conn = datasource.getConnection();
+        Statement stmt = conn.createStatement()) {
+      stmt.execute("ALTER TABLE CERT DROP COLUMN HASH");
+    }
+
+    Path reportDir = workDir.resolve("diff-broken-target");
+    run(new DigestDiffWorker(FACTORY, false, source.toString(), target.toString(),
+        reportDir.toString(), 1, 1, null));
+    // the message contains the SQL statement in several lines
+    Assert.assertTrue("error is reported", lines(reportDir, "error") > 0);
+
+    boolean running = Thread.getAllStackTraces().values().stream().flatMap(Stream::of)
+        .anyMatch(e -> e.getClassName().contains("RefDigestReader"));
+    Assert.assertFalse("the reader is still running", running);
+  }
+
+  /** The path of the folder contains "..", as e.g. ../export. */
+  @Test
+  public void importFromFolderWithDots() throws Exception {
+    Files.createDirectories(workDir.resolve("sub"));
+    Path exportDir = workDir.resolve("sub").resolve("..").resolve("export-dots");
+    run(new DbPortWorker.ExportOcspDb(FACTORY, source.toString(), exportDir.toString(), false,
+        2, 1, PASSWORD));
+
+    Path target = newDatabase("dots");
+    run(new DbPortWorker.ImportOcspDb(FACTORY, target.toString(), false, exportDir.toString(), 2,
+        PASSWORD));
+    Assert.assertEquals(query(source, CERTS), query(target, CERTS));
+  }
+
+  /** The decrypted ZIP file must not remain if it cannot be unpacked. */
+  @Test
+  public void failedImportDeletesDecryptedZipFile() throws Exception {
+    Path exportDir = workDir.resolve("export-readonly");
+    run(new DbPortWorker.ExportOcspDb(FACTORY, source.toString(), exportDir.toString(), false,
+        2, 1, PASSWORD));
+
+    Files.createDirectories(exportDir);
+    Assume.assumeTrue("read-only folder",
+        exportDir.toFile().setWritable(false) && !Files.isWritable(exportDir));
+    try {
+      DbWorker worker = new DbPortWorker.ImportOcspDb(FACTORY, newDatabase("readonly").toString(),
+          false, exportDir.toString(), 2, PASSWORD);
+      worker.run();
+      Assert.assertNotNull("import from a read-only folder", worker.exception());
+      Assert.assertFalse("decrypted ZIP file",
+          Files.exists(workDir.resolve("export-readonly.zip")));
+    } finally {
+      exportDir.toFile().setWritable(true);
+    }
+  }
+
+  /** Only the specified CAs are compared. */
+  @Test
+  public void digestDiffOfSpecifiedCas() throws Exception {
+    byte[] caCert;
+    try (DataSourceWrapper datasource = datasource(source);
+        Connection conn = datasource.getConnection();
+        Statement stmt = conn.createStatement();
+        ResultSet rs = stmt.executeQuery("SELECT CERT FROM ISSUER")) {
+      Assert.assertTrue(rs.next());
+      caCert = Base64.decode(rs.getString(1));
+    }
+    byte[] otherCaCert = newCert();
+    Path target = copyOfSource("specified-ca");
+
+    Path reportDir = diff(false, source, target, 1, Set.of(otherCaCert));
+    Assert.assertEquals("lines in good", 0, lines(reportDir, "good"));
+
+    reportDir = diff(false, source, target, 1, Set.of(otherCaCert, caCert));
+    Assert.assertEquals("lines in good", NUM_CERTS, lines(reportDir, "good"));
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private static Path diff(boolean revokedOnly, Path reference, Path target, int numThreads)
       throws Exception {
+    return diff(revokedOnly, reference, target, numThreads, null);
+  }
+
+  private static Path diff(boolean revokedOnly, Path reference, Path target, int numThreads,
+                           Set<byte[]> caCerts) throws Exception {
     Path reportDir = Files.createTempDirectory(workDir, "report");
     run(new DigestDiffWorker(FACTORY, revokedOnly, reference.toString(), target.toString(),
-        reportDir.toString(), 2, numThreads, null));
+        reportDir.toString(), 2, numThreads, caCerts));
     return reportDir;
   }
 
