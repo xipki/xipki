@@ -190,12 +190,100 @@ public class AcmeDataSource {
 
   public AcmeAccount getAccount(long accountId) throws AcmeSystemException {
     // STATUS,DATA FROM ACCOUNT
+    AcmeAccount account;
     PreparedStatement ps = prepareStatement(sqlGetAccount);
     try {
       ps.setLong(1, accountId);
-      return getAccount(ps, sqlGetAccount);
+      account = getAccount(ps, sqlGetAccount);
     } catch (SQLException ex) {
       throw new AcmeSystemException(dataSource.translate(sqlGetAccount, ex));
+    } finally {
+      dataSource.releaseResources(ps, null);
+    }
+    return updateOldJwkSha256(account);
+  }
+
+  /**
+   * Replaces the JWK_SHA256 stored by 6.7.2 or older, see {@link AcmeUtils#oldJwkSha256}. It is
+   * also used in the key authorization of the challenges.
+   */
+  private static AcmeAccount updateOldJwkSha256(AcmeAccount account) throws AcmeSystemException {
+    if (account != null && account.data().jwk() != null) {
+      String sha256 = AcmeUtils.jwkSha256(account.data().jwk());
+      if (!sha256.equals(account.getJwkSha256())) {
+        account.setJwkSha256(sha256);
+        account.flush();
+      }
+    }
+    return account;
+  }
+
+  /**
+   * Replaces the JWK_SHA256 of all accounts stored by 6.7.2 or older, so that they are also
+   * found if the client sends its key with other optional members than before.
+   * @param pageSize number of accounts read at once.
+   * @return number of updated accounts.
+   * @throws AcmeSystemException if a database error occurs.
+   */
+  int updateOldJwkSha256s(int pageSize) throws AcmeSystemException {
+    final String sql = dataSource.buildSelectFirstSql(pageSize, "ID",
+        "ID,JWK_SHA256,DATA FROM ACCOUNT WHERE ID>?");
+    int numUpdated = 0;
+    // the IDs are random and may be negative
+    long lastId = Long.MIN_VALUE;
+    while (true) {
+      int numRead = 0;
+      // ID, old value, new value
+      List<Object[]> updates = new ArrayList<>();
+
+      PreparedStatement ps = prepareStatement(sql);
+      ResultSet rs = null;
+      try {
+        ps.setLong(1, lastId);
+        rs = ps.executeQuery();
+        while (rs.next()) {
+          numRead++;
+          lastId = rs.getLong("ID");
+          String stored = rs.getString("JWK_SHA256");
+          try {
+            Map<String, String> jwk = AcmeAccount.Data.parse(
+                JsonParser.parseMap(rs.getString("DATA"), false)).jwk();
+            String sha256 = jwk == null ? stored : AcmeUtils.jwkSha256(jwk);
+            if (!sha256.equals(stored)) {
+              updates.add(new Object[] {lastId, stored, sha256});
+            }
+          } catch (CodecException | RuntimeException ex) {
+            LOG.warn("could not parse the data of account {}: {}", lastId, ex.getMessage());
+          }
+        }
+      } catch (SQLException ex) {
+        throw new AcmeSystemException(dataSource.translate(sql, ex));
+      } finally {
+        dataSource.releaseResources(ps, rs);
+      }
+
+      for (Object[] update : updates) {
+        numUpdated += updateJwkSha256((Long) update[0], (String) update[1], (String) update[2]);
+      }
+
+      if (numRead < pageSize) {
+        return numUpdated;
+      }
+    }
+  }
+
+  private int updateJwkSha256(long accountId, String oldValue, String newValue)
+      throws AcmeSystemException {
+    // not if the key has been changed in the meantime, e.g. by another gateway
+    final String sql = "UPDATE ACCOUNT SET JWK_SHA256=? WHERE ID=? AND JWK_SHA256=?";
+    PreparedStatement ps = prepareStatement(sql);
+    try {
+      ps.setString(1, newValue);
+      ps.setLong(2, accountId);
+      ps.setString(3, oldValue);
+      return ps.executeUpdate();
+    } catch (SQLException ex) {
+      throw new AcmeSystemException(dataSource.translate(sql, ex));
     } finally {
       dataSource.releaseResources(ps, null);
     }
@@ -263,6 +351,18 @@ public class AcmeDataSource {
 
   public AcmeAccount getAccountForJwk(Map<String, String> jwk) throws AcmeSystemException {
     String sha256 = AcmeUtils.jwkSha256(jwk);
+    AcmeAccount account = getAccountForJwkSha256(sha256);
+    if (account == null) {
+      // stored by 6.7.2 or older
+      String oldSha256 = AcmeUtils.oldJwkSha256(jwk);
+      if (!oldSha256.equals(sha256)) {
+        account = getAccountForJwkSha256(oldSha256);
+      }
+    }
+    return updateOldJwkSha256(account);
+  }
+
+  private AcmeAccount getAccountForJwkSha256(String sha256) throws AcmeSystemException {
     final String sql = sqlGetAccountFowJwkSha256;
     PreparedStatement ps = prepareStatement(sql);
     try {

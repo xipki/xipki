@@ -12,13 +12,10 @@ import org.xipki.util.extra.misc.LogUtil;
 import org.xipki.util.io.IoUtil;
 import org.xipki.util.misc.StringUtil;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.OutputStreamWriter;
+import java.io.RandomAccessFile;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,7 +45,16 @@ public class FileMacAuditService extends MacAuditService {
 
   private Instant lastMsOfToday;
 
-  private OutputStreamWriter writer;
+  /**
+   * Not a FileChannel (also not the one of a stream): it is closed if the thread is interrupted,
+   * and no further entry could be stored.
+   */
+  private RandomAccessFile logFile;
+
+  /**
+   * Size of the log file before an entry that could not be written completely, otherwise -1.
+   */
+  private long validSize = -1;
 
   private Path integrityFilePath;
 
@@ -68,29 +74,69 @@ public class FileMacAuditService extends MacAuditService {
         + DELIM + thisTag + DELIM + message;
 
     try {
-      if (date.isAfter(lastMsOfToday)) {
-        ZonedDateTime now = ZonedDateTime.ofInstant(date, ZoneId.systemDefault());
-        int yyyyMMddNow = DateUtil.getYyyyMMdd(now);
-        lastMsOfToday = DateUtil.getLastMsOfDay(now);
-        writer.close();
-        writer = buildWriter(yyyyMMddNow);
-      }
+      prepareLogFile(date);
 
-      writer.write(logLine);
-      writer.write('\n');
+      long size = logFile.length();
+      logFile.seek(size);
+      // not buffered: an error is reported for this entry, not for a later one
+      validSize = size;
+      logFile.write((logLine + "\n").getBytes(Charset.defaultCharset()));
+      validSize = -1;
     } catch (Exception ex) {
       LogUtil.error(LOG, ex, "could not store the audit entry " + thisId);
       throw new IllegalStateException("could not store the audit entry " + thisId, ex);
     }
   }
 
+  /**
+   * Removes the rest of an entry that could not be written completely, and changes to the log
+   * file of the given date. If this fails, it is tried again with the next entry.
+   */
+  private void prepareLogFile(Instant date) throws IOException {
+    removeIncompleteEntry();
+
+    if (date.isAfter(lastMsOfToday)) {
+      ZonedDateTime now = ZonedDateTime.ofInstant(date, ZoneId.systemDefault());
+      // first open the new file: the old one stays open if this fails
+      RandomAccessFile newFile = openLogFile(DateUtil.getYyyyMMdd(now));
+      RandomAccessFile oldFile = logFile;
+      logFile = newFile;
+      lastMsOfToday = DateUtil.getLastMsOfDay(now);
+      try {
+        oldFile.close();
+      } catch (IOException ex) {
+        LogUtil.warn(LOG, ex, "could not close the old audit log file");
+      }
+    }
+  }
+
+  private void removeIncompleteEntry() throws IOException {
+    if (validSize >= 0) {
+      logFile.setLength(validSize);
+      validSize = -1;
+    }
+  }
+
+  // synchronized as logEvent(): changes the log file
+  @Override
+  protected synchronized boolean checkStore() {
+    try {
+      prepareLogFile(Instant.now());
+      return true;
+    } catch (IOException ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
   @Override
   protected void storeIntegrity(String integrityText) {
     if (integrityText != null) {
-      try (InputStream is = new ByteArrayInputStream(
-                              integrityText.getBytes(StandardCharsets.UTF_8))) {
-        writer.flush();
-        Files.copy(is, integrityFilePath, StandardCopyOption.REPLACE_EXISTING);
+      // replaced as a whole: the old text is kept if the new one cannot be written, e.g. if the
+      // disk is full
+      Path tmpFile = integrityFilePath.resolveSibling(integrityFilePath.getFileName() + ".tmp");
+      try {
+        Files.write(tmpFile, integrityText.getBytes(StandardCharsets.UTF_8));
+        Files.move(tmpFile, integrityFilePath, StandardCopyOption.REPLACE_EXISTING);
       } catch (IOException ex) {
         throw new IllegalStateException(ex);
       }
@@ -105,15 +151,15 @@ public class FileMacAuditService extends MacAuditService {
     }
     filePath = IoUtil.expandFilepath(StringUtil.resolveVariables(filePath), true);
 
-    File logFile = new File(filePath).getAbsoluteFile();
-    this.logDir = logFile.getParentFile();
+    File confFile = new File(filePath).getAbsoluteFile();
+    this.logDir = confFile.getParentFile();
     try {
       IoUtil.mkdirs(this.logDir);
     } catch (IOException e) {
       throw new InvalidConfException("error mkdirs for " + this.logDir.getPath());
     }
 
-    String fileName = logFile.getName();
+    String fileName = confFile.getName();
     int idx = fileName.lastIndexOf('.');
     logFileNameSuffix = idx == -1 ? "" : fileName.substring(idx);
 
@@ -207,19 +253,16 @@ public class FileMacAuditService extends MacAuditService {
     }
 
     verify(id.get(), previousTag, integrityText, confPairs);
-    this.writer = buildWriter(yyyyMMddNow);
+    this.logFile = openLogFile(yyyyMMddNow);
   }
 
-  private OutputStreamWriter buildWriter(int yyyyMMdd) {
+  private RandomAccessFile openLogFile(int yyyyMMdd) {
     File currentLogFile = new File(logDir, buildFilename(yyyyMMdd));
-    OutputStream fw;
     try {
-      fw = new FileOutputStream(currentLogFile, true);
+      return new RandomAccessFile(currentLogFile, "rw");
     } catch (IOException ex) {
-      throw new IllegalStateException("error opening file " + currentLogFile.getPath());
+      throw new IllegalStateException("error opening file " + currentLogFile.getPath(), ex);
     }
-
-    return new OutputStreamWriter(fw);
   }
 
   private String buildFilename(int yyyyMMdd) {
@@ -233,9 +276,13 @@ public class FileMacAuditService extends MacAuditService {
 
   @Override
   public void doClose() throws Exception {
-    if (writer != null) {
-      writer.flush();
-      writer.close();
+    if (logFile != null) {
+      try {
+        // otherwise the next start would read it as the last entry
+        removeIncompleteEntry();
+      } finally {
+        logFile.close();
+      }
     }
   }
 

@@ -111,6 +111,36 @@ public class DatabaseMacAuditSchemaTest {
     restartAndLog(db, 0, 1);
   }
 
+  /** The shard 1 uses another key: its integrity text cannot be decrypted by the shard 2. */
+  @Test
+  public void shardsWithDifferentKeys() throws Exception {
+    Db db = new Db(NEW_SCHEMA);
+    restartAndLog(db, 1, "k1", 3);
+    restartAndLog(db, 2, "k2", 2);
+    restartAndLog(db, 1, "k1", 1);
+    restartAndLog(db, 2, "k2", 1);
+    Assert.assertEquals(2, db.count("SELECT COUNT(*) FROM INTEGRITY"));
+  }
+
+  /** The table is not available for a while: healthy again without a further entry. */
+  @Test
+  public void healthyAgainAfterOutage() throws Exception {
+    for (int numEntries : new int[] {0, 1}) {
+      Db db = new Db(NEW_SCHEMA);
+      DatabaseMacAuditService service = start(db, 0, "k1", false);
+      log(service, numEntries);
+      db.execute("ALTER TABLE AUDIT RENAME TO AUDIT2");
+      log(service, 1);
+      Assert.assertFalse(service.healthy());
+      db.execute("ALTER TABLE AUDIT2 RENAME TO AUDIT");
+      Assert.assertTrue(service.healthy());
+      service.close();
+      services.remove(service);
+      restartAndLog(db, 0, 1);
+      Assert.assertEquals(numEntries + 1, db.count("SELECT COUNT(*) FROM AUDIT"));
+    }
+  }
+
   /** Deleted integrity text: detected as before. */
   @Test
   public void oldSchemaDeletedIntegrityText() throws Exception {
@@ -130,14 +160,32 @@ public class DatabaseMacAuditSchemaTest {
   }
 
   private void restartAndLog(Db db, int shardId, int numEntries) throws Exception {
+    restartAndLog(db, shardId, "k1", numEntries);
+  }
+
+  private void restartAndLog(Db db, int shardId, String keyId, int numEntries)
+      throws Exception {
+    DatabaseMacAuditService service = start(db, shardId, keyId, true);
+    log(service, numEntries);
+    Assert.assertTrue(service.healthy());
+    service.close();
+    services.remove(service);
+  }
+
+  private DatabaseMacAuditService start(Db db, int shardId, String keyId,
+                                        boolean failOnStoreError) throws Exception {
     DatabaseMacAuditService service = new DatabaseMacAuditService();
     services.add(service);
     service.init(new ConfPairs()
         .putPair(MacAuditService.KEY_SHARD_ID, Integer.toString(shardId))
-        .putPair(MacAuditService.KEY_KEYID, "k1")
-        .putPair(MacAuditService.KEY_PASSWORD, "audit-secret")
-        .putPair(MacAuditService.KEY_FAIL_ON_STORE_ERROR, "true")
+        .putPair(MacAuditService.KEY_KEYID, keyId)
+        .putPair(MacAuditService.KEY_PASSWORD, "audit-secret-" + keyId)
+        .putPair(MacAuditService.KEY_FAIL_ON_STORE_ERROR, Boolean.toString(failOnStoreError))
         .putPair(DatabaseMacAuditService.KEY_DATASOURCE, db.confFile.toString()));
+    return service;
+  }
+
+  private static void log(MacAuditService service, int numEntries) {
     for (int i = 0; i < numEntries; i++) {
       AuditEvent event = new AuditEvent("test");
       event.setLevel(AuditLevel.INFO);
@@ -145,9 +193,6 @@ public class DatabaseMacAuditSchemaTest {
       event.addEventData("msg", "m" + i);
       service.logEvent(event);
     }
-    Assert.assertTrue(service.healthy());
-    service.close();
-    services.remove(service);
   }
 
   private static class Db {

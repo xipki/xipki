@@ -176,6 +176,7 @@ public abstract class XiPublicKey extends XiKey implements XiPublicOrSecretKey {
   @Override
   protected void doSetAttributes(
       LoginState loginState, ObjectInitMethod initMethod, XiTemplate attrs) throws HsmException {
+    Boolean newTrusted = removeTrusted(loginState, initMethod, attrs, this.trusted);
     super.doSetAttributes(loginState, initMethod, attrs);
 
     subject       = attrs.removeByteArray(CKA_SUBJECT);
@@ -188,12 +189,8 @@ public abstract class XiPublicKey extends XiKey implements XiPublicOrSecretKey {
     encapsulateTemplate  = attrs.removeTemplate(CKA_ENCAPSULATE_TEMPLATE);
     publicKeyInfo = attrs.removeByteArray(CKA_PUBLIC_KEY_INFO);
 
-    Boolean attrB = attrs.removeBool(CKA_TRUSTED);
-    if (attrB != null) {
-      if (initMethod == ObjectInitMethod.UPDATE) {
-        loginState.assertLoggedIn(CKU_SO);
-      }
-      this.trusted = attrB;
+    if (newTrusted != null) {
+      this.trusted = newTrusted;
     }
   }
 

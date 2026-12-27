@@ -351,6 +351,68 @@ public class AcmeResponderTest {
     Assert.assertEquals("db_kid-1", dataSource.getAccount(account.id()).eabKid());
   }
 
+  /** Accounts stored by 6.7.2 or older: JWK_SHA256 covers all members of the JWK. */
+  @Test
+  public void accountWithOldJwkSha256() throws Exception {
+    AcmeDataSource dataSource = new AcmeDataSource(acmeDatasource);
+    for (boolean byId : new boolean[] {true, false}) {
+      Map<String, String> jwk = new HashMap<>(new Client().jwk);
+      String sha256 = AcmeUtils.jwkSha256(jwk);
+      jwk.put("alg", "ES256");
+      Assert.assertEquals(sha256, AcmeUtils.jwkSha256(jwk));
+      String oldSha256 = AcmeUtils.oldJwkSha256(jwk);
+      Assert.assertNotEquals(sha256, oldSha256);
+
+      AcmeAccount account = new AcmeAccount(new SecureRandom().nextLong(), dataSource);
+      account.setJwk(jwk);
+      account.setJwkSha256(oldSha256);
+      account.setStatus(AccountStatus.valid);
+      dataSource.addNewAccount(account);
+
+      AcmeAccount found = byId ? dataSource.getAccount(account.id())
+          : dataSource.getAccountForJwk(jwk);
+      Assert.assertNotNull("byId=" + byId, found);
+      Assert.assertEquals(account.id(), found.id());
+      Assert.assertEquals(sha256, found.getJwkSha256());
+
+      // the database is updated
+      Assert.assertEquals(sha256, acmeDatasource.getFirstStringValue(null, "ACCOUNT",
+          "JWK_SHA256", "ID=" + account.id()));
+    }
+  }
+
+  /** All accounts are updated at the start: found also with a JWK without the optional member. */
+  @Test
+  public void updateOldJwkSha256s() throws Exception {
+    AcmeDataSource dataSource = new AcmeDataSource(acmeDatasource);
+    // accounts of the other tests
+    dataSource.updateOldJwkSha256s(1000);
+
+    Map<Long, Map<String, String>> jwks = new HashMap<>();
+    for (int i = 0; i < 5; i++) {
+      Map<String, String> jwk = new Client().jwk;
+      Map<String, String> oldJwk = new HashMap<>(jwk);
+      oldJwk.put("alg", "ES256");
+      long id = new SecureRandom().nextLong();
+      jwks.put(id, jwk);
+
+      AcmeAccount account = new AcmeAccount(id, dataSource);
+      account.setJwk(oldJwk);
+      account.setJwkSha256(AcmeUtils.oldJwkSha256(oldJwk));
+      account.setStatus(AccountStatus.valid);
+      dataSource.addNewAccount(account);
+      Assert.assertNull(dataSource.getAccountForJwk(jwk));
+    }
+
+    // several pages
+    Assert.assertEquals(5, dataSource.updateOldJwkSha256s(2));
+    Assert.assertEquals(0, dataSource.updateOldJwkSha256s(2));
+    for (Map.Entry<Long, Map<String, String>> entry : jwks.entrySet()) {
+      Assert.assertEquals(entry.getKey().longValue(),
+          dataSource.getAccountForJwk(entry.getValue()).id());
+    }
+  }
+
   @Test
   public void invalidEabKidInConfiguration() {
     Assert.assertThrows(Exception.class, () -> AcmeProtocolConf.ExternalAccountKey.parse(

@@ -288,10 +288,14 @@ public class ResumeImportH2Test {
 
   private static byte[] newCert(KeyPair keyPair, ContentSigner signer, int serial, String subject,
                                 Instant notBefore, Instant notAfter) throws Exception {
-    return new JcaX509v3CertificateBuilder(new X500Name("CN=myca"), BigInteger.valueOf(serial),
-        Date.from(notBefore), Date.from(notAfter), new X500Name(subject), keyPair.getPublic())
-        .addExtension(Extension.basicConstraints, true, new BasicConstraints(serial == 0))
-        .build(signer).getEncoded();
+    JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
+        new X500Name("CN=myca"), BigInteger.valueOf(serial),
+        Date.from(notBefore), Date.from(notAfter), new X500Name(subject), keyPair.getPublic());
+    // one certificate without extensions
+    if (serial != 0x1003) {
+      builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(serial == 0));
+    }
+    return builder.build(signer).getEncoded();
   }
 
   private static void execute(Path db, String sql) throws Exception {

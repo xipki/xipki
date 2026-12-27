@@ -145,12 +145,13 @@ public class XiSecretKey extends XiPrivateOrSecretKey implements XiPublicOrSecre
   protected void doSetAttributes(
       LoginState loginState, ObjectInitMethod initMethod, XiTemplate attrs)
       throws HsmException {
+    Boolean newTrusted = removeTrusted(loginState, initMethod, attrs, this.trusted);
     super.doSetAttributes(loginState, initMethod, attrs);
 
     encrypt = attrs.removeBool(CKA_ENCRYPT);
     verify  = attrs.removeBool(CKA_VERIFY);
     wrap    = attrs.removeBool(CKA_WRAP);
-    trusted = attrs.removeBool(CKA_TRUSTED);
+    trusted = newTrusted;
     checkValue = attrs.removeByteArray(CKA_CHECK_VALUE);
     wrapTemplate = attrs.removeTemplate(CKA_WRAP_TEMPLATE);
   }

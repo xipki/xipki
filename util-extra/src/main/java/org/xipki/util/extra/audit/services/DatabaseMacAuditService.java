@@ -126,6 +126,23 @@ public class DatabaseMacAuditService extends MacAuditService {
   }
 
   @Override
+  protected boolean isStored(long entryId, String tag) {
+    try {
+      return tag.equals(datasource.getFirstStringValue(null, "AUDIT", "TAG",
+          "SHARD_ID=" + shardId + " AND ID=" + entryId));
+    } catch (DataAccessException ex) {
+      throw new IllegalStateException("could not read the audit entry " + entryId, ex);
+    }
+  }
+
+  @Override
+  protected boolean checkStore() {
+    // throws an exception if the database is not available
+    isStored(0, "");
+    return true;
+  }
+
+  @Override
   protected void doExtraInit(ConfPairs confPairs) throws InvalidConfException {
     String dataSourceFile = confPairs.value(KEY_DATASOURCE);
     if (StringUtil.isBlank(dataSourceFile)) {
@@ -223,7 +240,17 @@ public class DatabaseMacAuditService extends MacAuditService {
       return null;
     }
 
-    int textShardId = shardIdOfIntegrityText(text, confPairs);
+    int textShardId;
+    try {
+      textShardId = shardIdOfIntegrityText(text, confPairs);
+    } catch (RuntimeException ex) {
+      // e.g. the current row of the shard 1, which uses another key. If it is the one of this
+      // shard, its audit entries without integrity text are rejected in verify().
+      LOG.warn("could not decrypt the integrity text with ID=1, assume that it does not belong "
+          + "to the shard {}: {}", shardId, ex.getMessage());
+      return null;
+    }
+
     if (textShardId != shardId) {
       LOG.info("the integrity text with ID=1 belongs to the shard {}, not to {}",
           textShardId, shardId);

@@ -3,6 +3,7 @@
 
 package org.xipki.pkcs11.xihsm.objects;
 
+import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.xihsm.LoginState;
 import org.xipki.pkcs11.xihsm.XiHsmVendor;
 import org.xipki.pkcs11.xihsm.attr.XiAttribute;
@@ -191,4 +192,23 @@ public abstract class XiKey extends XiP11Storage {
     this.local     = attrs.removeBool(CKA_LOCAL);
     this.allowedMechanisms = attrs.removeLongArray(CKA_ALLOWED_MECHANISMS);
   }
+
+  /**
+   * Removes CKA_TRUSTED from the attributes. Only the SO may change it (default false), also for
+   * new keys. To be called before any attribute is set: none is changed if this is rejected.
+   * @param currentValue the current value. For UPDATE, attrs contains it if the caller changes
+   *                     only other attributes.
+   * @return the new value, or {@code null} if not present.
+   */
+  protected static Boolean removeTrusted(
+      LoginState loginState, ObjectInitMethod initMethod, XiTemplate attrs, Boolean currentValue)
+      throws HsmException {
+    Boolean newValue = attrs.removeBool(PKCS11T.CKA_TRUSTED);
+    if (newValue != null && initMethod != ObjectInitMethod.RESTORE
+        && newValue != boolValue(currentValue, false)) {
+      loginState.assertLoggedIn(PKCS11T.CKU_SO);
+    }
+    return newValue;
+  }
+
 }

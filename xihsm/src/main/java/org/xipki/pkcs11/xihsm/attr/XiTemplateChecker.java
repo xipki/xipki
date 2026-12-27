@@ -67,7 +67,7 @@ public class XiTemplateChecker {
 
   private static final long[] publicKey_RW_Attrs = HsmUtil.concatenate(
       key_RW_Attrs, CKA_SUBJECT, CKA_ENCRYPT, CKA_VERIFY, CKA_VERIFY_RECOVER, CKA_WRAP,
-      CKA_SUBJECT, CKA_WRAP_TEMPLATE, CKA_PUBLIC_KEY_INFO,
+      CKA_SUBJECT, CKA_WRAP_TEMPLATE, CKA_PUBLIC_KEY_INFO, CKA_TRUSTED,
       CKA_ENCAPSULATE, CKA_ENCAPSULATE_TEMPLATE);
 
   // secret key

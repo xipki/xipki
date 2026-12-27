@@ -272,9 +272,10 @@ public class AcmeAccount {
     }
 
     AcmeAccount copy = new AcmeAccount(id, dataSource);
-    copy.setJwkSha256(jwkSha256);
     copy.data = new Data();
     copy.setJwk(new HashMap<>(data.jwk));
+    // after setJwk(), which resets it
+    copy.setJwkSha256(jwkSha256);
     copy.setStatus(status);
     copy.setTermsOfServiceAgreed(data.termsOfServiceAgreed);
     copy.setEabKid(data.eabKid);

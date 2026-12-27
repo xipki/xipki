@@ -427,7 +427,10 @@ class CaCertstoreDbImporter extends DbPorter {
           setInt( stmt, idx++, cert.caId());
 
           setInt(stmt, idx++, cert.rid());
-          Extension extension = tbsCert.getExtensions().getExtension(OIDs.Extn.basicConstraints);
+          // null for a certificate without extensions
+          Extensions extensions = tbsCert.getExtensions();
+          Extension extension = extensions == null ? null
+              : extensions.getExtension(OIDs.Extn.basicConstraints);
 
           boolean ee = true;
           if (extension != null) {

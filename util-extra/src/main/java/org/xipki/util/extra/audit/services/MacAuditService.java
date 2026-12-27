@@ -31,6 +31,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.StringTokenizer;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -60,6 +64,9 @@ public abstract class MacAuditService implements AuditService {
   public static final String KEY_FAIL_ON_STORE_ERROR = "fail-on-store-error";
 
   private static final int ALGO_ID_HMAC_SHA256 = 1;
+
+  /** Maximal time {@link #healthy()} waits for the check of the store. */
+  private static final long MAX_HEALTH_CHECK_MS = 1000;
 
   private static final String VERSION_V1 = "v1";
 
@@ -100,6 +107,17 @@ public abstract class MacAuditService implements AuditService {
 
   private final AtomicLong storeErrors = new AtomicLong();
 
+  /**
+   * Tag of the entry with the id {@code id + 1}, if storing it failed: it may have been stored
+   * nevertheless, e.g. if the connection broke after the commit. Otherwise {@code null}.
+   */
+  private String unconfirmedTag;
+
+  private final Object recoveryLock = new Object();
+
+  /** The last check whether the store is available again, guarded by recoveryLock. */
+  private FutureTask<Boolean> recovery;
+
   public MacAuditService() {
   }
 
@@ -124,6 +142,27 @@ public abstract class MacAuditService implements AuditService {
       long previousId, String message, String thisTag);
 
   protected abstract void storeIntegrity(String integrityText);
+
+  /**
+   * Returns whether the entry has been stored, although {@link #storeLog} failed.
+   * @param entryId the id of the entry.
+   * @param tag the tag of the entry.
+   * @return whether the entry has been stored.
+   * @throws IllegalStateException if this cannot be determined, e.g. database not available.
+   */
+  protected boolean isStored(long entryId, String tag) {
+    return false;
+  }
+
+  /**
+   * Checks whether the store is available again after an error, without storing an entry. Called
+   * in another thread and without lock, also while an entry is stored.
+   * @return true if available, false if this service cannot check it.
+   * @throws IllegalStateException if the store is not available.
+   */
+  protected boolean checkStore() {
+    return false;
+  }
 
   protected abstract void doClose() throws Exception;
 
@@ -315,6 +354,13 @@ public abstract class MacAuditService implements AuditService {
   private synchronized void log(int eventType, AuditLevel level, String message) {
     // one line per entry: also covered by the MAC
     message = prepareMessage(Audits.escapeLineBreaks(message));
+    try {
+      confirmLastEntry();
+    } catch (RuntimeException ex) {
+      onStoreError("could not store an audit entry (" + message + ")", ex);
+      return;
+    }
+
     Instant date = Instant.now();
     long previousId = id.get();
     long thisId = previousId + 1;
@@ -332,17 +378,20 @@ public abstract class MacAuditService implements AuditService {
     // the chain is only continued with stored entries, otherwise the next start would detect a
     // deleted entry. The audit entry is written after the operation, a failure does not let the
     // operation fail (unless fail-on-store-error=true): it is logged and makes the service
-    // unhealthy until an entry is stored again.
+    // unhealthy until the store is available again.
     try {
       storeLog(date, thisId, eventType, levelText, previousId, message, tagWithMeta);
     } catch (RuntimeException ex) {
+      unconfirmedTag = tagWithMeta;
       onStoreError("could not store the audit entry " + thisId + " (" + message + ")", ex);
       return;
     }
     id.set(thisId);
     this.previousTag = tagWithMeta;
 
-    if (encInterval <= 1 || thisId % encInterval == 0) {
+    // also after the first entry: entries without integrity text are rejected at the next start,
+    // e.g. if the process has been killed
+    if (encInterval <= 1 || thisId == 1 || thisId % encInterval == 0) {
       try {
         storeIntegrity(buildIntegrityText());
       } catch (RuntimeException ex) {
@@ -351,6 +400,24 @@ public abstract class MacAuditService implements AuditService {
       }
     }
     lastStoreFailed = false;
+  }
+
+  /**
+   * If storing the last entry failed: continues the chain after it if it has been stored
+   * nevertheless. Otherwise its id would be used again and rejected by the store.
+   */
+  private void confirmLastEntry() {
+    if (unconfirmedTag == null) {
+      return;
+    }
+
+    long entryId = id.get() + 1;
+    if (isStored(entryId, unconfirmedTag)) {
+      LOG.warn("the audit entry {} has been stored despite the reported error", entryId);
+      id.set(entryId);
+      previousTag = unconfirmedTag;
+    }
+    unconfirmedTag = null;
   }
 
   private void onStoreError(String message, RuntimeException ex) {
@@ -363,12 +430,72 @@ public abstract class MacAuditService implements AuditService {
   }
 
   /**
-   * Returns false if the last audit entry or integrity text could not be stored.
+   * Returns false if the last audit entry or integrity text could not be stored, and the store
+   * is still not available. The store is checked here, since there may be no further entry:
+   * e.g. a load balancer does not send requests to an unhealthy CA.
    * @return whether the audit service is healthy.
    */
   @Override
   public boolean healthy() {
-    return !lastStoreFailed;
+    if (!lastStoreFailed) {
+      return true;
+    }
+
+    // in the background, at most one at the same time: the store may hang, e.g. until the
+    // timeout of the database connection
+    FutureTask<Boolean> task;
+    synchronized (recoveryLock) {
+      if (recovery == null || recovery.isDone()) {
+        recovery = new FutureTask<>(this::recover);
+        Thread t = new Thread(recovery, "auditStoreRecovery");
+        t.setDaemon(true);
+        t.start();
+      }
+      task = recovery;
+    }
+
+    try {
+      return task.get(MAX_HEALTH_CHECK_MS, TimeUnit.MILLISECONDS);
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      return false;
+    } catch (TimeoutException | ExecutionException ex) {
+      return false;
+    }
+  }
+
+  private boolean recover() {
+    try {
+      // without lock: the audited operations do not wait for a store that hangs
+      return recover(checkStore());
+    } catch (RuntimeException ex) {
+      LOG.warn("the audit store is still not available: {}", ex.getMessage());
+      return false;
+    }
+  }
+
+  private synchronized boolean recover(boolean available) {
+    if (!lastStoreFailed) {
+      return true;
+    }
+
+    try {
+      confirmLastEntry();
+      if (id.get() > 0) {
+        // not without entries: an integrity text without entries is rejected at the next start
+        storeIntegrity(buildIntegrityText());
+        available = true;
+      }
+
+      if (available) {
+        LOG.info("the audit store is available again");
+        lastStoreFailed = false;
+      }
+      return available;
+    } catch (RuntimeException ex) {
+      LOG.warn("the audit store is still not available: {}", ex.getMessage());
+      return false;
+    }
   }
 
   /**

@@ -203,6 +203,16 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   public void start() {
+    try {
+      int num = dataSource.updateOldJwkSha256s(1000);
+      if (num > 0) {
+        LOG.info("updated JWK_SHA256 of {} accounts", num);
+      }
+    } catch (Exception ex) {
+      // not fatal: also updated when an account is read
+      LogUtil.error(LOG, ex, "could not update JWK_SHA256 of the accounts");
+    }
+
     Thread t = new Thread(new DataToDbWriter());
     t.setName("dataToDbWriter");
     t.setDaemon(true);

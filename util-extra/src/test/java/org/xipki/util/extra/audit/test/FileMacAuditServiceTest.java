@@ -12,8 +12,10 @@ import org.xipki.util.extra.audit.AuditStatus;
 import org.xipki.util.extra.audit.services.FileMacAuditService;
 import org.xipki.util.extra.audit.services.MacAuditService;
 
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -73,6 +75,71 @@ public class FileMacAuditServiceTest {
     assertRestartFails("latest log file emptied", dir);
   }
 
+  /** An entry is in the log file at once, e.g. if the process is killed. */
+  @Test
+  public void entryWrittenAtOnce() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-audit-");
+    FileMacAuditService service = new FileMacAuditService();
+    service.init(conf(dir).putPair(MacAuditService.KEY_ENC_INTERVAL, "100"));
+    logEvent(service, "a");
+    Assert.assertEquals(1, Files.readAllLines(logFile(dir)).size());
+
+    // killed: not closed
+    log(dir, "b");
+    Assert.assertEquals(2, Files.readAllLines(logFile(dir)).size());
+  }
+
+  /** The log file of the new day cannot be opened at first. */
+  @Test
+  public void failedRolloverIsRepeated() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-audit-");
+    FileMacAuditService service = new FileMacAuditService();
+    service.init(conf(dir));
+    logEvent(service, "a");
+
+    // as if the service had been started on an earlier day
+    Path today = logFile(dir);
+    Files.move(today, dir.resolve("audit_2026.01.01.log"));
+    Field field = FileMacAuditService.class.getDeclaredField("lastMsOfToday");
+    field.setAccessible(true);
+    field.set(service, Instant.now().minusSeconds(1));
+
+    // a folder instead of the log file
+    Files.createDirectory(today);
+    logEvent(service, "b");
+    Assert.assertFalse(service.healthy());
+
+    Files.delete(today);
+    Assert.assertTrue(service.healthy());
+    logEvent(service, "c");
+    service.close();
+    Assert.assertEquals(1, Files.readAllLines(today).size());
+
+    log(dir, "d");
+    Assert.assertEquals(2, Files.readAllLines(today).size());
+  }
+
+  /** An interrupted thread must not close the log file: the later entries are stored. */
+  @Test
+  public void interruptedThread() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-audit-");
+    FileMacAuditService service = new FileMacAuditService();
+    service.init(conf(dir));
+    logEvent(service, "a");
+    Thread.currentThread().interrupt();
+    try {
+      logEvent(service, "b");
+    } finally {
+      // clears the flag
+      Thread.interrupted();
+    }
+    logEvent(service, "c");
+    Assert.assertTrue(service.healthy());
+    service.close();
+    Assert.assertEquals(3, Files.readAllLines(logFile(dir)).size());
+    log(dir, "d");
+  }
+
   // ---------------- helpers ----------------
 
   private static ConfPairs conf(Path dir) {
@@ -87,13 +154,17 @@ public class FileMacAuditServiceTest {
     FileMacAuditService service = new FileMacAuditService();
     service.init(conf(dir));
     for (String m : messages) {
-      AuditEvent event = new AuditEvent("test");
-      event.setLevel(AuditLevel.INFO);
-      event.setStatus(AuditStatus.SUCCESSFUL);
-      event.addEventData("msg", m);
-      service.logEvent(event);
+      logEvent(service, m);
     }
     service.close();
+  }
+
+  private static void logEvent(FileMacAuditService service, String message) {
+    AuditEvent event = new AuditEvent("test");
+    event.setLevel(AuditLevel.INFO);
+    event.setStatus(AuditStatus.SUCCESSFUL);
+    event.addEventData("msg", message);
+    service.logEvent(event);
   }
 
   private static void assertRestartFails(String name, Path dir) {

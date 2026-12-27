@@ -175,9 +175,22 @@ final class AcmeUtils {
     } else if ("OKP".equals(kty)) {
       jwkNames = Arrays.asList("crv", "kty", "x");
     } else {
-      jwkNames = new ArrayList<>(jwk.keySet());
-      Collections.sort(jwkNames);
+      return oldJwkSha256(jwk);
     }
+    return jwkSha256(jwk, jwkNames);
+  }
+
+  /**
+   * Computes the hash value of the JWK as in 6.7.2 or older: over all members, also over the
+   * optional ones, e.g. alg and kid. Only to find the accounts stored by these versions.
+   */
+  static String oldJwkSha256(Map<String, String> jwk) {
+    List<String> jwkNames = new ArrayList<>(jwk.keySet());
+    Collections.sort(jwkNames);
+    return jwkSha256(jwk, jwkNames);
+  }
+
+  private static String jwkSha256(Map<String, String> jwk, List<String> jwkNames) {
     StringBuilder canonJwk = new StringBuilder();
     canonJwk.append("{");
     for (String jwkName : jwkNames) {
