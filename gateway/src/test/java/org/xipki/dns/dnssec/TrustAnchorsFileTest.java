@@ -7,9 +7,9 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.xipki.codec.Hex;
 import org.xipki.dns.DnsName;
 import org.xipki.dns.DnsRecord;
-import org.xipki.codec.Hex;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;

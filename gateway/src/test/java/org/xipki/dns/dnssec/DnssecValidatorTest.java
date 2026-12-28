@@ -8,10 +8,10 @@ import org.junit.Before;
 import org.junit.Test;
 import org.xipki.dns.DnsClient;
 import org.xipki.dns.DnsException;
+import org.xipki.dns.DnsException.Reason;
 import org.xipki.dns.DnsMessage;
 import org.xipki.dns.DnsName;
 import org.xipki.dns.DnsRecord;
-import org.xipki.dns.DnsException.Reason;
 
 import java.util.ArrayList;
 import java.util.Arrays;

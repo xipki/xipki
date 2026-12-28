@@ -170,6 +170,17 @@ public class NetDnsTransportTest {
     Assert.assertEquals("token", firstTxt(t.query(QNAME, DnsRecord.TYPE_TXT)));
   }
 
+  /** The first datagram is lost: the query is sent again, with the same ID. */
+  @Test
+  public void queryIsSentAgain() throws Exception {
+    InetSocketAddress server = udpServer(q -> receivedQueries.size() == 1
+        ? Collections.emptyList() : Collections.singletonList(TestWire.txtResponse(q, 0, "token")));
+    DnsMessage m = transport(false, server).query(QNAME, DnsRecord.TYPE_TXT);
+    Assert.assertEquals("token", firstTxt(m));
+    Assert.assertEquals(2, receivedQueries.size());
+    Assert.assertArrayEquals(receivedQueries.get(0), receivedQueries.get(1));
+  }
+
   @Test
   public void allServersFail() throws Exception {
     InetSocketAddress silent = udpServer(q -> Collections.emptyList());
