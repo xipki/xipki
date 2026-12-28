@@ -23,6 +23,8 @@ public class RequestOptions {
 
   private int nonceLen = 32;
 
+  private int hashedIdLen = 16;
+
   private boolean allowNoNonceInResponse;
 
   private boolean useHttpGetForRequest;
@@ -44,6 +46,14 @@ public class RequestOptions {
 
   public int nonceLen() {
     return nonceLen;
+  }
+
+  public void setHashedIdLen(int hashedIdLen) {
+    this.hashedIdLen = hashedIdLen;
+  }
+
+  public int hashedIdLen() {
+    return hashedIdLen;
   }
 
   public void setNonceLen(int nonceLen) {

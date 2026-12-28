@@ -85,16 +85,18 @@ public class ScepServer {
     if (servlet != null) {
       return servlet;
     }
-    X500Name rcaSubject;
     KeyPair keypair = KeyUtil.generateKeyPair(KeySpec.RSA2048);
     PrivateKey rcaKey = keypair.getPrivate();
-    rcaSubject = new X500Name("CN=RCA1, OU=emulator, O=myorg.org, C=DE");
+    X500Name rcaSubject = new X500Name("CN=RCA1, OU=emulator, O=myorg.org, C=DE");
+    X509Cert rcaCert = MyUtil.issueRootCaCert(rcaKey,
+        SubjectPublicKeyInfo.fromPublicKey(keypair.getPublic()), rcaSubject,
+            Instant.now().minus(10, ChronoUnit.MINUTES));
 
     keypair = KeyUtil.generateKeyPair(KeySpec.RSA2048);
 
     SubjectPublicKeyInfo pkInfo = MyUtil.createSubjectPublicKeyInfo(keypair.getPublic());
     X500Name subject = new X500Name("CN=CA1, OU=emulator, O=myorg.org, C=DE");
-    this.caCert = MyUtil.issueSubCaCert(rcaKey, rcaSubject, pkInfo,
+    this.caCert = MyUtil.issueSubCaCert(rcaKey, rcaCert.getCert(), pkInfo,
         subject, BigInteger.valueOf(2), Instant.now().minus(10, ChronoUnit.MINUTES));
     CaEmulator ca = new CaEmulator(keypair.getPrivate(), this.caCert, generateCrl);
 
@@ -131,7 +133,7 @@ public class ScepServer {
       subject = new X500Name("CN=CA2, OU=emulator, O=myorg.org, C=DE");
 
       Instant startTime = Instant.now().plus(365, ChronoUnit.DAYS);
-      this.nextCaCert = MyUtil.issueSubCaCert(rcaKey, rcaSubject, pkInfo,
+      this.nextCaCert = MyUtil.issueSubCaCert(rcaKey, rcaCert.getCert(), pkInfo,
           subject, BigInteger.valueOf(2), startTime);
       CaEmulator tmpCa = new CaEmulator(keypair.getPrivate(), this.nextCaCert, generateCrl);
 

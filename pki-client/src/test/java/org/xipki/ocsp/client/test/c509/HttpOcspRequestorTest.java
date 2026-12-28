@@ -1,22 +1,26 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.client.test;
+package org.xipki.ocsp.client.test.c509;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.ocsp.OCSPRequest;
-import org.xipki.asn1.ocsp.OCSPResponse;
-import org.xipki.asn1.ocsp.OCSPResponseStatus;
-import org.xipki.asn1.ocsp.OcspCertStatus;
-import org.xipki.asn1.ocsp.SingleResponse;
-import org.xipki.ocsp.client.HttpOcspRequestor;
+import org.xipki.c509.ocsp.C509BasicOCSPResponse;
+import org.xipki.c509.ocsp.C509CertStatus;
+import org.xipki.c509.ocsp.C509ErrorOCSPResponse;
+import org.xipki.c509.ocsp.C509OCSPRequest;
+import org.xipki.c509.ocsp.C509OCSPResponse;
+import org.xipki.c509.ocsp.C509PerIssuerOCSPResponse;
+import org.xipki.c509.ocsp.C509ResponseStatus;
+import org.xipki.c509.ocsp.C509SimpleOCSPResponse;
+import org.xipki.c509.ocsp.C509SingleCertResponse;
+import org.xipki.ocsp.client.C509HttpOcspRequestor;
 import org.xipki.ocsp.client.OcspRequestorException;
 import org.xipki.ocsp.client.OcspResponseException;
 import org.xipki.ocsp.client.RequestOptions;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.http.ReqRespDebug;
 
 import java.math.BigInteger;
@@ -24,7 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Integration test of {@link HttpOcspRequestor} against a real OCSP responder, see
+ * Integration test of {@link C509HttpOcspRequestor} against a real OCSP responder, see
  * {@link OcspTestResponder}. Misbehaving responders are simulated by replaying a response
  * captured for another request.
  *
@@ -38,14 +42,14 @@ public class HttpOcspRequestorTest {
 
   private static OcspTestResponder server;
 
-  private static HttpOcspRequestor requestor;
+  private static C509HttpOcspRequestor requestor;
 
-  private static X509Cert caCert;
+  private static CertVariant caCert;
 
   @BeforeClass
   public static void init() throws Exception {
     server = new OcspTestResponder();
-    caCert = server.caCert();
+    caCert = CertVariant.ofC509(server.caCert());
     requestor = newRequestor(null);
   }
 
@@ -58,23 +62,30 @@ public class HttpOcspRequestorTest {
 
   @Test
   public void goodAndRevokedViaPost() throws Exception {
-    Map<BigInteger, OcspCertStatus> statuses = statuses(requestor.ask(caCert,
+    Map<BigInteger, C509CertStatus> statuses = statuses(requestor.ask(caCert,
         new BigInteger[] {SN_GOOD, SN_REVOKED}, server.url("/ocsp"), options(), null));
     Assert.assertEquals("POST", server.lastMethod());
-    Assert.assertEquals(OcspCertStatus.GOOD, statuses.get(SN_GOOD));
-    Assert.assertNotNull("revoked", statuses.get(SN_REVOKED).getRevoked());
+    Assert.assertEquals(C509OCSPRequest.Kind.BASIC, lastRequestKind());
+    Assert.assertEquals(C509CertStatus.Kind.GOOD, statuses.get(SN_GOOD).kind());
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, statuses.get(SN_REVOKED).kind());
+  }
+
+  @Test
+  public void singleSerialNumberUsesSimpleRequest() throws Exception {
+    Map<BigInteger, C509CertStatus> statuses =
+        statuses(requestor.ask(caCert, SN_REVOKED, server.url("/ocsp"), options(), null));
+    Assert.assertEquals(C509OCSPRequest.Kind.SIMPLE, lastRequestKind());
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, statuses.get(SN_REVOKED).kind());
   }
 
   @Test
   public void viaGet() throws Exception {
     RequestOptions options = options();
     options.setUseHttpGetForRequest(true);
-    // without nonce, so that the request is short enough for GET
-    options.setUseNonce(false);
-    Map<BigInteger, OcspCertStatus> statuses =
+    Map<BigInteger, C509CertStatus> statuses =
         statuses(requestor.ask(caCert, SN_GOOD, server.url("/ocsp"), options, null));
     Assert.assertEquals("GET", server.lastMethod());
-    Assert.assertEquals(OcspCertStatus.GOOD, statuses.get(SN_GOOD));
+    Assert.assertEquals(C509CertStatus.Kind.GOOD, statuses.get(SN_GOOD).kind());
   }
 
   @Test
@@ -83,7 +94,7 @@ public class HttpOcspRequestorTest {
     ReqRespDebug debug = new ReqRespDebug(true, true);
     requestor.ask(caCert, SN_GOOD, server.url("/ocsp"), options(), debug);
     Assert.assertNotNull("nonce in the request",
-        OCSPRequest.fromEncoded(debug.get(0).request()).getTbsRequest().getRequestExtensions());
+        C509OCSPRequest.parse(debug.get(0).request()).nonce());
   }
 
   @Test
@@ -101,8 +112,8 @@ public class HttpOcspRequestorTest {
 
     RequestOptions options = options();
     options.setAllowNoNonceInResponse(true);
-    Assert.assertEquals(OcspCertStatus.GOOD, statuses(requestor.ask(caCert, SN_GOOD,
-        server.url("/fixed"), options, null)).get(SN_GOOD));
+    Assert.assertEquals(C509CertStatus.Kind.GOOD, statuses(requestor.ask(caCert, SN_GOOD,
+        server.url("/fixed"), options, null)).get(SN_GOOD).kind());
   }
 
   @Test
@@ -110,6 +121,15 @@ public class HttpOcspRequestorTest {
     server.setFixedResponse(capture(SN_GOOD, false));
     Assert.assertThrows(OcspResponseException.OcspTargetUnmatched.class,
         () -> requestor.ask(caCert, SN_REVOKED, server.url("/fixed"), noNonce(), null));
+  }
+
+  @Test
+  public void responseForOtherSerialNumbersIsRejected() throws Exception {
+    server.setFixedResponse(capture(new BigInteger[] {SN_GOOD, SN_REVOKED}));
+    BigInteger other = SN_REVOKED.add(BigInteger.TEN);
+    Assert.assertThrows(OcspResponseException.OcspTargetUnmatched.class,
+        () -> requestor.ask(caCert, new BigInteger[] {SN_GOOD, other},
+            server.url("/fixed"), noNonce(), null));
   }
 
   @Test
@@ -123,9 +143,13 @@ public class HttpOcspRequestorTest {
   @Test
   public void unsuccessfulResponseIsReturned() throws Exception {
     // the responder does not know the issuer: malformedRequest
-    X509Cert otherIssuer = OcspTestResponder.certOf(OcspTestResponder.newKeystore());
-    OCSPResponse resp = requestor.ask(otherIssuer, SN_GOOD, server.url("/ocsp"), options(), null);
-    Assert.assertEquals(OCSPResponseStatus.MALFORMED_REQUEST, resp.getResponseStatus());
+    CertVariant otherIssuer = CertVariant.ofC509(
+        OcspTestResponder.certOf(OcspTestResponder.newKeystore()));
+    C509OCSPResponse resp =
+        requestor.ask(otherIssuer, SN_GOOD, server.url("/ocsp"), options(), null);
+    Assert.assertEquals(C509OCSPResponse.Kind.ERROR, resp.kind());
+    Assert.assertEquals(C509ResponseStatus.malformedRequest,
+        ((C509ErrorOCSPResponse) resp).status());
   }
 
   @Test
@@ -142,21 +166,24 @@ public class HttpOcspRequestorTest {
 
   @Test
   public void invalidResponseIsRejected() throws Exception {
-    server.setFixedResponse(new byte[] {0x30, 0x03, 0x0a, 0x01});
+    server.setFixedResponse(new byte[] {(byte) 0x84, 0x01});
     Assert.assertThrows(OcspResponseException.InvalidResponse.class,
         () -> requestor.ask(caCert, SN_GOOD, server.url("/fixed"), options(), null));
   }
 
   @Test
   public void signedRequest() throws Exception {
-    HttpOcspRequestor signingRequestor = newRequestor(server.newRequestorConf());
+    C509HttpOcspRequestor signingRequestor = newRequestor(server.newRequestorConf());
     RequestOptions options = options();
     options.setSignRequest(true);
-    Map<BigInteger, OcspCertStatus> statuses = statuses(signingRequestor.ask(caCert,
+    Map<BigInteger, C509CertStatus> statuses = statuses(signingRequestor.ask(caCert,
         new BigInteger[] {SN_GOOD, SN_REVOKED}, server.url("/ocsp"), options, null));
+    Assert.assertEquals(C509OCSPRequest.Kind.BASIC, lastRequestKind());
     Assert.assertEquals(2, statuses.size());
-    Assert.assertNotNull("signature of the request",
-        OCSPRequest.fromEncoded(server.lastRequest()).getOptionalSignature());
+
+    // also a single serial number is sent in a signed request
+    statuses(signingRequestor.ask(caCert, SN_GOOD, server.url("/ocsp"), options, null));
+    Assert.assertEquals(C509OCSPRequest.Kind.BASIC, lastRequestKind());
   }
 
   @Test
@@ -169,12 +196,16 @@ public class HttpOcspRequestorTest {
 
   // ----- helpers -----
 
-  private static HttpOcspRequestor newRequestor(String confFile) {
-    HttpOcspRequestor ret = new HttpOcspRequestor();
+  private static C509HttpOcspRequestor newRequestor(String confFile) {
+    C509HttpOcspRequestor ret = new C509HttpOcspRequestor();
     ret.setSecurityFactory(server.securities().securityFactory());
     ret.setConfFile(confFile);
     ret.init();
     return ret;
+  }
+
+  private static C509OCSPRequest.Kind lastRequestKind() throws Exception {
+    return C509OCSPRequest.parse(server.lastRequest()).kind();
   }
 
   private static RequestOptions options() {
@@ -196,12 +227,25 @@ public class HttpOcspRequestorTest {
     return debug.get(0).response();
   }
 
-  private static Map<BigInteger, OcspCertStatus> statuses(OCSPResponse resp) {
-    Assert.assertEquals(OCSPResponseStatus.SUCCESSFUL, resp.getResponseStatus());
-    Map<BigInteger, OcspCertStatus> statuses = new LinkedHashMap<>();
-    for (Object entry : resp.getBasicOCSPResponse().getResponses()) {
-      SingleResponse single = (SingleResponse) entry;
-      statuses.put(single.getCertID().serialNumber(), single.getCertStatus());
+  /** Returns a real response (without nonce) for the given serial numbers. */
+  private static byte[] capture(BigInteger[] serials) throws Exception {
+    ReqRespDebug debug = new ReqRespDebug(false, true);
+    requestor.ask(caCert, serials, server.url("/ocsp"), noNonce(), debug);
+    return debug.get(0).response();
+  }
+
+  private static Map<BigInteger, C509CertStatus> statuses(C509OCSPResponse resp) {
+    Map<BigInteger, C509CertStatus> statuses = new LinkedHashMap<>();
+    if (resp.kind() == C509OCSPResponse.Kind.SIMPLE) {
+      C509SingleCertResponse answer = ((C509SimpleOCSPResponse) resp).answer();
+      statuses.put(answer.serialNumber(), answer.status());
+    } else {
+      Assert.assertEquals(C509OCSPResponse.Kind.BASIC, resp.kind());
+      for (C509PerIssuerOCSPResponse perIssuer : ((C509BasicOCSPResponse) resp).responses()) {
+        for (C509SingleCertResponse answer : perIssuer.answers()) {
+          statuses.put(answer.serialNumber(), answer.status());
+        }
+      }
     }
     return statuses;
   }

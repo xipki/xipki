@@ -5,12 +5,12 @@ package org.xipki.scep.serveremulator;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.BasicConstraints;
 import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.KeyUsage;
 import org.xipki.codec.asn1.Asn1Oid;
@@ -18,7 +18,7 @@ import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.X509Cert;
@@ -94,7 +94,7 @@ public class CaEmulator {
     return generateCrl;
   }
 
-  public X509Cert generateCert(CertificationRequest csr) throws Exception {
+  public X509Cert generateCert(X509CertificationRequest csr) throws Exception {
     if (!verifyPop(csr)) {
       throw new Exception("CSR invalid");
     }
@@ -123,8 +123,9 @@ public class CaEmulator {
 
     Instant notAfter = notBefore.plus(730, ChronoUnit.DAYS);
     BigInteger tmpSerialNumber = BigInteger.valueOf(serialNumber.getAndAdd(1));
-    Certificate.V3CertBuilder certGenerator = new Certificate.V3CertBuilder(
-        caSubject, tmpSerialNumber, notBefore, notAfter, subjectDn, pubKeyInfo);
+    X509Certificate.V3CertBuilder certGenerator = new X509Certificate.V3CertBuilder(
+        tmpSerialNumber, notBefore, notAfter, subjectDn, pubKeyInfo)
+        .issuedBy(caCert.getCert());
 
     certGenerator.addExtension(Extension.ofKeyUsage(true, ku));
     BasicConstraints bc = new BasicConstraints(false);
@@ -155,11 +156,11 @@ public class CaEmulator {
     return reqSubjectCertMap.get(Args.notNull(subject, "subject"));
   }
 
-  public synchronized CertificateList getCrl(X500Name issuer, BigInteger serialNumber)
+  public synchronized X509CertificateList getCrl(X500Name issuer, BigInteger serialNumber)
       throws Exception {
     Instant thisUpdate = Instant.now();
-    CertificateList.V2CRLBuilder crlBuilder =
-        new CertificateList.V2CRLBuilder(caSubject, thisUpdate);
+    X509CertificateList.V2CRLBuilder crlBuilder =
+        new X509CertificateList.V2CRLBuilder(caSubject, thisUpdate);
     Instant nextUpdate = thisUpdate.plus(30, ChronoUnit.DAYS);
     crlBuilder.setNextUpdate(nextUpdate);
     Instant caStartTime = caCert.notBefore();
@@ -174,7 +175,7 @@ public class CaEmulator {
     return crlBuilder.build(contentSigner);
   } // method getCrl
 
-  private boolean verifyPop(CertificationRequest csr) {
+  private boolean verifyPop(X509CertificationRequest csr) {
     Args.notNull(csr, "csr");
     try {
       SubjectPublicKeyInfo pkInfo = csr.getSubjectPKInfo();

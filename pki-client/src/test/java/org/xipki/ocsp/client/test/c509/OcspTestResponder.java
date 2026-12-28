@@ -1,7 +1,7 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.client.test;
+package org.xipki.ocsp.client.test.c509;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -13,13 +13,15 @@ import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.datasource.ScriptRunner;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
 import org.xipki.pkix.Securities;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.util.audit.Audits;
 import org.xipki.util.conf.ConfigurableProperties;
@@ -59,7 +61,7 @@ import java.util.UUID;
  */
 final class OcspTestResponder implements AutoCloseable {
 
-  static final String CT_RESPONSE = "application/ocsp-response";
+  static final String CT_RESPONSE = "application/c509-ocspresp+cbor";
 
   static final String PASSWORD = "CHANGEIT";
 
@@ -68,7 +70,7 @@ final class OcspTestResponder implements AutoCloseable {
   static final BigInteger SN_REVOKED = BigInteger.valueOf(0x1002);
 
   private static final String SQL_SCRIPT =
-      "../assemblies/xipki-setup/src/assembly/unfiltered/" +
+      "../assemblies/xipki-setup/src/assembly/unfiltered/shared/" +
       "xipki-mgmt-cli/xipki/sql/h2/ca-init.h2.sql";
 
   private final Path workDir;
@@ -83,7 +85,7 @@ final class OcspTestResponder implements AutoCloseable {
 
   private final HttpServer httpServer;
 
-  private final X509Cert caCert;
+  private final C509Cert caCert;
 
   private volatile byte[] fixedResponse;
 
@@ -108,6 +110,7 @@ final class OcspTestResponder implements AutoCloseable {
     Instant notBefore = now.minus(30, ChronoUnit.DAYS);
     Instant notAfter = now.plus(30, ChronoUnit.DAYS);
     try (Connection conn = datasource.getConnection()) {
+      exec(conn, "INSERT INTO DBSCHEMA (NAME,VALUE2) VALUES ('CERTFORMAT','C509')");
       exec(conn, "INSERT INTO PROFILE (ID,NAME) VALUES (1,'profile1')");
       exec(conn, "INSERT INTO REQUESTOR (ID,NAME) VALUES (1,'requestor1')");
       try (PreparedStatement ps = conn.prepareStatement(
@@ -138,7 +141,7 @@ final class OcspTestResponder implements AutoCloseable {
     httpServer.start();
   }
 
-  X509Cert caCert() {
+  C509Cert caCert() {
     return caCert;
   }
 
@@ -239,7 +242,7 @@ final class OcspTestResponder implements AutoCloseable {
   }
 
   private byte[] answer(byte[] request, boolean viaGet) {
-    return ocspServer.answer(responder, request, viaGet).response();
+    return ocspServer.answer(OcspType.C509, responder, request, viaGet).response();
   }
 
   private static void respond(HttpExchange exchange, int status, String contentType,
@@ -254,13 +257,13 @@ final class OcspTestResponder implements AutoCloseable {
   static byte[] newKeystore() throws Exception {
     KeystoreGenerationParameters params =
         new KeystoreGenerationParameters(PASSWORD.toCharArray());
-    return KeyUtil.generateX509KeyPair3(KeySpec.P256, params).keystore();
+    return KeyUtil.generateC509KeyPair3(KeySpec.P256, params).keystore();
   }
 
-  static X509Cert certOf(byte[] keystore) throws Exception {
+  static C509Cert certOf(byte[] keystore) throws Exception {
     try (InputStream in = new ByteArrayInputStream(keystore)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, PASSWORD.toCharArray(), null,
-          PASSWORD.toCharArray(), (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, PASSWORD.toCharArray(), null,
+          PASSWORD.toCharArray(), (CertVariant) null).certChain()[0].c509();
     }
   }
 
@@ -335,27 +338,20 @@ final class OcspTestResponder implements AutoCloseable {
         + "    \"nonce\": {\"maxLen\": 32, \"minLen\": 4, \"occurrence\": \"optional\"},\n"
         + "    \"signatureRequired\": false,\n"
         + "    \"supportsHttpGet\": true,\n"
-        + "    \"validateSignature\": false,\n"
-        + "    \"versions\": [\"v1\"]\n"
+        + "    \"validateSignature\": false\n"
         + "  }],\n"
         + "  \"responders\": [{\n"
         + "    \"name\": \"responder1\",\n"
         + "    \"inheritCaRevocation\": true,\n"
-        + "    \"mode\": \"RFC6960\",\n"
+        + "    \"mode\": \"RFC2560\",\n"
         + "    \"request\": \"request1\",\n"
         + "    \"response\": \"response1\",\n"
         + "    \"servletPaths\": [\"/\"],\n"
         + "    \"signer\": \"signer1\",\n"
         + "    \"stores\": [\"store1\"]\n"
         + "  }],\n"
-        + "  \"responseOptions\": [{\n"
-        + "    \"name\": \"response1\",\n"
-        + "    \"embedCertsMode\": \"CERT\",\n"
-        + "    \"includeCerthash\": false,\n"
-        + "    \"includeInvalidityDate\": false,\n"
-        + "    \"includeRevReason\": true,\n"
-        + "    \"responderIdByName\": true\n"
-        + "  }],\n"
+        + "  \"responseOptions\": [{\"name\": \"response1\", \"embedCertsMode\": \"CERT\",\n"
+        + "    \"includeRevReason\": true}],\n"
         + "  \"signers\": [{\n"
         + "    \"name\": \"signer1\",\n"
         + "    \"type\": \"pkcs12\",\n"
@@ -366,11 +362,8 @@ final class OcspTestResponder implements AutoCloseable {
         + "    \"name\": \"store1\",\n"
         + "    \"ignoreExpiredCert\": true,\n"
         + "    \"ignoreNotYetValidCert\": true,\n"
-        + "    \"includeArchiveCutoff\": false,\n"
-        + "    \"includeCrlId\": false,\n"
-        + "    \"retentionInterval\": -1,\n"
         + "    \"minNextUpdatePeriod\": \"1d\",\n"
-        + "    \"unknownCertBehaviour\": \"unknown\",\n"
+        + "    \"unknownCertBehaviour\": \"notIssued\",\n"
         + "    \"updateInterval\": \"10m\",\n"
         + "    \"source\": {\"datasource\": \"datasource1\", \"type\": \"xipki-ca-db\","
         + " \"conf\": {}}\n"

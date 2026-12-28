@@ -5,7 +5,7 @@ package org.xipki.scep.client.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.api.CryptoApiFactory;
@@ -56,7 +56,7 @@ public class CaWithOnlyDes3Test extends AbstractCaTest {
     kpGen.initialize(2048);
     KeyPair kp = kpGen.generateKeyPair();
     SubjectPublicKeyInfo spki = MyUtil.createSubjectPublicKeyInfo(kp.getPublic());
-    CertificationRequest p10Req = MyUtil.generateRequest(kp.getPrivate(), spki,
+    X509CertificationRequest p10Req = MyUtil.generateRequest(kp.getPrivate(), spki,
         new X500Name("CN=EE1, OU=emulator, O=myorg.org, C=DE"), secret, null);
     X509Cert selfSignedCert = MyUtil.generateSelfsignedCert(p10Req, kp.getPrivate());
 

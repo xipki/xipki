@@ -16,8 +16,8 @@ import org.xipki.asn1.crmf.EncryptedValue;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.AuthorityKeyIdentifier;
 import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralName;
@@ -46,14 +46,13 @@ import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.RSAESOAEPParams;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.CmpOIDs;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.XipkiOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
-import org.xipki.crypto.core.KemEncapKey;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.SecurityFactory;
@@ -295,7 +294,7 @@ class CmpAgent {
     if (!senderNonce.equals(respRecipientNonce)) {
       LOG.warn("tid {}: response.recipientNonce ({}) != request.senderNonce ({})",
           tid, respRecipientNonce, senderNonce);
-      throw new CmpClientException("Response contains differnt tid than the request");
+      throw new CmpClientException("Response contains different tid than the request");
     }
 
     return response;
@@ -490,7 +489,7 @@ class CmpAgent {
     return new PKIMessage(header, PKIBody.ofGenm(new GenMsgContent(itv)));
   }
 
-  CertificateList downloadCurrentCrl(String caName, ReqRespDebug debug)
+  X509CertificateList downloadCurrentCrl(String caName, ReqRespDebug debug)
       throws CmpClientException, PkiErrorException {
     Asn1Oid type = CmpOIDs.it_currentCRL;
     PKIMessage request = buildMessageWithGeneralMsgContent(type);
@@ -498,7 +497,7 @@ class CmpAgent {
     PKIMessage response = send(caName, request, debug);
     Asn1Primitive itvValue = parseGenRep(response, type);
     try {
-      return CertificateList.fromAsn1(itvValue.asSequence());
+      return X509CertificateList.fromAsn1(itvValue.asSequence());
     } catch (CodecException e) {
       throw new CmpClientException("could not parse returned CRL", e);
     }
@@ -523,7 +522,7 @@ class CmpAgent {
 
     for (int i = 0; i < retSize; i++) {
       try {
-        certs.add(new X509Cert(Certificate.fromAsn1(seq.getSequenceAt(i))));
+        certs.add(new X509Cert(X509Certificate.fromAsn1(seq.getSequenceAt(i))));
       } catch (CodecException e) {
         throw new CmpClientException("could not parse returned CA certificate at index " + i, e);
       }
@@ -531,28 +530,32 @@ class CmpAgent {
     return certs;
   } // method caCerts
 
-  KemEncapKey generateEncapKey(
-      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, ReqRespDebug debug)
+  byte[] kemChallenge(
+      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, String certprofile,
+      ReqRespDebug debug)
       throws CmpClientException, PkiErrorException {
-    Asn1Oid type = XipkiOIDs.id_xipki_cmp_kem_encapkey;
+    Asn1Oid type = XipkiOIDs.id_xipki_cmp_kemc;
 
-    InfoTypeAndValue itv = new InfoTypeAndValue(Args.notNull(type, "type"),
-        Asn1OctetString.wrap(publicKey));
+    InfoTypeAndValue itv = new InfoTypeAndValue(type,
+        Asn1OctetString.wrap(Args.notNull(publicKey, "publicKey")));
+
+    InfoTypeAndValue certProfileItv = certprofile == null ? null
+        : new InfoTypeAndValue(CmpOIDs.id_it_certProfile,
+            new Asn1Sequence(new Asn1Utf8String(certprofile)));
 
     // the server requires an authenticated requestor
     Responder responder = getResponder(requestor);
-    PKIHeader header = buildPkiHeader(requestor, responder);
+    PKIHeader header = buildPkiHeader(requestor, responder, false, null, null, certProfileItv);
     PKIMessage request = new PKIMessage(header, PKIBody.ofGenm(new GenMsgContent(itv)));
 
     VerifiedPkiMessage response = signAndSend(caName, requestor, responder, request, debug);
     checkProtection(response);
     Asn1Primitive itvValue = parseGenRep(response.pkiMessage(), type);
-    try {
-      return KemEncapKey.decode(((Asn1OctetString) itvValue).getOctets());
-    } catch (CodecException e) {
-      throw new CmpClientException("could not parse returned KEM encapsulated key", e);
+    if (!(itvValue instanceof Asn1OctetString)) {
+      throw new CmpClientException("the returned KEM challenge is not an OCTET STRING");
     }
-  } // method downloadCrl
+    return ((Asn1OctetString) itvValue).getOctets();
+  } // method kemChallenge
 
   RevokeCertResponse revokeCertificate(
       String caName, Requestor requestor, RevokeCertRequest request, ReqRespDebug debug)
@@ -740,8 +743,8 @@ class CmpAgent {
 
         if (certConfirmEntries != null) {
           requireConfirm = true;
-          certConfirmEntries.add(new CmpCertStatus(
-              certHash(cmpCert.getX509v3PKCert()), certReqId));
+          certConfirmEntries.add(buildAcceptedCertStatus(
+              cmpCert.getX509v3PKCert(), certReqId));
         }
       } else {
         PKIFreeText statusString = statusInfo.getStatusString();
@@ -788,17 +791,35 @@ class CmpAgent {
   } // method buildCertConfirmRequest
 
   /**
-   * Returns the certHash of the certificate in certConf, calculated with the hash algorithm
-   * of the certificate's signature algorithm.
+   * Builds the CertStatus to accept the certificate, see RFC 9810, section 5.3.18.
+   * The certHash is computed with the hash algorithm used to create and verify the
+   * certificate signature. If the RFCs do not specify the hash algorithm for the signature
+   * algorithm, it is specified in the field hashAlg, which requires the CMP version
+   * cmp2021(3): SHAKE256 for ML-DSA, and SHA-512 for the other algorithms, e.g. the
+   * composite ML-DSA algorithms.
    */
-  private static byte[] certHash(Certificate cert) throws CmpClientException {
-    try {
-      return SignAlgo.getHashAlgo(cert.getSignatureAlgorithm())
-          .hash(cert.getEncoded());
-    } catch (NoSuchAlgorithmException ex) {
-      throw new CmpClientException("could not calculate the certHash: " + ex.getMessage(), ex);
+  private static CmpCertStatus buildAcceptedCertStatus(X509Certificate cert, BigInteger certReqId) {
+    AlgorithmIdentifier sigAlg = cert.getSignatureAlgorithm();
+    HashAlgo hashAlgo = CmpUtil.getCertHashAlgo(sigAlg);
+    AlgorithmIdentifier hashAlg = null;
+    if (hashAlgo == null) {
+      SignAlgo signAlgo;
+      try {
+        signAlgo = SignAlgo.ofAlgorithmIdentifier(sigAlg);
+      } catch (NoSuchAlgorithmException ex) {
+        signAlgo = null;
+      }
+
+      boolean mldsa = signAlgo == SignAlgo.MLDSA44 || signAlgo == SignAlgo.MLDSA65
+          || signAlgo == SignAlgo.MLDSA87;
+      hashAlgo = mldsa ? HashAlgo.SHAKE256 : HashAlgo.SHA512;
+      hashAlg = hashAlgo.algorithmIdentifier();
     }
-  }
+
+    byte[] certHash = hashAlgo.hash(cert.getEncoded());
+    return (hashAlg == null) ? new CmpCertStatus(certHash, certReqId)
+        : new CmpCertStatus(certHash, certReqId, null, hashAlg);
+  } // method buildAcceptedCertStatus
 
   private PKIMessage buildRevokeCertRequest(
       Requestor requestor, Responder responder, RevokeCertRequest request) {
@@ -1062,7 +1083,7 @@ class CmpAgent {
 
       if (certId == null) {
         LOG.warn("certId is not present in response for (issuer='{}', serialNumber={})",
-            X509Util.x500NameText(re.issuer()), LogUtil.formatCsn(re.serialNumber()));
+            X509Util.nameText(re.issuer()), LogUtil.formatCsn(re.serialNumber()));
         certId = new CertId(GeneralName.ofDirectoryName(re.issuer()), re.serialNumber());
       }
 

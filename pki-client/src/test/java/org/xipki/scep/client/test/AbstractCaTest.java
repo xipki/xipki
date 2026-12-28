@@ -7,9 +7,9 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.pkix.cert.X509Cert;
@@ -41,7 +41,8 @@ public abstract class AbstractCaTest {
 
   protected final String secret = "preshared-secret";
 
-  protected final int port = 8081;
+  /** The port of the SCEP server: a free one, the test classes may run at the same time. */
+  protected int port;
 
   private ScepServerContainer scepServerContainer;
 
@@ -100,7 +101,8 @@ public abstract class AbstractCaTest {
       this.scepServer = new ScepServer("scep", caCaps, isWithRa(),
           isWithNextCa(), isGenerateCrl(), control);
       this.scepServer.setSeparateRaKeys(isWithSeparateRaKeys());
-      this.scepServerContainer = new ScepServerContainer(port, scepServer);
+      this.scepServerContainer = new ScepServerContainer(0, scepServer);
+      this.port = scepServerContainer.port();
     }
 
     this.scepServerContainer.start();
@@ -180,8 +182,8 @@ public abstract class AbstractCaTest {
     X500Name issuerName = caCert.subject();
     PrivateKey privKey;
 
-    CertificationRequest csr;
-    CertificationRequest p10Req;
+    X509CertificationRequest csr;
+    X509CertificationRequest p10Req;
     {
       privKey = keypair.getPrivate();
       SubjectPublicKeyInfo subjectPublicKeyInfo =
@@ -225,7 +227,7 @@ public abstract class AbstractCaTest {
     Assert.assertNotNull("received certificate", certs.get(0));
 
     // getCRL
-    CertificateList crl = client.scepGetCrl(privKey, enroledCert,
+    X509CertificateList crl = client.scepGetCrl(privKey, enroledCert,
         issuerName, enroledCert.serialNumber());
     Assert.assertNotNull("received CRL", crl);
 

@@ -53,6 +53,11 @@ public class ScepServerContainer {
     server.setExecutor(null); // creates a default executor
   }
 
+  /** The port of the server, e.g. the one chosen by the system if created with port 0. */
+  public int port() {
+    return server.getAddress().getPort();
+  }
+
   public void start() throws Exception {
     try {
       server.start();

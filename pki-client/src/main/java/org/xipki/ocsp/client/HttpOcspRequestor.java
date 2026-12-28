@@ -3,8 +3,6 @@
 
 package org.xipki.ocsp.client;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.xipki.asn1.ocsp.BasicOCSPResponse;
 import org.xipki.asn1.ocsp.CertID;
 import org.xipki.asn1.ocsp.OCSPRequest;
@@ -14,289 +12,46 @@ import org.xipki.asn1.ocsp.PreferredSignatureAlgorithm;
 import org.xipki.asn1.ocsp.PreferredSignatureAlgorithms;
 import org.xipki.asn1.ocsp.Request;
 import org.xipki.asn1.ocsp.SingleResponse;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
-import org.xipki.asn1.x509.TBSCertificate;
-import org.xipki.codec.Base64;
+import org.xipki.asn1.x509.X509TBSCertificate;
 import org.xipki.codec.asn1.Asn1Integer;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.json.JsonMap;
-import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.OcspOIDs;
+import org.xipki.asn1.x509.id.OcspOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.sign.SignerConf;
-import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
-import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.exception.PkixException;
-import org.xipki.util.http.Curl;
 import org.xipki.util.http.ReqRespDebug;
 import org.xipki.util.http.ReqRespDebug.ReqRespPair;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
-import org.xipki.util.misc.RandomUtil;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.math.BigInteger;
-import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
-import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * HTTP OCSP Requestor.
  *
  * @author Lijun Liao (xipki)
  */
-public class HttpOcspRequestor implements OcspRequestor {
-
-  private static final Logger LOG = LoggerFactory.getLogger(HttpOcspRequestor.class);
-
-  // result in maximal 254 Base-64 encoded octets
-  private static final int MAX_LEN_GET = 190;
-
-  private static final String CT_REQUEST = "application/ocsp-request";
-
-  private static final String CT_RESPONSE = "application/ocsp-response";
-
-  private SecurityFactory securityFactory;
-
-  private ConcurrentSigner signer;
-
-  private String confFile = "xipki/etc/ocsp-client.json";
-
-  private final SecureRandom random = RandomUtil.random();
-
-  private final AtomicBoolean initFinished = new AtomicBoolean(false);
-
-  private final AtomicBoolean initSucc = new AtomicBoolean(false);
+public class HttpOcspRequestor extends AbstractHttpOcspRequestor
+    implements OcspRequestor {
 
   public HttpOcspRequestor() {
-  }
-
-  /**
-   * Sends the request to the OCSP responder.
-   * @param request
-   *          Request. Must not be {@code null}.
-   * @param responderUrl
-   *          Responder URL. Must not be {@code null}.
-   * @param requestOptions
-   *           Request options. Must not be {@code null}.
-   * @return received response
-   * @throws IOException
-   *           if the transmission failed.
-   */
-  private byte[] send(byte[] request, URL responderUrl, RequestOptions requestOptions)
-      throws IOException {
-    Args.notNull(responderUrl, "responderUrl");
-
-    int size = Args.notNull(request, "request").length;
-    HttpURLConnection httpUrlConnection;
-    if (size <= MAX_LEN_GET &&
-        Args.notNull(requestOptions, "requestOptions").isUseHttpGetForRequest()) {
-      String b64Request = Base64.getEncoder().encodeToString(request);
-      String urlEncodedReq = URLEncoder.encode(b64Request, StandardCharsets.UTF_8);
-      String baseUrl = responderUrl.toString();
-      String url = StringUtil.concat(baseUrl, (baseUrl.endsWith("/") ? "" : "/"), urlEncodedReq);
-
-      URL newUrl = new URL(url);
-      httpUrlConnection = IoUtil.openHttpConn(newUrl);
-      httpUrlConnection.setRequestMethod("GET");
-    } else {
-      httpUrlConnection = IoUtil.openHttpConn(responderUrl);
-      httpUrlConnection.setDoOutput(true);
-      httpUrlConnection.setUseCaches(false);
-
-      httpUrlConnection.setRequestMethod("POST");
-      httpUrlConnection.setRequestProperty("Content-Type", CT_REQUEST);
-      httpUrlConnection.setRequestProperty("Content-Length", Integer.toString(size));
-      OutputStream outputstream = httpUrlConnection.getOutputStream();
-      outputstream.write(request);
-      outputstream.flush();
-    }
-
-    httpUrlConnection.setConnectTimeout(Curl.DEFAULT_CONNECT_TIMEOUT_MS);
-    httpUrlConnection.setReadTimeout(Curl.DEFAULT_READ_TIMEOUT_MS);
-
-    InputStream inputstream = httpUrlConnection.getInputStream();
-    if (httpUrlConnection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-      inputstream.close();
-      throw new IOException("bad response: "
-          + httpUrlConnection.getResponseCode() + "    "
-          + httpUrlConnection.getResponseMessage());
-    }
-
-    String responseContentType = httpUrlConnection.getContentType();
-    boolean isValidContentType = false;
-    if (responseContentType != null) {
-      if (responseContentType.equalsIgnoreCase(CT_RESPONSE)) {
-        isValidContentType = true;
-      }
-    }
-
-    if (!isValidContentType) {
-      inputstream.close();
-      throw new IOException("bad response: mime type " + responseContentType + " not supported!");
-    }
-
-    return IoUtil.readAllBytesAndClose(inputstream);
-  } // method send
-
-  public String confFile() {
-    return confFile;
-  }
-
-  public void setConfFile(String confFile) {
-    this.confFile = confFile;
-  }
-
-  public void init() {
-    if (this.initFinished.get()) {
-      return;
-    }
-
-    initSucc.set(false);
-
-    try {
-      LOG.info("initializing ...");
-
-      if (securityFactory() == null) {
-        LOG.error("securityFactory is not set");
-      } else if (confFile == null) {
-        LOG.info("confFile is not set, no signer will be created");
-        initSucc.set(true);
-      } else {
-        doInit();
-        initSucc.set(true);
-        LOG.info("initialized");
-      }
-    } catch (Exception e) {
-      LOG.error("Initializing failed", e);
-    } finally {
-      initFinished.set(true);
-    }
-  }
-
-  private void doInit() throws Exception {
-    File configFile = new File(IoUtil.expandFilepath(confFile));
-    if (!configFile.exists()) {
-      LOG.info("confFile {} does not exist, no signer will be created", configFile);
-      return;
-    }
-
-    OcspRequestorConf conf = parse(configFile);
-    String signerType = conf.signerType();
-    String signerConf = conf.signerConf();
-    FileOrBinary signerCert = conf.signerCert();
-
-    if (StringUtil.isBlank(signerType)) {
-      throw new OcspRequestorException("signerType is not configured");
-    }
-
-    if (StringUtil.isBlank(signerConf)) {
-      throw new OcspRequestorException("signerConf is not configured");
-    }
-
-    CertVariant cert = null;
-    if (signerCert != null) {
-      try {
-        cert = CertUtil.parseCert(signerCert.readContent());
-      } catch (CertificateException ex) {
-        throw new OcspRequestorException("could not parse certificate: " + ex.getMessage());
-      }
-    }
-
-    try {
-      signer = securityFactory().createSigner(signerType, new SignerConf(signerConf), cert);
-    } catch (Exception ex) {
-      throw new OcspRequestorException("could not create signer: " + ex.getMessage());
-    }
-  }
-
-  public void close() {
-  }
-
-  private ConcurrentSigner signer() throws OcspRequestorException {
-    if (signer != null) {
-      return signer;
-    }
-
-    if (!initFinished.get()) {
-      throw new OcspRequestorException("Please initialize the OcspRequestor first");
-    }
-
-    if (!initSucc.get()) {
-      throw new OcspRequestorException("Initialization of OcspRequestor failed");
-    }
-
-    throw new OcspRequestorException("No signer is configured");
-  }
-
-  private static OcspRequestorConf parse(File configFile) throws OcspRequestorException {
-    OcspRequestorConf conf;
-    try {
-      JsonMap root = JsonParser.parseMap(configFile.toPath(), true);
-      conf = OcspRequestorConf.parse(root);
-    } catch (RuntimeException | CodecException ex) {
-      throw new OcspRequestorException("parsing profile failed, message: " + ex.getMessage(), ex);
-    }
-
-    return conf;
-  }
-
-  @Override
-  public OCSPResponse ask(X509Cert issuerCert, X509Cert cert, URL responderUrl,
-                          RequestOptions requestOptions, ReqRespDebug debug)
-      throws OcspResponseException, OcspRequestorException {
-    if (!X509Util.issues(Args.notNull(issuerCert, "issuerCert"),
-          Args.notNull(cert, "cert"))) {
-      throw new IllegalArgumentException("cert and issuerCert do not match");
-    }
-
-    return ask(issuerCert, new BigInteger[]{cert.serialNumber()},
-        responderUrl, requestOptions, debug);
-  }
-
-  @Override
-  public OCSPResponse ask(X509Cert issuerCert, X509Cert[] certs, URL responderUrl,
-                          RequestOptions requestOptions, ReqRespDebug debug)
-      throws OcspResponseException, OcspRequestorException {
-    Args.notNull(issuerCert, "issuerCert");
-    Args.notNull(certs, "certs");
-    Args.positive(certs.length, "certs.length");
-
-    BigInteger[] serialNumbers = new BigInteger[certs.length];
-    for (int i = 0; i < certs.length; i++) {
-      X509Cert cert = certs[i];
-      if (!X509Util.issues(issuerCert, cert)) {
-        throw new IllegalArgumentException("cert at index " + i
-            + " and issuerCert do not match");
-      }
-      serialNumbers[i] = cert.serialNumber();
-    }
-
-    return ask(issuerCert, serialNumbers, responderUrl, requestOptions, debug);
+    super("application/ocsp-request", "application/ocsp-response");
   }
 
   @Override
@@ -475,7 +230,7 @@ public class HttpOcspRequestor implements OcspRequestor {
       Asn1OctetString issuerNameHash =
           new Asn1OctetString(hashAlgo.hash(caCert.subject().getEncoded()));
 
-      TBSCertificate tbsCert = caCert.getCert().getTBSCertificate();
+      X509TBSCertificate tbsCert = caCert.getCert().getTBSCertificate();
       Asn1OctetString issuerKeyHash = new Asn1OctetString(
           hashAlgo.hash(tbsCert.getSubjectPublicKeyInfo().subjectPublicKey()));
 
@@ -489,11 +244,11 @@ public class HttpOcspRequestor implements OcspRequestor {
       if (requestOptions.isSignRequest()) {
         ConcurrentSigner signer = signer();
 
-        reqBuilder.setRequestorName(signer.cert().x509Cert().subject());
+        reqBuilder.setRequestorName(signer.cert().x509().subject());
         CertVariant[] certChain0 = signer.certChain();
-        Certificate[] certChain = new Certificate[certChain0.length];
+        X509Certificate[] certChain = new X509Certificate[certChain0.length];
         for (int i = 0; i < certChain.length; i++) {
-          certChain[i] = certChain0[i].x509Cert().getCert();
+          certChain[i] = certChain0[i].x509().getCert();
         }
 
         return reqBuilder.build(signer, certChain);
@@ -506,19 +261,5 @@ public class HttpOcspRequestor implements OcspRequestor {
       throw new OcspRequestorException(ex.getMessage(), ex);
     }
   } // method buildRequest
-
-  private byte[] nextNonce(int nonceLen) {
-    byte[] nonce = new byte[nonceLen];
-    random.nextBytes(nonce);
-    return nonce;
-  }
-
-  public SecurityFactory securityFactory() {
-    return securityFactory;
-  }
-
-  public void setSecurityFactory(SecurityFactory securityFactory) {
-    this.securityFactory = securityFactory;
-  }
 
 }

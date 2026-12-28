@@ -8,10 +8,10 @@ import org.slf4j.LoggerFactory;
 import org.xipki.asn1.cmp.CMPCertificate;
 import org.xipki.asn1.cmp.PKIFailureInfo;
 import org.xipki.asn1.cmp.PKIStatus;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.cmp.client.*;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
@@ -19,7 +19,6 @@ import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.crypto.core.KemEncapKey;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.X509Cert;
@@ -195,7 +194,7 @@ public final class CmpClientImpl implements CmpClient {
 
   @Override
   public EnrollCertResult enrollCert(
-      String caName, Requestor requestor, CertificationRequest csr,
+      String caName, Requestor requestor, X509CertificationRequest csr,
       String profile, Instant notBefore, Instant notAfter, ReqRespDebug debug)
       throws CmpClientException, PkiErrorException {
     Args.notNull(csr, "csr");
@@ -293,13 +292,13 @@ public final class CmpClientImpl implements CmpClient {
   }
 
   @Override
-  public CertificateList downloadCrl(String caName, ReqRespDebug debug)
+  public X509CertificateList downloadCrl(String caName, ReqRespDebug debug)
       throws CmpClientException, PkiErrorException {
     return agent().downloadCurrentCrl(Args.toNonBlankLower(caName, "caName"), debug);
   }
 
   private static X509Cert getCertificate(CMPCertificate cmpCert) throws CodecException {
-    Certificate bcCert = cmpCert.getX509v3PKCert();
+    X509Certificate bcCert = cmpCert.getX509v3PKCert();
     return (bcCert == null) ? null : new X509Cert(bcCert);
   }
 
@@ -487,10 +486,11 @@ public final class CmpClientImpl implements CmpClient {
   }
 
   @Override
-  public KemEncapKey generateKemEncapKey(
-      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, ReqRespDebug debug)
+  public byte[] kemChallenge(
+      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, String certprofile,
+      ReqRespDebug debug)
       throws CmpClientException, PkiErrorException {
-    return agent().generateEncapKey(caName, requestor, publicKey, debug);
+    return agent().kemChallenge(caName, requestor, publicKey, certprofile, debug);
   }
 
 }

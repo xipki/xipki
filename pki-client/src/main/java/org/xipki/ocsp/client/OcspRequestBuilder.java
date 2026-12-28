@@ -9,7 +9,7 @@ import org.xipki.asn1.ocsp.Request;
 import org.xipki.asn1.ocsp.Signature;
 import org.xipki.asn1.ocsp.TBSRequest;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.codec.asn1.Asn1BitString;
@@ -59,19 +59,6 @@ public class OcspRequestBuilder {
   }
 
   /**
-   * Add a request with extensions.
-   *
-   * @param certId certificate ID of interest
-   * @param singleRequestExtensions the extensions to attach to the request
-   * @return a reference to this object.
-   */
-  public OcspRequestBuilder addRequest(CertID certId, Extensions singleRequestExtensions) {
-    list.add(new RequestObject(certId, singleRequestExtensions));
-
-    return this;
-  }
-
-  /**
    * Set the requestor name to the passed in X500Name.
    *
    * @param requestorName an X500Name representing the requestor name.
@@ -92,7 +79,7 @@ public class OcspRequestBuilder {
     return this;
   }
 
-  private OCSPRequest generateRequest(AtomicContentSigner contentSigner, Certificate[] chain)
+  private OCSPRequest generateRequest(AtomicContentSigner contentSigner, X509Certificate[] chain)
       throws PkixException {
     Iterator<RequestObject> it = list.iterator();
 
@@ -127,7 +114,7 @@ public class OcspRequestBuilder {
       AlgorithmIdentifier sigAlgId = contentSigner.x509Algorithm();
 
       if (chain != null && chain.length > 0) {
-        Certificate.Seq0 asn1Chain = new Certificate.Seq0(chain);
+        X509Certificate.Seq0 asn1Chain = new X509Certificate.Seq0(chain);
         signature = new Signature(sigAlgId, bitSig, asn1Chain);
       } else {
         signature = new Signature(sigAlgId, bitSig);
@@ -148,7 +135,7 @@ public class OcspRequestBuilder {
     return generateRequest(null, null);
   }
 
-  public OCSPRequest build(AtomicContentSigner signer, Certificate[] chain) throws PkixException {
+  public OCSPRequest build(AtomicContentSigner signer, X509Certificate[] chain) throws PkixException {
     if (signer == null) {
       throw new IllegalArgumentException("no signer specified");
     }

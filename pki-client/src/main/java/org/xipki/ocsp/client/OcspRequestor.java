@@ -22,54 +22,6 @@ public interface OcspRequestor {
    *
    * @param issuerCert
    *          Issuer certificate. Must not be {@code null}.
-   * @param cert
-   *          Target certificate. Must not be {@code null}.
-   * @param responderUrl
-   *          Responder URL. Must not be {@code null}.
-   * @param requestOptions
-   *          Request options. Must not be {@code null}.
-   * @param debug
-   *          Request/response debug control. Could be {@code null}.
-   * @return the OCSP response.
-   * @throws OcspRequestorException
-   *         if cannot build the OCSP request
-   * @throws OcspResponseException
-   *         if the OCSP responder cannot be reached or the response does not
-   *         match the requested certificate.
-   */
-  OCSPResponse ask(X509Cert issuerCert, X509Cert cert, URL responderUrl,
-                   RequestOptions requestOptions, ReqRespDebug debug)
-      throws OcspResponseException, OcspRequestorException;
-
-  /**
-   * Asks for the status of the given certificate.
-   *
-   * @param issuerCert
-   *          Issuer certificate. Must not be {@code null}.
-   * @param certs
-   *          Target certificates. Must not be {@code null}.
-   * @param responderUrl
-   *          Responder URL. Must not be {@code null}.
-   * @param requestOptions
-   *          Request options. Must not be {@code null}.
-   * @param debug
-   *          Request/response debug control. Could be {@code null}.
-   * @return the OCSP response.
-   * @throws OcspRequestorException
-   *         if cannot build the OCSP request
-   * @throws OcspResponseException
-   *         if the OCSP responder cannot be reached or the response does not
-   *         match the requested certificate.
-   */
-  OCSPResponse ask(X509Cert issuerCert, X509Cert[] certs, URL responderUrl,
-                   RequestOptions requestOptions, ReqRespDebug debug)
-      throws OcspResponseException, OcspRequestorException;
-
-  /**
-   * Asks for the status of the given certificate.
-   *
-   * @param issuerCert
-   *          Issuer certificate. Must not be {@code null}.
    * @param serialNumber
    *          Serial number of the target certificate. Must not be {@code null}.
    * @param responderUrl

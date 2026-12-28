@@ -6,11 +6,11 @@ package org.xipki.scep.client;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.IssuerAndSerialNumber;
 import org.xipki.asn1.cms.SignedData;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.scep.IssuerAndSubject;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
@@ -72,7 +72,7 @@ public class ScepClient {
 
   private AuthorityCertStore authorityCertStore;
 
-  private List<Certificate> responseSignerCerts;
+  private List<X509Certificate> responseSignerCerts;
 
   private boolean httpGetOnly;
 
@@ -194,7 +194,7 @@ public class ScepClient {
     ScepHttpResponse getCaCertResp = httpSend(Operation.GetCACert);
     this.authorityCertStore = retrieveCaCertStore(getCaCertResp, caCertValidator);
 
-    Certificate cert = this.authorityCertStore.signatureCert().getCert();
+    X509Certificate cert = this.authorityCertStore.signatureCert().getCert();
     this.responseSignerCerts = Collections.singletonList(cert);
   } // method refresh
 
@@ -222,7 +222,7 @@ public class ScepClient {
     return authorityCertStore;
   }
 
-  public CertificateList scepGetCrl(
+  public X509CertificateList scepGetCrl(
       PrivateKey identityKey, X509Cert identityCert, X500Name issuer, BigInteger serialNumber)
       throws ScepClientException {
     Args.notNull(identityKey, "identityKey");
@@ -291,7 +291,7 @@ public class ScepClient {
   }
 
   public EnrolmentResponse scepCertPoll(
-      PrivateKey identityKey, X509Cert identityCert, CertificationRequest csr, X500Name issuer)
+      PrivateKey identityKey, X509Cert identityCert, X509CertificationRequest csr, X500Name issuer)
       throws ScepClientException {
     Args.notNull(csr, "csr");
 
@@ -326,7 +326,7 @@ public class ScepClient {
   }
 
   public EnrolmentResponse scepEnrol(
-      CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
+      X509CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
       throws ScepClientException {
     Args.notNull(csr, "csr");
     Args.notNull(identityKey, "identityKey");
@@ -344,7 +344,7 @@ public class ScepClient {
   }
 
   public EnrolmentResponse scepPkcsReq(
-      CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
+      X509CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
       throws ScepClientException {
     Args.notNull(csr, "csr");
     Args.notNull(identityKey, "identityKey");
@@ -360,7 +360,7 @@ public class ScepClient {
   } // method scepPkcsReq
 
   public EnrolmentResponse scepRenewalReq(
-      CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
+      X509CertificationRequest csr, PrivateKey identityKey, X509Cert identityCert)
       throws ScepClientException {
     initIfNotInited();
 
@@ -377,7 +377,7 @@ public class ScepClient {
   } // method scepRenewalReq
 
   private EnrolmentResponse enroll(
-      MessageType messageType, CertificationRequest csr,
+      MessageType messageType, X509CertificationRequest csr,
       PrivateKey identityKey, X509Cert identityCert)
       throws ScepClientException {
     TransactionId tid = TransactionId.sha1TransactionId(csr.getSubjectPKInfo());

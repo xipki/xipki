@@ -7,10 +7,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.IssuerAndSerialNumber;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.scep.IssuerAndSubject;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.exception.CodecException;
@@ -211,7 +211,7 @@ public class SimulatorScepResponder {
       case PKCSReq: {
         boolean selfSigned = req.signatureCert().isSelfSigned();
 
-        CertificationRequest csr;
+        X509CertificationRequest csr;
         try {
           csr = parseCsrInRequest(req.messageData());
         } catch (Exception ex) {
@@ -278,7 +278,7 @@ public class SimulatorScepResponder {
           return rep;
         }
 
-        X509Cert cert = caEmulator.getCert(isn.getName(), isn.serialNumber());
+        X509Cert cert = caEmulator.getCert(isn.getIssuer(), isn.serialNumber());
         if (cert != null) {
           rep.setMessageData(createSignedData(cert));
         } else {
@@ -292,7 +292,7 @@ public class SimulatorScepResponder {
           return rep;
         }
 
-        CertificationRequest csr;
+        X509CertificationRequest csr;
         try {
           csr = parseCsrInRequest(req.messageData());
         } catch (PkixException e) {
@@ -316,11 +316,11 @@ public class SimulatorScepResponder {
         return rep;
       }
       case GetCRL: {
-        CertificateList crl;
+        X509CertificateList crl;
         try {
           IssuerAndSerialNumber isn = IssuerAndSerialNumber.fromAsn1(
               req.messageData().asSequence());
-          crl = caEmulator.getCrl(isn.getName(), isn.serialNumber());
+          crl = caEmulator.getCrl(isn.getIssuer(), isn.serialNumber());
         } catch (Exception ex) {
           throw new PkixException("system failure: " + ex.getMessage(), ex);
         }
@@ -338,7 +338,7 @@ public class SimulatorScepResponder {
     } // end switch
   } // method servicePkiOperation0
 
-  private ContentInfo createSignedData(CertificateList crl) throws PkixException {
+  private ContentInfo createSignedData(X509CertificateList crl) throws PkixException {
     CmsSignedData.Builder cmsSignedDataGen = new CmsSignedData.Builder();
     cmsSignedDataGen.addCRL(crl);
 
@@ -387,10 +387,10 @@ public class SimulatorScepResponder {
     return message;
   }
 
-  private static CertificationRequest parseCsrInRequest(Asn1Primitive p10Asn1)
+  private static X509CertificationRequest parseCsrInRequest(Asn1Primitive p10Asn1)
       throws PkixException {
     try {
-      return CertificationRequest.fromAsn1(p10Asn1.asSequence());
+      return X509CertificationRequest.fromAsn1(p10Asn1.asSequence());
     } catch (Exception ex) {
       throw new PkixException("invalid CSR: " + ex.getMessage(), ex);
     }

@@ -3,7 +3,7 @@
 
 package org.xipki.cmp.client.internal;
 
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.cmp.client.IdentifiedObject;
 import org.xipki.codec.util.Args;
 
@@ -16,15 +16,15 @@ class CsrEnrollCertRequest extends IdentifiedObject {
 
   private final String certprofile;
 
-  private final CertificationRequest csr;
+  private final X509CertificationRequest csr;
 
-  CsrEnrollCertRequest(String id, String certprofile, CertificationRequest csr) {
+  CsrEnrollCertRequest(String id, String certprofile, X509CertificationRequest csr) {
     super(id);
     this.certprofile = Args.notBlank(certprofile, "certprofile");
     this.csr = Args.notNull(csr, "csr");
   }
 
-  CertificationRequest csr() {
+  X509CertificationRequest csr() {
     return csr;
   }
 

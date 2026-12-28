@@ -3,10 +3,9 @@
 
 package org.xipki.cmp.client;
 
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificationRequest;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.crypto.core.KemEncapKey;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.util.http.ReqRespDebug;
 
@@ -48,7 +47,7 @@ public interface CmpClient extends Closeable {
    *          if client error occurs.
    */
   EnrollCertResult enrollCert(
-      String caName, Requestor requestor, CertificationRequest csr,
+      String caName, Requestor requestor, X509CertificationRequest csr,
       String profile, Instant notBefore, Instant notAfter, ReqRespDebug debug)
       throws CmpClientException, PkiErrorException;
 
@@ -166,7 +165,7 @@ public interface CmpClient extends Closeable {
    * @throws CmpClientException
    *          if client error occurs.
    */
-  CertificateList downloadCrl(String caName, ReqRespDebug debug)
+  X509CertificateList downloadCrl(String caName, ReqRespDebug debug)
       throws CmpClientException, PkiErrorException;
 
   /**
@@ -278,16 +277,27 @@ public interface CmpClient extends Closeable {
   List<X509Cert> dhPopPeerCertificates() throws CmpClientException;
 
   /**
-   * Returns the KEM encap key for the given public key, will be used for the
-   * POP generation.
+   * Requests a KEM challenge (kemc) for the given KEM or static DH public key. The challenge is
+   * used for the proof of possession of the key in a following enrollment.
+   * @param caName
+   *          CA name. Must not be {@code null}.
    * @param requestor
    *          Requestor to protect the request. Must not be {@code null}.
-   * @return the KEM encap key.
+   * @param publicKey
+   *          The KEM or static DH public key. Must not be {@code null}.
+   * @param certprofile
+   *          The certificate profile of the following enrollment. May be {@code null}.
+   * @param debug
+   *          Request/response debug control. May be {@code null}.
+   * @return the KEM challenge (application/kem-challenge+cbor).
    * @throws CmpClientException
    *          if client error occurs.
+   * @throws PkiErrorException
+   *          if the server returns an error.
    */
-  KemEncapKey generateKemEncapKey(
-      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, ReqRespDebug debug)
+  byte[] kemChallenge(
+      String caName, Requestor requestor, SubjectPublicKeyInfo publicKey, String certprofile,
+      ReqRespDebug debug)
       throws CmpClientException, PkiErrorException;
 
 }

@@ -101,7 +101,7 @@ public abstract class Requestor {
         throw new IllegalArgumentException("requestor without certificate is not allowed");
       }
 
-      return signer.cert().x509Cert().subject();
+      return signer.cert().x509().subject();
     }
 
   } // class SignatureCmpRequestor
