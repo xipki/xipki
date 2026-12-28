@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.KeyInfoPair;
@@ -80,7 +81,8 @@ public abstract class KeypairGenerator implements Closeable {
     return keyspec != null && keyspecs.contains(keyspec);
   }
 
-  public abstract KeyInfoPair.X509 generateKeypair(KeySpec keyspec) throws XiSecurityException;
+  public abstract KeyInfoPair generateKeypair(KeySpec keyspec, CertFormat certFormat)
+      throws XiSecurityException;
 
   public abstract boolean isHealthy();
 

@@ -5,34 +5,34 @@ package org.xipki.ca.server;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.Extensions;
+import org.xipki.c509.crl.C509CRLInfo;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
 import org.xipki.ca.api.mgmt.RequestorInfo;
-import org.xipki.pkix.ca.CertLevel;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.sdk.*;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.codec.Base64;
 import org.xipki.codec.Hex;
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.crypto.EmbedCertsMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InsufficientPermissionException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
 import org.xipki.crypto.core.HashAlgo;
-import org.xipki.pkix.ca.X509CertificateInfo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.auth.TlsHelper;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.CsrVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.http.XiHttpRequest;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
@@ -40,6 +40,7 @@ import org.xipki.util.misc.LogUtil;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -75,14 +76,15 @@ public class SdkResponder {
 
     @Override
     public void run() {
-      Set<X509CertificateInfo> remainingCerts = pendingCertPool.removeConfirmTimeoutedCertificates();
+      Set<ExtendedCertInfo> remainingCerts =
+          pendingCertPool.removeConfirmTimeoutedCertificates();
       if (CollectionUtil.isEmpty(remainingCerts)) {
         return;
       }
 
       Instant invalidityDate = Instant.now();
       Ca ca = null;
-      for (X509CertificateInfo remainingCert : remainingCerts) {
+      for (ExtendedCertInfo remainingCert : remainingCerts) {
         String caName = remainingCert.issuer().name();
         BigInteger serialNumber = remainingCert.cert().serialNumber();
 
@@ -113,7 +115,8 @@ public class SdkResponder {
 
   private static final Logger LOG = LoggerFactory.getLogger(SdkResponder.class);
 
-  private static final Set<String> reenrollCertExtnIds;
+  /** Extensions taken over from the old certificate, if they are not in the request. */
+  private static final Set<ExtensionID> reenrollCertExtnIds;
 
   private final String reverseProxyMode;
 
@@ -123,9 +126,9 @@ public class SdkResponder {
 
   static {
     reenrollCertExtnIds = CollectionUtil.asUnmodifiableSet(
-        ExtensionOIDs.biometricInfo.getId(),  ExtensionOIDs.extendedKeyUsage.getId(),
-        ExtensionOIDs.keyUsage.getId(),       ExtensionOIDs.qCStatements.getId(),
-        ExtensionOIDs.subjectAlternativeName.getId(), ExtensionOIDs.subjectInfoAccess.getId());
+        ExtensionID.biometricInfo,  ExtensionID.extendedKeyUsage,
+        ExtensionID.keyUsage,       ExtensionID.qcStatements,
+        ExtensionID.subjectAlternativeName, ExtensionID.subjectInfoAccess);
   }
 
   public SdkResponder(String reverseProxyMode, CaManagerImpl caManager) {
@@ -189,7 +192,7 @@ public class SdkResponder {
 
       // the client is authenticated before the request is decoded and the CA is looked up:
       // an unauthenticated client learns nothing about the CAs
-      X509Cert clientCert;
+      CertVariant clientCert;
       try {
         clientCert = TlsHelper.getTlsClientCert(httpRequest, reverseProxyMode);
       } catch (IOException ex) {
@@ -281,6 +284,8 @@ public class SdkResponder {
               : new ErrorResponse(null, SYSTEM_UNAVAILABLE, "CA is not healthy");
         case CMD_cacert:
           return buildCertChainResponse(ca.caInfo().cert(), null);
+        case CMD_cacert_hash:
+          return getCaCertHash(ca, requireNonNullRequest(request));
         case CMD_cacerts:
           return buildCertChainResponse(ca.caInfo().cert(), ca.caInfo().certchain());
         case CMD_enroll: assertPermitted(requestor, ENROLL_CERT);
@@ -328,6 +333,8 @@ public class SdkResponder {
           return getCrlInfo(requestor, ca, requireNonNullRequest(request));
         case CMD_get_cert: assertPermitted(requestor, GET_CERT);
           return getCert(ca, requireNonNullRequest(request));
+        case CMD_get_mtc_cert: assertPermitted(requestor, GET_CERT);
+          return getMtcCert(ca, requireNonNullRequest(request));
         case CMD_profileinfo:
           return getProfileInfo(requireNonNullRequest(request));
         case CMD_cacert2:
@@ -355,7 +362,23 @@ public class SdkResponder {
         () -> new OperationException(BAD_REQUEST, "request must no be null"));
   }
 
-  private CertChainResponse buildCertChainResponse(X509Cert cert, List<X509Cert> certchain) {
+  /**
+   * Returns the hash value of the encoded CA certificate, as {@code cacert} returns it.
+   */
+  private static PayloadResponse getCaCertHash(Ca ca, byte[] request)
+      throws OperationException {
+    HashAlgo hashAlgo;
+    try {
+      hashAlgo = HashAlgo.getInstance(CaCertHashRequest.decode(request).hashAlgo());
+    } catch (CodecException e) {
+      throw new OperationException(BAD_REQUEST, e);
+    } catch (NoSuchAlgorithmException e) {
+      throw new OperationException(BAD_REQUEST, "unsupported hash algorithm");
+    }
+    return new PayloadResponse(ca.caInfo().certHash(hashAlgo));
+  }
+
+  private CertChainResponse buildCertChainResponse(CertVariant cert, List<CertVariant> certchain) {
     int size = 1 + (certchain == null ? 0 : certchain.size());
     byte[][] certs = new byte[size][];
     certs[0] = cert.getEncoded();
@@ -388,22 +411,22 @@ public class SdkResponder {
       Instant notBefore = entry.notBefore();
       Instant notAfter = entry.notAfter();
 
-      X500Name subject = null;
-      Extensions extensions = null;
-      SubjectPublicKeyInfo publicKeyInfo = null;
+      NameVariant subject = null;
+      ExtensionsVariant extensions = null;
+      SubjectPublicKeyInfoVariant publicKeyInfo = null;
 
       if (entry.p10req() != null) {
         // The PKCS#10 will only be used for transport of public key, subject
         // and extensions. The verification of POP is skipped here.
-        CertificationRequest certTemp;
+        CsrVariant certTemp;
         try {
-          certTemp = CertificationRequest.fromEncoded(CertUtil.toRawEncoded(entry.p10req()));
+          certTemp = CertUtil.parseCsr(entry.p10req());
         } catch (Exception ex) {
           throw new OperationException(ErrorCode.BAD_REQUEST, "invalid CSR: " + ex.getMessage());
         }
-        subject = certTemp.getSubject();
-        publicKeyInfo = certTemp.getSubjectPKInfo();
-        extensions = certTemp.getExtensionRequest();
+        subject = certTemp.subject();
+        publicKeyInfo = certTemp.subjectPKInfo();
+        extensions = certTemp.extensionRequest();
       } else {
         NameType subject0 = entry.subject();
         if (subject0 == null) {
@@ -411,20 +434,16 @@ public class SdkResponder {
             throw new OperationException(BAD_CERT_TEMPLATE, "subject is not set");
           }
         } else {
-          try {
-            subject = subject0.toX500Name();
-          } catch (CodecException ex) {
-            throw new OperationException(BAD_CERT_TEMPLATE);
-          }
+          subject = subject0.name();
         }
 
         try {
           if (entry.extensions() != null) {
-            extensions = Extensions.fromEncoded(entry.extensions());
+            extensions = CertUtil.parseExtensions(entry.extensions());
           }
 
           if (entry.subjectPublicKey() != null) {
-            publicKeyInfo = SubjectPublicKeyInfo.fromEncoded(entry.subjectPublicKey());
+            publicKeyInfo = CertUtil.parseSubjectPKInfo(entry.subjectPublicKey());
           }
         } catch (CodecException e) {
           throw new OperationException(BAD_REQUEST, e);
@@ -447,20 +466,13 @@ public class SdkResponder {
 
         if (oldCertInfo.isn() != null) {
           OldCertInfo.ByIssuerAndSerial ocIsn = oldCertInfo.isn();
-          String issuer;
-          try {
-            issuer = X509Util.x500NameText(ocIsn.issuer().toX500Name());
-          } catch (CodecException ex) {
-            throw new OperationException(BAD_CERT_TEMPLATE,
-                "Invalid oldIsn.issuer: " + ex.getMessage());
-          }
+          String issuer = ocIsn.issuer().name().nameText();
           if (!issuer.equals(ca.caCert().subjectText())) {
             throw new OperationException(UNKNOWN_CERT, "unknown issuer " + issuer);
           }
 
           BigInteger serialNumber = ocIsn.serialNumber();
-          text = "certificate with the issuer '" + issuer +
-                  "' and serial number " + serialNumber;
+          text = "certificate with the issuer '" + issuer + "' and serial number " + serialNumber;
           oldCert = ca.getCertWithRevocationInfo(serialNumber);
         } else if (oldCertInfo.fsn() != null) {
           OldCertInfo.BySha1FpAndSerial ocFsn = oldCertInfo.fsn();
@@ -471,19 +483,19 @@ public class SdkResponder {
 
           BigInteger serialNumber = ocFsn.serialNumber();
           text = "certificate with the issuer (sha1fp) '" + sha1Fp +
-                  "' and serial number " + serialNumber;
+              "' and serial number " + serialNumber;
           oldCert = ca.getCertWithRevocationInfo(serialNumber);
         } else {
           OldCertInfo.BySubject ocSubject = oldCertInfo.subject();
-          X500Name oldSubject;
+          NameVariant oldSubject;
           try {
-            oldSubject = X500Name.fromEncoded(ocSubject.subject());
+            oldSubject = CertUtil.parseName(ca.caCert.certFormat(), ocSubject.subject());
           } catch (CodecException e) {
             throw new OperationException(SYSTEM_FAILURE,
                 "could not parse subject of old certificate");
           }
 
-          String subjectText = X509Util.x500NameText(oldSubject);
+          String subjectText = oldSubject.nameText();
           text = "certificate with subject '" + subjectText + "'";
           oldCert = ca.getCertWithRevocationInfoBySubject(oldSubject, ocSubject.san());
         }
@@ -502,34 +514,41 @@ public class SdkResponder {
         }
 
         if (subject == null) {
-          subject = oldCert.cert().x509Cert().subject();
+          subject = oldCert.cert().cert().subject();
         }
 
         if (publicKeyInfo == null && reusePublicKey) {
-          publicKeyInfo = oldCert.cert().x509Cert().subjectPublicKeyInfo();
+          publicKeyInfo = oldCert.cert().cert().subjectPublicKeyInfo();
         }
 
         // extensions
-        Map<String, Extension> extns = new HashMap<>();
+        Map<ExtensionID, ExtensionVariant> extns = new HashMap<>();
         if (extensions != null) {
           // add all requested extensions
-          Set<Asn1Oid> oids = extensions.getExtensionIds();
-          for (Asn1Oid oid : oids) {
-            extns.put(oid.getId(), extensions.getExtension(oid));
+          List<ExtensionID> oids = extensions.getExtensionIDs();
+          for (ExtensionID oid : oids) {
+            extns.put(oid, extensions.getExtension(oid));
           }
         }
 
-        // extract extensions from the certificate
-        Extensions oldExtensions = oldCert.cert().x509Cert().getCert().getExtensions();
-        Set<Asn1Oid> oldOids = oldExtensions.getExtensionIds();
-        for (Asn1Oid oid : oldOids) {
-          String id = oid.getId();
-          if (!(extns.containsKey(id) || reenrollCertExtnIds.contains(id))) {
-            extns.put(id, oldExtensions.getExtension(oid));
+        // Take over the missing extensions from the old certificate. The old SubjectAltName
+        // belongs to the old subject: it is not taken over if the subject changes. The order of
+        // the attributes is ignored, since the CA issues them in the order of the profile.
+        boolean sameSubject = subject.canonicalizedName().equals(
+            oldCert.cert().cert().subject().canonicalizedName());
+        // null if the old certificate has no extensions
+        ExtensionsVariant oldExtensions = oldCert.cert().cert().getExtensions();
+        if (oldExtensions != null) {
+          for (ExtensionID id : oldExtensions.getExtensionIDs()) {
+            if (!extns.containsKey(id) && reenrollCertExtnIds.contains(id)
+                && (sameSubject || !ExtensionID.subjectAlternativeName.equals(id))) {
+              extns.put(id, oldExtensions.getExtension(id));
+            }
           }
         }
 
-        extensions = new Extensions(extns.values().toArray(new Extension[0]));
+        extensions = extns.isEmpty() ? null
+            : ExtensionsVariant.of(ca.caCert.certFormat(), extns.values());
       }
 
       if (profile == null) {
@@ -541,6 +560,7 @@ public class SdkResponder {
       CertTemplateData certTemplate = new CertTemplateData(subject, publicKeyInfo,
           notBefore, notAfter, extensions, profile, entry.certReqId(), serverkeygen);
       certTemplate.setForCrossCert(crossCert);
+      certTemplate.setKeypairAlgorithm(entry.keypairAlgorithm());
       certTemplates.add(certTemplate);
     }
 
@@ -589,7 +609,7 @@ public class SdkResponder {
     if (caCertMode == EmbedCertsMode.CERT) {
       resp.setExtraCerts(new byte[][] {ca.caCert().getEncoded()});
     } else if (caCertMode == EmbedCertsMode.CHAIN) {
-      List<X509Cert> chain = ca.caInfo().certchain();
+      List<CertVariant> chain = ca.caInfo().certchain();
       if (CollectionUtil.isEmpty(chain)) {
         resp.setExtraCerts(new byte[][] {ca.caCert().getEncoded()});
       } else {
@@ -615,22 +635,15 @@ public class SdkResponder {
     for (int i = 0; i < entries.length; i++) {
       PollCertRequest.Entry m = entries[i];
 
-      ErrorEntry error = null;
-      X500Name subject = null;
-      try {
-        subject = m.subject().toX500Name();
-      } catch (CodecException e) {
-        error = new ErrorEntry(BAD_REQUEST, "invalid subject");
-      }
-
+      NameVariant subject = m.subject().name();
       byte[] certBytes = null;
-      if (error == null) {
-        X509Cert cert = ca.getCert(subject, tid);
-        if (cert != null) {
-          certBytes = cert.getEncoded();
-        } else {
-          error = new ErrorEntry(UNKNOWN_CERT, null);
-        }
+      CertVariant cert = ca.getCert(subject, tid);
+
+      ErrorEntry error = null;
+      if (cert != null) {
+        certBytes = cert.getEncoded();
+      } else {
+        error = new ErrorEntry(UNKNOWN_CERT, null);
       }
 
       rentries[i] = new EnrollOrPollCertsResponse.Entry(m.id(), error, certBytes, null);
@@ -723,15 +736,7 @@ public class SdkResponder {
     }
 
     if (issuer != null) {
-      X500Name x500Issuer;
-      try {
-        x500Issuer = issuer.toX500Name();
-      } catch (CodecException e) {
-        throw new OperationException(BAD_REQUEST, "error toX500Name");
-      }
-
-      X500Name caSubject = ca.caCert().subject();
-      if (!x500Issuer.equals(caSubject)) {
+      if (!issuer.name().equals(ca.caCert().subject())) {
         throw new OperationException(BAD_CERT_TEMPLATE, "issuer does not target at the CA");
       }
     }
@@ -760,7 +765,7 @@ public class SdkResponder {
       throw new OperationException(BAD_REQUEST, e);
     }
     // TODO: consider req
-    X509Crl crl = ca.generateCrlOnDemand(requestor);
+    CrlVariant crl = ca.generateCrlOnDemand(requestor);
     return buildCrlResp(crl, "generate CRL");
   }
 
@@ -772,8 +777,8 @@ public class SdkResponder {
     } catch (CodecException e) {
       throw new OperationException(BAD_REQUEST, e);
     }
-    X509Crl crl = ca.getCrl(requestor, req.crlNumber());
-    return buildCrlResp(crl, "get CRL");
+    CrlVariant crl = ca.getCrl(requestor, req.crlNumber(), req.crlDp());
+    return crl == null ? crlNotFound(req) : buildCrlResp(crl, "get CRL");
   }
 
   private SdkResponse getCrlInfo(RequestorInfo requestor, Ca ca, byte[] request)
@@ -784,11 +789,17 @@ public class SdkResponder {
     } catch (CodecException e) {
       throw new OperationException(BAD_REQUEST, e);
     }
-    X509Crl crl = ca.getCrl(requestor, req.crlNumber());
-    return buildCrlInfoResp(crl, "get CRL");
+    CrlVariant crl = ca.getCrl(requestor, req.crlNumber(), req.crlDp());
+    return crl == null ? crlNotFound(req) : buildCrlInfoResp(crl);
   }
 
-  private static SdkResponse buildCrlResp(X509Crl crl, String desc) {
+  private static SdkResponse crlNotFound(GetCrlRequest req) {
+    String message = "found no CRL for crlNumber=" + req.crlNumber() + ", crlDp=" + req.crlDp();
+    LOG.warn(message);
+    return new ErrorResponse(null, PATH_NOT_FOUND, message);
+  }
+
+  private static SdkResponse buildCrlResp(CrlVariant crl, String desc) {
     if (crl == null) {
       String message = "could not " + desc;
       LOG.warn(message);
@@ -798,14 +809,14 @@ public class SdkResponder {
     return new CrlResponse(crl.getEncoded());
   }
 
-  private static SdkResponse buildCrlInfoResp(X509Crl crl, String desc) {
-    if (crl == null) {
-      String message = "could not " + desc;
-      LOG.warn(message);
-      return new ErrorResponse(null, SYSTEM_FAILURE, message);
+  private static SdkResponse buildCrlInfoResp(CrlVariant crl) {
+    if (crl.hasC509()) {
+      // C509: the structure C509CRLInfo
+      return new CrlInfoResponse(C509CRLInfo.fromCRL(crl.c509().getC509()).getEncoded());
     }
 
-    byte[] issuer = crl.issuer().getEncoded();
+    // X.509: text with one name=value pair per line
+    byte[] issuer = crl.x509().issuer().getEncoded();
 
     byte[] sha256sum = HashAlgo.SHA256.hash(crl.getEncoded());
     Instant thisUpdate = crl.thisUpdate();
@@ -835,23 +846,32 @@ public class SdkResponder {
       throw new OperationException(BAD_REQUEST, e);
     }
 
-    X500Name issuer;
-    try {
-      issuer = req.issuer().toX500Name();
-    } catch (CodecException e) {
-      throw new OperationException(BAD_REQUEST, "error toX500Name");
-    }
-
+    NameVariant issuer = req.issuer().name();
     if (!issuer.equals(ca.caCert().subject())) {
       throw new OperationException(BAD_REQUEST, "unknown issuer");
     }
 
     BigInteger sn = req.serialNumber();
-    X509Cert cert = ca.getCert(sn);
+    CertVariant cert = ca.getCert(sn);
     if (cert == null) {
       throw new OperationException(UNKNOWN_CERT, "unknown certificate");
     }
     return new PayloadResponse(cert.getEncoded());
+  }
+
+  private SdkResponse getMtcCert(Ca ca, byte[] request) throws OperationException {
+    GetCertRequest req;
+    try {
+      req = GetCertRequest.decode(request);
+    } catch (CodecException e) {
+      throw new OperationException(BAD_REQUEST, e);
+    }
+
+    if (!req.issuer().name().equals(ca.caCert().subject())) {
+      throw new OperationException(BAD_REQUEST, "unknown issuer");
+    }
+
+    return ca.getMtcLandmarkCert(req.serialNumber());
   }
 
   private SdkResponse getProfileInfo(byte[] request) throws OperationException {
@@ -889,12 +909,12 @@ public class SdkResponder {
     List<EnrollOrPollCertsResponse.Entry> ret = new ArrayList<>(n);
 
     if (groupEnroll) {
-      List<X509CertificateInfo> certInfos = null;
+      List<ExtendedCertInfo> certInfos = null;
       try {
         certInfos = ca.generateCerts(requestor, certTemplates, tid);
 
         for (int i = 0; i < n; i++) {
-          X509CertificateInfo certInfo = certInfos.get(i);
+          ExtendedCertInfo certInfo = certInfos.get(i);
 
           BigInteger certReqId = certTemplates.get(i).certReqId();
           if (explicitConfirm) {
@@ -915,7 +935,7 @@ public class SdkResponder {
         return ret.toArray(new EnrollOrPollCertsResponse.Entry[0]);
       } catch (OperationException ex) {
         if (certInfos != null) {
-          for (X509CertificateInfo certInfo : certInfos) {
+          for (ExtendedCertInfo certInfo : certInfos) {
             BigInteger sn = certInfo.cert().serialNumber();
             try {
               ca.revokeCert(requestor, sn, CrlReason.CESSATION_OF_OPERATION, null);
@@ -935,7 +955,7 @@ public class SdkResponder {
       byte[] privateKeyBytes = null;
       ErrorEntry error = null;
       try {
-        X509CertificateInfo certInfo = ca.generateCert(requestor, certTemplate, tid);
+        ExtendedCertInfo certInfo = ca.generateCert(requestor, certTemplate, tid);
 
         if (explicitConfirm) {
           pendingCertPool.addCertificate(tid, certReqId, certInfo, waitForConfirmUtil);
@@ -968,15 +988,39 @@ public class SdkResponder {
 
     String tid = req.transactionId();
     boolean successful = true;
+    String errorMessage = null;
     for (ConfirmCertsRequest.Entry m : req.entries()) {
       BigInteger certReqId = m.certReqId();
       byte[] certHash = m.certhash();
-      X509CertificateInfo certInfo = pendingCertPool.removeCertificate(tid, certReqId, certHash);
-      if (certInfo == null) {
-        LOG.warn("no cert under transactionId={}, certReqId={} and certHash=0X{}",
-            tid, certReqId, Hex.encode(certHash));
+
+      HashAlgo hashAlgo = null;
+      if (m.hashAlgo() != null) {
+        try {
+          hashAlgo = HashAlgo.getInstance(m.hashAlgo());
+        } catch (NoSuchAlgorithmException | RuntimeException ex) {
+          LOG.warn("unsupported hashAlg {} under transactionId={}, certReqId={}",
+              m.hashAlgo(), tid, certReqId);
+          successful = false;
+          errorMessage = "unsupported hashAlg " + m.hashAlgo();
+          continue;
+        }
+      }
+
+      PendingCertificatePool.RemoveResult result =
+          pendingCertPool.removeCertificate(tid, certReqId, certHash, hashAlgo);
+      if (result == PendingCertificatePool.RemoveResult.NOT_FOUND) {
+        LOG.warn("no cert under transactionId={} and certReqId={}", tid, certReqId);
+        continue;
+      } else if (result == PendingCertificatePool.RemoveResult.HASH_MISMATCH) {
+        // the certificate remains pending, and will be revoked below.
+        LOG.warn("certHash=0X{} does not match the cert under transactionId={}, certReqId={}",
+            Hex.encode(certHash), tid, certReqId);
+        successful = false;
+        errorMessage = "certHash does not match the certificate of certReqId " + certReqId;
         continue;
       }
+
+      ExtendedCertInfo certInfo = result.certInfo();
 
       if (m.isAccept()) {
         continue;
@@ -1002,12 +1046,13 @@ public class SdkResponder {
       return null;
     }
 
-    return new ErrorResponse(tid, SYSTEM_FAILURE, null);
+    return (errorMessage == null) ? new ErrorResponse(tid, SYSTEM_FAILURE, null)
+        : new ErrorResponse(tid, BAD_REQUEST, errorMessage);
   } // method confirmCertificates
 
   public boolean revokePendingCertificates(
       RequestorInfo requestor, Ca ca, String transactionId) {
-    Set<X509CertificateInfo> remainingCerts =
+    Set<ExtendedCertInfo> remainingCerts =
         pendingCertPool.removeCertificates(transactionId);
 
     if (CollectionUtil.isEmpty(remainingCerts)) {
@@ -1016,7 +1061,7 @@ public class SdkResponder {
 
     boolean successful = true;
     Instant invalidityDate = Instant.now();
-    for (X509CertificateInfo remainingCert : remainingCerts) {
+    for (ExtendedCertInfo remainingCert : remainingCerts) {
       try {
         ca.revokeCert(requestor, remainingCert.cert().serialNumber(),
             CrlReason.CESSATION_OF_OPERATION, invalidityDate);

@@ -7,21 +7,25 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.AccessDescription;
-import org.xipki.asn1.x509.AuthorityInfoAccessSyntax;
-import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.CRLDistributionPoints;
-import org.xipki.asn1.x509.DistributionPoint;
+import org.xipki.c509.registry.ConstRDNAttributeType;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.PermissionConstants;
-import org.xipki.pkix.ca.CertLevel;
+import org.xipki.ca.api.profile.ExtensionValueBundle;
+import org.xipki.ca.api.profile.ExtensionValues;
+import org.xipki.ca.api.profile.ctrl.ExtensionControl;
+import org.xipki.ca.api.profile.ctrl.ExtensionsControl;
 import org.xipki.ca.api.profile.ctrl.SubjectDnSpec;
 import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.asn1.Asn1Utf8String;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.ConfPairs;
-import org.xipki.codec.x509.id.X509OIDs;
+import org.xipki.codec.util.TripleState;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkix.cert.ExtensionValueVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.FileOrValue;
 
@@ -32,7 +36,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -45,65 +51,67 @@ import java.util.zip.ZipOutputStream;
 public class CaUtilTest {
 
   @Test
-  public void basicConstraints() {
-    Assert.assertFalse(CaUtil.createBasicConstraints(CertLevel.EndEntity, 3).isCA());
+  public void sortExtensionTypes() throws Exception {
+    // predefined position, id-ce, other OID, PEN, no OID
+    List<ExtensionID> expected = List.of(
+        ExtensionID.subjectKeyIdentifier, ExtensionID.keyUsage, ExtensionID.inhibitAnyPolicy,
+        ExtensionID.ocspNoCheck, ExtensionID.ofOid(new Asn1Oid("1.3.6.1.4.1.12345.1")));
+    List<ExtensionID> reversed = new ArrayList<>(expected);
+    Collections.reverse(reversed);
 
-    BasicConstraints bc = CaUtil.createBasicConstraints(CertLevel.SubCA, 2);
-    Assert.assertTrue(bc.isCA());
-    Assert.assertEquals(2, bc.pathLenConstraint().intValue());
+    ExtensionValues values = extensionValues(reversed);
+    Assert.assertEquals(expected,
+        new ArrayList<>(CaUtil.sortExtensionTypes(values, control(reversed, false))));
 
-    bc = CaUtil.createBasicConstraints(CertLevel.RootCA, null);
-    Assert.assertTrue(bc.isCA());
-    Assert.assertNull(bc.pathLenConstraint());
+    // the order of the profile, which may have more types than the certificate
+    List<ExtensionID> profileTypes = new ArrayList<>(reversed);
+    profileTypes.add(1, ExtensionID.basicConstraints);
+    Assert.assertEquals(reversed,
+        new ArrayList<>(CaUtil.sortExtensionTypes(values, control(profileTypes, true))));
+
+    // a C509 extension without OID
+    ExtensionID noOid = ExtensionID.ofId(999999);
+    values = extensionValues(List.of(noOid, ExtensionID.keyUsage));
+    Assert.assertEquals(List.of(ExtensionID.keyUsage, noOid), new ArrayList<>(
+        CaUtil.sortExtensionTypes(values, control(List.of(noOid), false))));
+
+    Assert.assertTrue(CaUtil.sortExtensionTypes(null, null).isEmpty());
+  }
+
+  private static ExtensionsControl control(List<ExtensionID> types, boolean keepOrder) {
+    return new ExtensionsControl(types.stream()
+        .map(m -> new ExtensionControl(m, false, true, TripleState.optional))
+        .collect(Collectors.toList()), keepOrder);
+  }
+
+  private static ExtensionValues extensionValues(List<ExtensionID> types) throws Exception {
+    ExtensionValues values = new ExtensionValues();
+    for (ExtensionID type : types) {
+      values.addExtension(type, new ExtensionValueBundle(false,
+          ExtensionValueVariant.ofNull(CertFormat.X509)));
+    }
+    return values;
   }
 
   @Test
-  public void authorityInformationAccess() {
-    AuthorityInfoAccessSyntax aia = CaUtil.createAuthorityInformationAccess(
-        List.of("http://example.org/ca.der"),
-        List.of("http://example.org/ocsp1", "http://example.org/ocsp2"));
-    List<AccessDescription> ads = aia.getEntries();
-    Assert.assertEquals(3, ads.size());
-    Assert.assertEquals(X509OIDs.id_ad_caIssuers, ads.get(0).getAccessMethod());
-    Assert.assertEquals(X509OIDs.id_ad_ocsp, ads.get(1).getAccessMethod());
-    Assert.assertEquals(X509OIDs.id_ad_ocsp, ads.get(2).getAccessMethod());
-
-    // only OCSP
-    Assert.assertEquals(1, CaUtil.createAuthorityInformationAccess(
-        null, List.of("http://example.org/ocsp")).size());
-
-    Assert.assertThrows(IllegalArgumentException.class,
-        () -> CaUtil.createAuthorityInformationAccess(null, List.of()));
-  }
-
-  @Test
-  public void crlDistributionPoints() {
-    X500Name caSubject = new X500Name("CN=ca,C=DE");
-    List<String> uris = List.of("http://example.org/1.crl", "http://example.org/2.crl");
-
-    DistributionPoint dp = single(CaUtil.createCrlDistributionPoints(uris, caSubject, null));
-    Assert.assertEquals(2, dp.getDistributionPoint().getFullName().size());
-    Assert.assertNull(dp.getCRLIssuer());
-
-    // the CRL signer is the CA itself: no cRLIssuer
-    Assert.assertNull(single(CaUtil.createCrlDistributionPoints(
-        uris, caSubject, new X500Name("CN=ca,C=DE"))).getCRLIssuer());
-
-    // indirect CRL
-    DistributionPoint indirect = single(CaUtil.createCrlDistributionPoints(
-        uris, caSubject, new X500Name("CN=crlsigner,C=DE")));
-    Assert.assertNotNull(indirect.getCRLIssuer());
-
-    Assert.assertThrows(IllegalArgumentException.class,
-        () -> CaUtil.createCrlDistributionPoints(List.of(), caSubject, null));
+  public void checkCrlControl() throws Exception {
+    CrlControl required = new CrlControl(CrlControl.KEY_INVALIDITY_DATE + "=required");
+    CrlControl optional = new CrlControl(CrlControl.KEY_INVALIDITY_DATE + "=optional");
+    CaUtil.checkCrlControl(CertFormat.X509, required);
+    CaUtil.checkCrlControl(CertFormat.C509, optional);
+    CaUtil.checkCrlControl(CertFormat.C509, null);
+    Assert.assertThrows(InvalidConfException.class,
+        () -> CaUtil.checkCrlControl(CertFormat.C509, required));
   }
 
   @Test
   public void sortNameFollowsTheForwardOrder() {
-    X500Name sorted = CaUtil.sortName(new X500Name("CN=cn,OU=ou,O=o,C=DE"));
-    List<Asn1Oid> forward = SubjectDnSpec.getForwardDNs();
+    NameVariant sorted = CaUtil.sortName(
+        NameVariant.ofX509(new X500Name("CN=cn,OU=ou,O=o,C=DE")));
+    List<Asn1Oid> forward = SubjectDnSpec.getForwardDNs().stream()
+        .map(dn -> dn.id().nonNullOid()).collect(Collectors.toList());
 
-    List<RDN> rdns = sorted.getRDNs();
+    List<RDN> rdns = sorted.x509().getRDNs();
     Assert.assertEquals(4, rdns.size());
     for (int i = 1; i < rdns.size(); i++) {
       int prev = forward.indexOf(rdns.get(i - 1).getFirst().getType());
@@ -117,24 +125,32 @@ public class CaUtilTest {
 
   @Test
   public void sortNameKeepsMultipleRdnsOfSameType() {
-    X500Name sorted = CaUtil.sortName(new X500Name("CN=cn,OU=ou2,OU=ou1,C=DE"));
-    List<RDN> ous = sorted.getRDNs(X500Name.OU);
+    NameVariant sorted = CaUtil.sortName(
+        NameVariant.ofX509(new X500Name("CN=cn,OU=ou2,OU=ou1,C=DE")));
+    List<RDN> ous = sorted.x509().getRDNs(X500Name.OU);
     Assert.assertEquals(2, ous.size());
     Assert.assertEquals(4, sorted.size());
   }
 
   @Test
-  public void removeEmptyRdns() {
-    X500Name name = new X500Name("CN=cn,C=DE");
-    // nothing to remove: the same instance is returned
-    Assert.assertSame(name, CaUtil.removeEmptyRdns(name));
+  public void c509SortName() {
+    NameVariant sorted = CaUtil.sortName(NameVariant.ofC509("CN=cn,OU=ou,O=o,C=DE"));
+    long[] types = sorted.c509().attributeTypes();
+    Assert.assertEquals(4, types.length);
+    List<Long> forward = SubjectDnSpec.getForwardDNs().stream()
+        .map(dn -> dn.id().longId()).collect(Collectors.toList());
+    for (int i = 1; i < types.length; i++) {
+      Assert.assertTrue("RDN order at index " + i,
+          forward.indexOf(types[i - 1]) < forward.indexOf(types[i]));
+    }
+    // sorting is idempotent
+    Assert.assertEquals(sorted, CaUtil.sortName(sorted));
 
-    X500Name withEmpty = new X500Name(new RDN(X500Name.C, new Asn1Utf8String("DE")),
-        new RDN(X500Name.OU, new Asn1Utf8String("")),
-        new RDN(X500Name.CN, new Asn1Utf8String("cn")));
-    X500Name cleaned = CaUtil.removeEmptyRdns(withEmpty);
-    Assert.assertEquals(2, cleaned.size());
-    Assert.assertTrue(cleaned.getRDNs(X500Name.OU).isEmpty());
+    // multiple RDNs of the same type
+    sorted = CaUtil.sortName(NameVariant.ofC509("CN=cn,OU=ou2,OU=ou1,C=DE"));
+    Assert.assertEquals(2,
+        sorted.c509().getAttribute(ConstRDNAttributeType.organizationalUnit).length);
+    Assert.assertEquals(4, sorted.size());
   }
 
   @Test
@@ -251,12 +267,8 @@ public class CaUtilTest {
         () -> CaUtil.parseCert("AAAA".getBytes(StandardCharsets.US_ASCII)));
     Assert.assertThrows(CaMgmtException.class, () -> CaUtil.parseCert(new byte[32]));
     Assert.assertThrows(CaMgmtException.class, () -> CaUtil.parseCert(
-        "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n".getBytes(StandardCharsets.US_ASCII)));
-  }
-
-  private static DistributionPoint single(CRLDistributionPoints cdp) {
-    Assert.assertEquals(1, cdp.size());
-    return cdp.get(0);
+        "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"
+            .getBytes(StandardCharsets.US_ASCII)));
   }
 
   private static List<String> zipEntryNames(byte[] zipBytes) throws Exception {

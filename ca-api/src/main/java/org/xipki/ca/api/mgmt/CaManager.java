@@ -11,7 +11,7 @@ import org.xipki.ca.api.mgmt.entry.KeypairGenEntry;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
-import org.xipki.pkix.cert.CertFormat;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
@@ -60,7 +60,15 @@ public interface CaManager {
 
   void removeDbSchema(String name) throws CaMgmtException;
 
-  Map<String, String> getDbSchemas() throws CaMgmtException;
+  /**
+   * Returns the DBSCHEMA entries.
+   *
+   * @param withReserved whether the reserved entries (VERSION, VENDOR, X500NAME_MAXLEN and
+   *        CERTFORMAT) are also returned. They cannot be added, changed or removed.
+   * @return the DBSCHEMA entries, name to value.
+   * @throws CaMgmtException if the entries could not be read.
+   */
+  Map<String, String> getDbSchemas(boolean withReserved) throws CaMgmtException;
 
   /**
    * Republishes certificates of the CA {@code caName} to the publishers
@@ -189,14 +197,12 @@ public interface CaManager {
   CaEntry getCa(String caName) throws CaMgmtException;
 
   /**
-   * Gets the Certificate Format of CA named {@code caName}.
-   * @param caName
-   *          CA name. Must not be {@code null}.
-   * @return the certificate foramt
+   * Gets the Certificate Format.
+   * @return the certificate format
    * @throws CaMgmtException
    *          if error occurs.
    */
-  CertFormat getCertFormat(String caName) throws CaMgmtException;
+  CertFormat getCertFormat() throws CaMgmtException;
 
   /**
    * Changes a CA.
@@ -284,7 +290,7 @@ public interface CaManager {
   RequestorEntry getRequestor(String name) throws CaMgmtException;
 
   /**
-   * Adds requstor.
+   * Adds requestor.
    * @param requestorEntry
    *          Requestor entry. Must not be {@code null}.
    * @throws CaMgmtException
@@ -685,6 +691,9 @@ public interface CaManager {
    *        Profile name of the root CA certificate. Must not be {@code null}.
    * @param subject
    *        Subject. Must not be {@code null}.
+   * @param subjectAltNames
+   *        Entries of the extension SubjectAltName, e.g. [dns]ca.example.com.
+   *        May be {@code null}.
    * @param serialNumber
    *        Serial number. {@code null}: lets CA choose the serial number;
    *        fixed serialnumber: decimal or heximal (beginning with 0x) number;
@@ -698,7 +707,7 @@ public interface CaManager {
    *          if error occurs.
    */
   CertVariant generateRootCa(
-      CaEntry caEntry, String certprofileName, String subject,
+      CaEntry caEntry, String certprofileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter)
       throws CaMgmtException;
 
@@ -831,7 +840,7 @@ public interface CaManager {
    *          if error occurs.
    */
   List<CertListInfo> listCertificates(
-      String caName, NameVariant subjectPattern, Instant validFrom,
+      String caName, String subjectPattern, Instant validFrom,
       Instant validTo, CertListOrderBy orderBy, int numEntries)
       throws CaMgmtException;
 
@@ -861,6 +870,37 @@ public interface CaManager {
 
   String getTokenInfoP11(String moduleName, Integer slotIndex, boolean verbose)
       throws CaMgmtException;
+
+  /**
+   * Returns the state of the issuance log of a Merkle Tree CA.
+   * @param caName name of the CA.
+   * @return the state of the log in text form.
+   * @throws CaMgmtException
+   *          if the CA is not an active Merkle Tree CA, or if error occurs.
+   */
+  String getMtcInfo(String caName) throws CaMgmtException;
+
+  /**
+   * Starts a new issuance log of a Merkle Tree CA (incident recovery,
+   * draft-ietf-plants-merkle-tree-certs section 12.2.1).
+   * @param caName name of the CA.
+   * @return the number of the new log.
+   * @throws CaMgmtException
+   *          if the CA is not an active Merkle Tree CA, or if error occurs.
+   */
+  int startNewMtcLog(String caName) throws CaMgmtException;
+
+  /**
+   * Checks the active issuance log of a Merkle Tree CA completely: the stored leaf hashes
+   * against the entries, the latest checkpoint and the stored tiles against the leaf hashes.
+   * @param caName name of the CA.
+   * @param repair whether stored tiles which differ from the leaf hashes are replaced, if the
+   *        leaf hashes are consistent with the entries and the latest checkpoint.
+   * @return the result in text form.
+   * @throws CaMgmtException
+   *          if the CA is not an active Merkle Tree CA, or if error occurs.
+   */
+  String checkMtcLog(String caName, boolean repair) throws CaMgmtException;
 
   CertStatistics getCertStatistics(
       String from, String to, boolean revokedOnly, List<String> cas, List<String> certProfiles,

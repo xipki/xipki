@@ -3,9 +3,10 @@
 
 package org.xipki.ca.api.profile.ctrl;
 
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.pkix.cert.id.GeneralNameTag;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.util.conf.Range;
 
 /**
@@ -19,10 +20,11 @@ public class RdnControl {
 
   private final int maxOccurs;
 
-  private final Asn1Oid type;
+  private final RDNAttributeType type;
 
   private TextValidator pattern;
 
+  // only for X.509 PKI
   private StringType stringType;
 
   private Range stringLengthRange;
@@ -31,18 +33,18 @@ public class RdnControl {
 
   private GeneralNameTag toSAN;
 
-  public RdnControl(Asn1Oid type) {
+  public RdnControl(RDNAttributeType type) {
     this(type, 1, 1);
   }
 
-  public RdnControl(Asn1Oid type, String value) {
+  public RdnControl(RDNAttributeType type, String value) {
     this.type = Args.notNull(type, "type");
     this.minOccurs = 1;
     this.maxOccurs = 1;
     this.value = StringUtil.isBlank(value) ? null : value;
   }
 
-  public RdnControl(Asn1Oid type, int minOccurs, int maxOccurs) {
+  public RdnControl(RDNAttributeType type, int minOccurs, int maxOccurs) {
     if (minOccurs < 0 || maxOccurs < 0 || minOccurs > maxOccurs) {
       throw new IllegalArgumentException(String.format(
           "illegal minOccurs=%s, maxOccurs=%s", minOccurs, maxOccurs));
@@ -61,7 +63,7 @@ public class RdnControl {
     return maxOccurs;
   }
 
-  public Asn1Oid type() {
+  public RDNAttributeType type() {
     return type;
   }
 

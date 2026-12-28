@@ -3,19 +3,22 @@
 
 package org.xipki.ca.server.test;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaSystemStatus;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
+import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.KeyCertBytesPair;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 
 import java.math.BigInteger;
 
@@ -25,23 +28,47 @@ import java.math.BigInteger;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class CaManagerH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static CaH2TestEnv env;
 
   private static CaManagerImpl caManager;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv();
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat);
     caManager = env.caManager();
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (env != null) {
       env.close();
     }
+  }
+
+  @Test
+  public void rootCaWithoutAlgoGetsTheDefaultSignatureAlgorithmOfItsKey() throws Exception {
+    String caName = "noalgo-" + format.name().toLowerCase();
+    CaEntry entry = CaH2TestEnv.newCaEntry(caName, format);
+    String conf = entry.signerConf();
+    Assert.assertTrue(conf.startsWith("algo=" + CaH2TestEnv.SIG_ALGO + ","));
+    entry.setSignerConf(conf.substring(("algo=" + CaH2TestEnv.SIG_ALGO + ",").length()));
+
+    caManager.generateRootCa(entry, "rootca", "CN=" + caName + ",O=myorg,C=DE",
+        null, null, null, null);
+    Assert.assertEquals(SignAlgo.ofName(CaH2TestEnv.SIG_ALGO),
+        SignAlgo.ofName(new ConfPairs(caManager.getCa(caName).signerConf()).value("algo")));
+    Assert.assertTrue(caManager.getSuccessfulCaNames().contains(caName));
   }
 
   @Test
@@ -53,23 +80,23 @@ public class CaManagerH2Test {
 
   @Test
   public void rootCaIsSelfSigned() throws Exception {
-    X509Cert caCert = env.caCert();
+    CertVariant caCert = env.caCertVariant();
     Assert.assertEquals(caCert.subject(), caCert.issuer());
     caCert.verify(caCert.publicKey());
-    Assert.assertEquals(CertVariant.ofX509(caCert),
+    Assert.assertEquals(caCert,
         caManager.getCaCerts(CaH2TestEnv.CA_NAME).get(0));
   }
 
   @Test
   public void issueCertificate() throws Exception {
-    X509Cert cert = issue("issue.example.org");
-    Assert.assertEquals(env.caCert().subject(), cert.issuer());
-    cert.verify(env.caCert().publicKey());
+    CertVariant cert = issue("issue.example.org");
+    Assert.assertEquals(env.caCertVariant().subject(), cert.issuer());
+    cert.verify(env.caCertVariant().publicKey());
 
     CertWithRevocationInfo stored = caManager.getCert(CaH2TestEnv.CA_NAME, cert.serialNumber());
     Assert.assertNotNull(stored);
     Assert.assertFalse(stored.isRevoked());
-    Assert.assertEquals(cert, stored.cert().x509Cert());
+    Assert.assertEquals(cert, stored.cert().cert());
     Assert.assertEquals(CaH2TestEnv.PROFILE_TLS, stored.certprofile());
   }
 
@@ -108,10 +135,10 @@ public class CaManagerH2Test {
         CaH2TestEnv.CA_NAME, "unknown", "CN=x.example.org", null, null));
   }
 
-  private static X509Cert issue(String commonName) throws Exception {
+  private static CertVariant issue(String commonName) throws Exception {
     KeyCertBytesPair keyCert = caManager.generateKeyCert(CaH2TestEnv.CA_NAME,
         CaH2TestEnv.PROFILE_TLS, "CN=" + commonName + ",O=myorg,C=DE", null, null);
-    return X509Util.parseCert(keyCert.cert());
+    return CertUtil.parseCert(keyCert.cert());
   }
 
 }

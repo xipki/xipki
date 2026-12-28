@@ -7,11 +7,11 @@ import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.ca.ValidityMode;
 import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.ca.certprofile.xijson.CertprofileFactoryImpl;
 import org.xipki.ca.server.CaServerConf;
 import org.xipki.ca.server.CertPublisherFactoryRegister;
@@ -20,11 +20,14 @@ import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.publisher.OcspCertPublisherFactory;
 import org.xipki.codec.Base64;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.datasource.ScriptRunner;
 import org.xipki.pkix.Securities;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.util.KeyUtil;
@@ -41,6 +44,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
@@ -66,7 +71,7 @@ public final class CaH2TestEnv implements AutoCloseable {
 
   /** The SQL scripts of the distribution, relative to the root of the repository. */
   private static final String SQL_DIR =
-      "assemblies/xipki-setup/src/assembly/unfiltered/xipki-mgmt-cli/xipki/sql/h2/";
+      "assemblies/xipki-setup/src/assembly/unfiltered/shared/xipki-mgmt-cli/xipki/sql/h2/";
 
   private final Path workDir;
 
@@ -88,7 +93,9 @@ public final class CaH2TestEnv implements AutoCloseable {
 
   private final CaManagerImpl caManager;
 
-  private final X509Cert caCert;
+  private final CertFormat certFormat;
+
+  private final CertVariant caCert;
 
   public CaH2TestEnv() throws Exception {
     this(false);
@@ -127,6 +134,16 @@ public final class CaH2TestEnv implements AutoCloseable {
     this(new Options().ctLogPublicKeys(ctLogPublicKeys).extraDatabases(extraDatabases));
   }
 
+  /**
+   * Creates the environment for the given certificate format.
+   *
+   * @param certFormat the certificate format.
+   * @param extraDatabases see {@link #CaH2TestEnv(String...)}.
+   */
+  public CaH2TestEnv(CertFormat certFormat, String... extraDatabases) throws Exception {
+    this(new Options().certFormat(certFormat).extraDatabases(extraDatabases));
+  }
+
   /** Options of the environment. */
   public static final class Options {
 
@@ -135,6 +152,8 @@ public final class CaH2TestEnv implements AutoCloseable {
     private String[] extraDatabases = new String[0];
 
     private boolean pkcs11;
+
+    private CertFormat certFormat = CertFormat.X509;
 
     /** See {@link #CaH2TestEnv(List, String...)}. */
     public Options ctLogPublicKeys(List<Path> ctLogPublicKeys) {
@@ -159,6 +178,12 @@ public final class CaH2TestEnv implements AutoCloseable {
       return this;
     }
 
+    /** The certificate format of the CA system and its databases, the default is X509. */
+    public Options certFormat(CertFormat certFormat) {
+      this.certFormat = certFormat;
+      return this;
+    }
+
   }
 
   /** Name of the PKCS#11 module, see {@link Options#pkcs11(boolean)}. */
@@ -176,6 +201,7 @@ public final class CaH2TestEnv implements AutoCloseable {
     List<Path> ctLogPublicKeys = options.ctLogPublicKeys;
     String[] extraDatabases = options.extraDatabases;
     workDir = Files.createTempDirectory("xipki-ca-h2-test");
+    this.certFormat = options.certFormat;
     this.withCtLog = !ctLogPublicKeys.isEmpty();
     if (withCtLog) {
       Path keydir = Files.createDirectories(workDir.resolve("ctlog"));
@@ -198,9 +224,14 @@ public final class CaH2TestEnv implements AutoCloseable {
     caconfDatasource = createDatasource("caconf-test", caconfDbConf);
     runScript(caDatasource, "ca-init.h2.sql");
     runScript(caconfDatasource, "caconf-init.h2.sql");
+    setCertFormat(caDatasource);
+    setCertFormat(caconfDatasource);
     for (Map.Entry<String, Path> m : extraDbConfs.entrySet()) {
       try (DataSourceWrapper datasource = createDatasource(m.getKey() + "-init", m.getValue())) {
         runScript(datasource, m.getKey() + "-init.h2.sql");
+        if ("ocsp".equals(m.getKey())) {
+          setCertFormat(datasource);
+        }
       }
     }
 
@@ -216,24 +247,12 @@ public final class CaH2TestEnv implements AutoCloseable {
     }
     securities.init(securityConf, workDir.toString());
 
-    caManager = new CaManagerImpl(workDir.toString());
-    caManager.setSecurityFactory(securities.securityFactory());
-    caManager.setP11CryptServiceFactory(securities.p11CryptServiceFactory());
-    CertprofileFactoryRegister profileRegister = new CertprofileFactoryRegister();
-    profileRegister.registFactory(new CertprofileFactoryImpl());
-    caManager.setCertprofileFactoryRegister(profileRegister);
-    CertPublisherFactoryRegister publisherRegister = new CertPublisherFactoryRegister();
-    publisherRegister.registFactory(new OcspCertPublisherFactory());
-    caManager.setCertPublisherFactoryRegister(publisherRegister);
-    caManager.setKeyPairGeneratorFactories(Collections.emptySet());
-    caManager.setCaServerConf(CaServerConf.readConfFromFile(
-        writeServerConf(caDbConf, caconfDbConf).toString()));
-    caManager.startCaSystem();
+    caManager = newCaManager(workDir, true);
 
     caManager.addCertprofile(profile("rootca"));
     caManager.addCertprofile(profile(PROFILE_TLS));
     caCert = caManager.generateRootCa(newCaEntry(), "rootca", "CN=" + CA_NAME + ",O=myorg,C=DE",
-        "1", null, null).x509Cert();
+        null, "1", null, null);
     caManager.addCertprofileToCa(PROFILE_TLS, CA_NAME);
   }
 
@@ -241,8 +260,60 @@ public final class CaH2TestEnv implements AutoCloseable {
     return caManager;
   }
 
-  public X509Cert caCert() {
+  /**
+   * Starts a further CA system in slave mode ({@code master=false}) on the same databases,
+   * as a second CA instance. The caller closes it.
+   *
+   * @return the CA manager of the slave CA system.
+   */
+  public CaManagerImpl newSlaveCaManager() throws Exception {
+    Path dir = Files.createDirectories(workDir.resolve("slave-" + UUID.randomUUID()));
+    return newCaManager(dir, false);
+  }
+
+  /**
+   * Starts the CA system (master) again on the same databases, after {@link #caManager()} has
+   * been closed. The caller closes the returned manager.
+   */
+  public CaManagerImpl newMasterCaManager() throws Exception {
+    Path dir = Files.createDirectories(workDir.resolve("master-" + UUID.randomUUID()));
+    return newCaManager(dir, true);
+  }
+
+  private CaManagerImpl newCaManager(Path dir, boolean master) throws Exception {
+    CaManagerImpl manager = new CaManagerImpl(dir.toString());
+    manager.setSecurityFactory(securities.securityFactory());
+    manager.setP11CryptServiceFactory(securities.p11CryptServiceFactory());
+    CertprofileFactoryRegister profileRegister = new CertprofileFactoryRegister();
+    profileRegister.registFactory(new CertprofileFactoryImpl());
+    manager.setCertprofileFactoryRegister(profileRegister);
+    CertPublisherFactoryRegister publisherRegister = new CertPublisherFactoryRegister();
+    publisherRegister.registFactory(new OcspCertPublisherFactory());
+    manager.setCertPublisherFactoryRegister(publisherRegister);
+    manager.setKeyPairGeneratorFactories(Collections.emptySet());
+    manager.setCaServerConf(CaServerConf.readConfFromFile(
+        writeServerConf(dir, master, caDbConf, caconfDbConf).toString()));
+    manager.startCaSystem();
+    return manager;
+  }
+
+  public CertFormat certFormat() {
+    return certFormat;
+  }
+
+  /** The CA certificate. */
+  public CertVariant caCertVariant() {
     return caCert;
+  }
+
+  /** The CA certificate of an X.509 CA. */
+  public X509Cert caCert() {
+    return caCert.x509();
+  }
+
+  /** The CA certificate of a C509 CA. */
+  public C509Cert c509CaCert() {
+    return caCert.c509();
   }
 
   public Securities securities() {
@@ -290,6 +361,10 @@ public final class CaH2TestEnv implements AutoCloseable {
     Path conf = writeDbConf(name, name + "_" + dbSuffix);
     try (DataSourceWrapper datasource = createDatasource(name, conf)) {
       runScript(datasource, initScript);
+      // the OCSP response cache does not depend on the certificate format
+      if (!initScript.startsWith("ocsp-cache")) {
+        setCertFormat(datasource);
+      }
     }
     return conf;
   }
@@ -317,8 +392,8 @@ public final class CaH2TestEnv implements AutoCloseable {
     securities.close();
   }
 
-  private static CaEntry newCaEntry() throws Exception {
-    return newCaEntry(CA_NAME);
+  private CaEntry newCaEntry() throws Exception {
+    return newCaEntry(CA_NAME, certFormat);
   }
 
   /**
@@ -326,11 +401,18 @@ public final class CaH2TestEnv implements AutoCloseable {
    * for {@link #CA_NAME}, to generate a further root CA.
    */
   public static CaEntry newCaEntry(String caName) throws Exception {
+    return newCaEntry(caName, CertFormat.X509);
+  }
+
+  /** See {@link #newCaEntry(String)}, for a CA with the given certificate format. */
+  public static CaEntry newCaEntry(String caName, CertFormat certFormat) throws Exception {
     // the CA certificate is generated (generateRootCa) and kept in the CA entry; the
     // keystore keeps its dummy certificate
     KeystoreGenerationParameters params =
         new KeystoreGenerationParameters("CHANGEIT".toCharArray());
-    byte[] keystore = KeyUtil.generateX509KeyPair3(KeySpec.P256, params).keystore();
+    byte[] keystore = certFormat == CertFormat.C509
+        ? KeyUtil.generateC509KeyPair3(KeySpec.P256, params).keystore()
+        : KeyUtil.generateX509KeyPair3(KeySpec.P256, params).keystore();
     return newCaEntry(caName, "pkcs12", "algo=" + SIG_ALGO + ",password=CHANGEIT,keystore=base64:"
         + Base64.encodeToString(keystore));
   }
@@ -384,11 +466,13 @@ public final class CaH2TestEnv implements AutoCloseable {
     return file;
   }
 
-  private Path writeServerConf(Path caDbConf, Path caconfDbConf) throws IOException {
+  private Path writeServerConf(Path dir, boolean master, Path caDbConf, Path caconfDbConf)
+      throws IOException {
     String conf = "{\n"
-        + "  \"master\": true,\n"
+        + "  \"master\": " + master + ",\n"
         + "  \"noLock\": true,\n"
         + "  \"shardId\": 0,\n"
+        + "  \"certFormat\": \"" + certFormat + "\",\n"
         + "  \"datasources\": [\n"
         + "    {\"name\": \"ca\", \"conf\": {\"file\": \"" + jsonPath(caDbConf) + "\"}},\n"
         + "    {\"name\": \"caconf\", \"conf\": {\"file\": \"" + jsonPath(caconfDbConf) + "\"}}"
@@ -398,7 +482,7 @@ public final class CaH2TestEnv implements AutoCloseable {
         + (withCtLog ? "  \"ctLog\": {\"keydir\": \"ctlog\"},\n" : "")
         + "  \"audit\": {\"type\": \"noop\"}\n"
         + "}\n";
-    Path file = workDir.resolve("ca.json");
+    Path file = dir.resolve("ca.json");
     Files.writeString(file, conf);
     return file;
   }
@@ -422,6 +506,18 @@ public final class CaH2TestEnv implements AutoCloseable {
       props.load(in);
     }
     return new DataSourceFactory().createDataSource(name, props);
+  }
+
+  /** Sets the DBSCHEMA entry CERTFORMAT, absent for X.509. */
+  private void setCertFormat(DataSourceWrapper datasource) throws Exception {
+    if (certFormat == CertFormat.X509) {
+      return;
+    }
+
+    try (Connection conn = datasource.getConnection(); Statement stmt = conn.createStatement()) {
+      stmt.executeUpdate(
+          "INSERT INTO DBSCHEMA (NAME, VALUE2) VALUES ('CERTFORMAT', '" + certFormat + "')");
+    }
   }
 
   private void runScript(DataSourceWrapper datasource, String scriptName) throws Exception {

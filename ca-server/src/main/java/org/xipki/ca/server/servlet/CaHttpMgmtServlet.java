@@ -5,7 +5,6 @@ package org.xipki.ca.server.servlet;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.ca.api.mgmt.*;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
@@ -13,20 +12,18 @@ import org.xipki.ca.api.mgmt.entry.KeypairGenEntry;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
-import org.xipki.ca.sdk.TlsHelper;
 import org.xipki.codec.Base64;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
-import org.xipki.pkix.cert.CertFormat;
+import org.xipki.pkix.auth.TlsHelper;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.KeyCertBytesPair;
 import org.xipki.pkix.cert.NameVariant;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.http.HttpConstants;
 import org.xipki.util.http.HttpResponse;
 import org.xipki.util.http.HttpStatusCode;
@@ -35,7 +32,6 @@ import org.xipki.util.http.XiHttpResponse;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -72,14 +68,14 @@ class CaHttpMgmtServlet {
 
   private final boolean logReqResp;
 
-  private final Set<X509Cert> mgmtCerts;
+  private final Set<CertVariant> mgmtCerts;
 
   private final CaManager caManager;
 
   private final String reverseProxyMode;
 
   public CaHttpMgmtServlet(CaManager caManager, String reverseProxyMode,
-                           Collection<X509Cert> mgmtCerts, boolean logReqResp) {
+                           Collection<CertVariant> mgmtCerts, boolean logReqResp) {
     this.caManager = Args.notNull(caManager, "caManager");
     this.reverseProxyMode = reverseProxyMode;
     this.mgmtCerts = new HashSet<>(Args.notEmpty(mgmtCerts, "mgmtCerts"));
@@ -96,7 +92,7 @@ class CaHttpMgmtServlet {
     byte[] respBody = null;
     String path = null;
     try {
-      X509Cert clientCert = Optional.ofNullable(
+      CertVariant clientCert = Optional.ofNullable(
           TlsHelper.getTlsClientCert(request, reverseProxyMode)).orElseThrow(
               () -> new MyException(HttpStatusCode.SC_UNAUTHORIZED,
                   "remote management is not permitted if TLS client certificate is not present"));
@@ -241,7 +237,8 @@ class CaHttpMgmtServlet {
           MgmtRequest.GenerateRootCa req = MgmtRequest.GenerateRootCa.parse(nonNullReq(json));
 
           CertVariant cert = caManager.generateRootCa(req.caEntry(), req.profileName(),
-              req.subject(), req.serialNumber(), req.notBefore(), req.notAfter());
+              req.subject(), req.subjectAltNames(), req.serialNumber(),
+              req.notBefore(), req.notAfter());
           resp = toByteArray(cert);
           break;
         }
@@ -258,10 +255,7 @@ class CaHttpMgmtServlet {
           break;
         }
         case getCertFormat: {
-          String name = getNameFromRequest(nonNullReq(json));
-          CertFormat certFormat = Optional.ofNullable(caManager.getCertFormat(name))
-              .orElseThrow(() -> new CaMgmtException("Unknown CA " + name));
-          resp = new MgmtResponse.StringResponse(certFormat.name());
+          resp = new MgmtResponse.StringResponse(caManager.getCertFormat().name());
           break;
         }
         case getCaCerts: {
@@ -269,13 +263,9 @@ class CaHttpMgmtServlet {
           List<CertVariant> caCerts = Optional.ofNullable(
               caManager.getCaCerts(name)).orElseThrow(
                   () -> new CaMgmtException("Unknown CA " + name));
-          X509Cert[] x509CaCerts = new X509Cert[caCerts.size()];
-          int i = 0;
-          for (CertVariant m : caCerts) {
-            x509CaCerts[i++] = m.x509Cert();
-          }
 
-          resp = new MgmtResponse.StringResponse(X509Util.encodePemCertificates(x509CaCerts));
+          resp = new MgmtResponse.StringResponse(CertUtil.encodePemCertificates(
+              caCerts.toArray(new CertVariant[0])));
           break;
         }
         case getCaAliasNames: {
@@ -302,8 +292,9 @@ class CaHttpMgmtServlet {
           if (req.caName() != null) {
             cert = caManager.getCert(req.caName(), req.serialNumber());
           } else {
-            X500Name issuer = X500Name.fromEncoded(req.encodedIssuerDn());
-            cert = caManager.getCert(NameVariant.ofX509(issuer), req.serialNumber());
+            NameVariant issuer = NameVariant.parse(
+                caManager.getCertFormat(), req.encodedIssuerDn());
+            cert = caManager.getCert(issuer, req.serialNumber());
           }
 
           if (cert != null) {
@@ -434,11 +425,9 @@ class CaHttpMgmtServlet {
         }
         case listCertificates: {
           MgmtRequest.ListCertificates req = MgmtRequest.ListCertificates.parse(nonNullReq(json));
-          byte[] encodedPattern = req.encodedSubjectDnPattern();
-          X500Name subjectPattern = (encodedPattern == null) ? null
-              : X500Name.fromEncoded(encodedPattern);
+          // the pattern is optional: null matches all subjects
           List<CertListInfo> result = caManager.listCertificates(
-              req.caName(), NameVariant.ofX509(subjectPattern), req.validFrom(),
+              req.caName(), req.subjectDnPattern(), req.validFrom(),
               req.validTo(), req.orderBy(), req.numEntries());
           resp = new MgmtResponse.ListCertificates(result);
           break;
@@ -524,6 +513,22 @@ class CaHttpMgmtServlet {
               req.reason(), req.invalidityTime());
           break;
         }
+        case getMtcInfo: {
+          resp = new MgmtResponse.StringResponse(
+              caManager.getMtcInfo(getNameFromRequest(nonNullReq(json))));
+          break;
+        }
+        case checkMtcLog: {
+          MgmtRequest.CheckMtcLog req = MgmtRequest.CheckMtcLog.parse(nonNullReq(json));
+          resp = new MgmtResponse.StringResponse(
+              caManager.checkMtcLog(req.caName(), req.isRepair()));
+          break;
+        }
+        case startNewMtcLog: {
+          int logNumber = caManager.startNewMtcLog(getNameFromRequest(nonNullReq(json)));
+          resp = new MgmtResponse.StringResponse(Integer.toString(logNumber));
+          break;
+        }
         case tokenInfoP11: {
           MgmtRequest.TokenInfoP11 req = MgmtRequest.TokenInfoP11.parse(nonNullReq(json));
           String info = caManager.getTokenInfoP11(
@@ -562,7 +567,8 @@ class CaHttpMgmtServlet {
           break;
         }
         case getDbSchemas: {
-          resp = new MgmtResponse.GetDbSchemas(caManager.getDbSchemas());
+          MgmtRequest.GetDbSchemas req = MgmtRequest.GetDbSchemas.parse(json);
+          resp = new MgmtResponse.GetDbSchemas(caManager.getDbSchemas(req.withReserved()));
           break;
         }
         case addKeypairGen: {
@@ -654,7 +660,6 @@ class CaHttpMgmtServlet {
   private static String getNameFromRequest(JsonMap json) throws CodecException {
     return MgmtRequest.Name.parse(json).name();
   } // method getNameFromRequest
-
 
   private static final int MAX_HEADER_VALUE_LEN = 1000;
 

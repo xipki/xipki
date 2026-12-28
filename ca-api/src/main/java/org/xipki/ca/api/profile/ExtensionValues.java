@@ -3,8 +3,10 @@
 
 package org.xipki.ca.api.profile;
 
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
+import org.xipki.codec.util.TripleState;
+import org.xipki.pkix.cert.id.ExtensionID;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,28 +20,48 @@ import java.util.Set;
  */
 public class ExtensionValues {
 
-  private final Map<Asn1Oid, ExtensionValue> extensions = new HashMap<>();
+  private AuthorityKeyIdentifierMode akiMode;
 
-  public void addExtension(Asn1Oid type, ExtensionValue value)
+  private TripleState issuerAltNameMode;
+
+  private final Map<ExtensionID, ExtensionValueBundle> extensions = new HashMap<>();
+
+  public AuthorityKeyIdentifierMode akiMode() {
+    return akiMode;
+  }
+
+  public void setAkiMode(AuthorityKeyIdentifierMode akiMode) {
+    this.akiMode = akiMode;
+  }
+
+  public TripleState issuerAltNameMode() {
+    return issuerAltNameMode;
+  }
+
+  public void setIssuerAltNameMode(TripleState issuerAltNameMode) {
+    this.issuerAltNameMode = issuerAltNameMode;
+  }
+
+  public void addExtension(ExtensionID type, ExtensionValueBundle value)
       throws CertprofileException {
     Args.notNull(type, "type");
     Args.notNull(value, "value");
 
     if (extensions.containsKey(type)) {
-      throw new CertprofileException("Extension " + type.getId() + " exists");
+      throw new CertprofileException("Extension " + type + " exists");
     }
     extensions.put(type, value);
   } // method addExtension
 
-  public Set<Asn1Oid> getExtensionTypes() {
+  public Set<ExtensionID> getExtensionTypes() {
     return Collections.unmodifiableSet(extensions.keySet());
   }
 
-  public ExtensionValue getExtensionValue(Asn1Oid type) {
+  public ExtensionValueBundle getExtensionValue(ExtensionID type) {
     return extensions.get(Args.notNull(type, "type"));
   }
 
-  public ExtensionValue removeExtensionValue(Asn1Oid type) {
+  public ExtensionValueBundle removeExtensionValue(ExtensionID type) {
     return extensions.remove(Args.notNull(type, "type"));
   }
 

@@ -28,8 +28,8 @@ import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.ReflectiveUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.pkix.Securities;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.audit.Audits;
 import org.xipki.util.audit.Audits.AuditConf;
 import org.xipki.util.conf.FileOrBinary;
@@ -146,9 +146,9 @@ public class CaHttpFilter implements XiHttpFilter {
       if (CollectionUtil.isEmpty(certFiles)) {
         LOG.error("no client certificate is configured, disable the remote management");
       } else {
-        List<X509Cert> certs = null;
+        List<CertVariant> certs = null;
         try {
-          certs = X509Util.parseCerts(certFiles, basedir);
+          certs = CertUtil.parseCerts(certFiles, basedir);
         } catch (InvalidConfException ex) {
           LOG.error("error parsing remote management's client certificates", ex);
         }

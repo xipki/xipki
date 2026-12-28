@@ -5,19 +5,21 @@ package org.xipki.ca.server.publisher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.pkix.ca.CertWithDbId;
+import org.xipki.ca.api.CertWithDbId;
+import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.CaUtil;
 import org.xipki.codec.Base64;
 import org.xipki.codec.util.Args;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.datasource.SqlUtil;
 import org.xipki.pkix.cert.CertRevocationInfo;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.misc.LogUtil;
 
 import java.math.BigInteger;
@@ -125,14 +127,23 @@ class OcspStoreQueryExecutor {
 
   private final AtomicInteger cachedIssuerId = new AtomicInteger(0);
 
-  OcspStoreQueryExecutor(DataSourceWrapper datasource, boolean publishGoodCerts)
+  OcspStoreQueryExecutor(
+      DataSourceWrapper datasource, CertFormat certFormat, boolean publishGoodCerts)
       throws DataAccessException, NoSuchAlgorithmException {
     this.datasource = Args.notNull(datasource, "datasource");
 
-    String error = CaUtil.checkCertFormat(datasource.getDbSchema(null),
-        "OCSP database " + datasource.name());
-    if (error != null) {
-      throw new DataAccessException(error);
+    String dbDesc = "OCSP database " + datasource.name();
+    CertFormat dbCertFormat;
+    try {
+      dbCertFormat = CaUtil.checkCertFormat(datasource.getDbSchema(null), dbDesc);
+    } catch (CaMgmtException e) {
+      throw new DataAccessException(e.getMessage(), e);
+    }
+
+    if (dbCertFormat != certFormat) {
+      throw new DataAccessException("the " + dbDesc + " has the certificate format "
+          + dbCertFormat + " (entry CERTFORMAT of the DBSCHEMA), but the CA issues " + certFormat
+          + " certificates");
     }
 
     this.issuerStore = initIssuerStore();
@@ -171,13 +182,13 @@ class OcspStoreQueryExecutor {
     }
   } // method initIssuerStore
 
-  void addCert(X509Cert issuer, CertWithDbId certificate, CertRevocationInfo revInfo)
+  void addCert(CertVariant issuer, CertWithDbId certificate, CertRevocationInfo revInfo)
       throws DataAccessException, OperationException {
     addOrUpdateCert(issuer, certificate, revInfo);
   }
 
   private void addOrUpdateCert(
-      X509Cert issuer, CertWithDbId certificate, CertRevocationInfo revInfo)
+      CertVariant issuer, CertWithDbId certificate, CertRevocationInfo revInfo)
       throws DataAccessException, OperationException {
     Args.notNull(issuer, "issuer");
 
@@ -202,8 +213,8 @@ class OcspStoreQueryExecutor {
     byte[] encodedCert = certificate.getEncodedCert();
     String certHash = certhashAlgo.base64Hash(encodedCert);
 
-    X509Cert cert = certificate.x509Cert();
-    String cuttedSubject = X509Util.cutText(certificate.subjectText(), maxX500nameLen);
+    CertVariant cert = certificate.cert();
+    String cuttedSubject = CertUtil.cutText(certificate.subjectText(), maxX500nameLen);
 
     PreparedStatement ps = datasource.prepareStatement(sql);
 
@@ -289,12 +300,12 @@ class OcspStoreQueryExecutor {
     }
   } // method updateRegisteredCert
 
-  void revokeCert(X509Cert caCert, CertWithDbId cert, CertRevocationInfo revInfo)
+  void revokeCert(CertVariant caCert, CertWithDbId cert, CertRevocationInfo revInfo)
       throws DataAccessException, OperationException {
     addOrUpdateCert(caCert, cert, revInfo);
   }
 
-  void unrevokeCert(X509Cert issuer, CertWithDbId cert) throws DataAccessException {
+  void unrevokeCert(CertVariant issuer, CertWithDbId cert) throws DataAccessException {
     Args.notNull(issuer, "issuer");
     Args.notNull(cert, "cert");
 
@@ -345,7 +356,7 @@ class OcspStoreQueryExecutor {
 
   } // method unrevokeCert
 
-  void removeCert(X509Cert issuer, CertWithDbId cert) throws DataAccessException {
+  void removeCert(CertVariant issuer, CertWithDbId cert) throws DataAccessException {
     Args.notNull(cert, "cert");
 
     Integer issuerId = issuerStore.getIdForCert(Args.notNull(issuer, "issuer").getEncoded());
@@ -367,7 +378,7 @@ class OcspStoreQueryExecutor {
     }
   } // method removeCert
 
-  void revokeCa(X509Cert caCert, CertRevocationInfo revInfo) throws DataAccessException {
+  void revokeCa(CertVariant caCert, CertRevocationInfo revInfo) throws DataAccessException {
     Args.notNull(revInfo, "revInfo");
 
     int issuerId = getIssuerId(Args.notNull(caCert, "caCert"));
@@ -385,7 +396,7 @@ class OcspStoreQueryExecutor {
     }
   } // method revokeCa
 
-  void unrevokeCa(X509Cert caCert) throws DataAccessException {
+  void unrevokeCa(CertVariant caCert) throws DataAccessException {
     int issuerId = getIssuerId(caCert);
     final String sql = "UPDATE ISSUER SET REV_INFO=? WHERE ID=?";
     PreparedStatement ps = datasource.prepareStatement(sql);
@@ -401,14 +412,14 @@ class OcspStoreQueryExecutor {
     }
   } // method unrevokeCa
 
-  private int getIssuerId(X509Cert issuerCert) {
+  private int getIssuerId(CertVariant issuerCert) {
     return Optional.ofNullable(
         issuerStore.getIdForCert(Args.notNull(issuerCert, "issuerCert").getEncoded()))
         .orElseThrow(() -> new IllegalStateException("could not find issuer, "
             + "please start XiPKI in master mode first the restart this XiPKI system"));
   }
 
-  void addIssuer(X509Cert issuerCert) throws DataAccessException {
+  void addIssuer(CertVariant issuerCert) throws DataAccessException {
     if (issuerStore.getIdForCert(issuerCert.getEncoded()) != null) {
       return;
     }

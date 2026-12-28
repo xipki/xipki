@@ -3,8 +3,8 @@
 
 package org.xipki.ca.server;
 
+import org.xipki.ca.api.CertWithDbId;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
-import org.xipki.pkix.ca.CertWithDbId;
 import org.xipki.ca.sdk.CaAuditConstants;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
@@ -157,13 +157,17 @@ public class RemoverModule extends CaModule implements Closeable {
     final long expiredAt = expiredAtTime.getEpochSecond();
 
     int sum = 0;
+    // Each certificate is tried only once: the ones which cannot be removed, e.g. since a
+    // publisher is not available, remain in the database and are retried by the next run.
+    long startId = 0;
     while (true) {
       List<SerialWithId> serials = certstore.getExpiredUnrevokedSerialNumbers(
-          caIdent, expiredAt, numEntries);
+          caIdent, startId, expiredAt, numEntries);
 
       if (CollectionUtil.isEmpty(serials)) {
         return sum;
       }
+      startId = serials.get(serials.size() - 1).id() + 1;
 
       for (SerialWithId serial : serials) {
         // do not delete CA's own certificate
@@ -183,7 +187,7 @@ public class RemoverModule extends CaModule implements Closeable {
         }
       } // end for
     } // end while (true)
-  } // method removeExpirtedCerts
+  } // method removeExpiredCerts0
 
   @Override
   public void close() {

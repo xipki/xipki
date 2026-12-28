@@ -17,12 +17,13 @@ import org.xipki.ca.api.profile.ctrl.PublicKeyControl;
 import org.xipki.ca.sdk.CertprofileInfoResponse;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
+import org.xipki.ca.server.CaInfo;
 import org.xipki.ca.server.IdentifiedCertprofile;
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.NameId;
 
@@ -139,6 +140,16 @@ class CertprofileManager {
       throw manager.logAndCreateException("unknown CA " + caName);
     }
 
+    // the landmarks covering a Merkle Tree certificate expire not before its notAfter
+    // (draft-ietf-plants-merkle-tree-certs section 6.4.1).
+    CaInfo caInfo = manager.caInfos.get(caName);
+    IdentifiedCertprofile profile = manager.certprofiles.get(profileName);
+    if (caInfo != null && caInfo.mtcControl() != null && profile != null
+        && profile.hasNoWellDefinedExpirationDate()) {
+      throw manager.logAndCreateException("Certprofile " + profileName + " has no "
+          + "well-defined expiration date, not allowed for the Merkle Tree CA " + caName);
+    }
+
     Set<CaProfileEntry> set = manager.caHasProfiles.get(caName);
     if (set == null) {
       set = new HashSet<>();
@@ -238,17 +249,18 @@ class CertprofileManager {
 
     List<String> requiredExtensionsInReq = new LinkedList<>();
     List<String> optionalExtensionsInReq = new LinkedList<>();
-    for (Asn1Oid type : extnControls.types()) {
+    for (ExtensionID type : extnControls.types()) {
       ExtensionControl extnCtrl = extnControls.getControl(type);
       TripleState inRequest = extnCtrl.inRequest();
       if (inRequest == null || inRequest == TripleState.forbidden) {
         continue;
       }
 
+      String oid = type.id().nonNullOid().getId();
       if (extnCtrl.isRequired() && inRequest == TripleState.required) {
-        requiredExtensionsInReq.add(type.getId());
+        requiredExtensionsInReq.add(oid);
       } else {
-        optionalExtensionsInReq.add(type.getId());
+        optionalExtensionsInReq.add(oid);
       }
     }
 
@@ -289,7 +301,8 @@ class CertprofileManager {
 
     try {
       Certprofile profile = manager.certprofileFactoryRegister.newCertprofile(type);
-      IdentifiedCertprofile identifiedCertprofile = new IdentifiedCertprofile(entry, profile);
+      IdentifiedCertprofile identifiedCertprofile =
+          new IdentifiedCertprofile(manager.getCertFormat(), entry, profile);
       try {
         CertprofileValidator.validate(profile);
       } catch (CertprofileException ex) {

@@ -5,24 +5,23 @@ package org.xipki.ca.server.mgmt;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.Extensions;
+import org.xipki.ca.api.ExtendedCertInfo;
+import org.xipki.ca.api.PublicCaInfo;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaProfileEntry;
 import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
+import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.CtlogControl;
-import org.xipki.pkix.ca.CertLevel;
 import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.CaEntry.CaSignerConf;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.sdk.CaAuditConstants;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
@@ -35,33 +34,34 @@ import org.xipki.ca.server.CertTemplateData;
 import org.xipki.ca.server.CtLogClient;
 import org.xipki.ca.server.CtLogPublicKeyFinder;
 import org.xipki.ca.server.IdentifiedCertprofile;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AttributeOIDs;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.ca.X509CertificateInfo;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.CsrVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
 import org.xipki.pkix.cert.KeyCertBytesPair;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.audit.AuditEvent;
+import org.xipki.util.exception.PkixException;
 import org.xipki.util.http.SslContextConf;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.NameId;
 
 import java.math.BigInteger;
+import java.security.cert.CertificateEncodingException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -277,14 +277,19 @@ class Ca2Manager {
       throw new CaMgmtException("CA named " + name + " exists");
     }
 
+    checkCrlControl(caEntry.base().crlControl());
+
     SecurityFactory securityFactory = manager.securityFactory;
     String origSignerConf = caEntry.signerConf();
-    String newSignerConf = CaUtil.canonicalizeSignerConf(origSignerConf, manager.basedir());
+    String newSignerConf = CaUtil.canonicalizeSignerConf(
+        withDefaultSignAlgo(securityFactory, caEntry.base().signerType(), origSignerConf),
+        manager.basedir());
     if (!origSignerConf.equals(newSignerConf)) {
       caEntry.setSignerConf(newSignerConf);
     }
 
     BaseCaInfo base = caEntry.base();
+    checkExtraControl(base.extraControl());
 
     try {
       List<CaSignerConf> signerConfs = CaEntry.splitCaSignerConfs(caEntry.signerConf());
@@ -310,9 +315,17 @@ class Ca2Manager {
     }
 
     manager.caConfStore.addCa(caEntry);
-    certstore.addCa(caEntry.ident(), caEntry.cert().x509Cert(), base.revocationInfo());
+    certstore.addCa(caEntry.ident(), caEntry.cert(), base.revocationInfo());
     createAndStartCA(name);
   } // method addCa
+
+  private void checkCrlControl(CrlControl control) throws CaMgmtException {
+    try {
+      CaUtil.checkCrlControl(manager.certFormat, control);
+    } catch (InvalidConfException ex) {
+      throw new CaMgmtException(ex.getMessage(), ex);
+    }
+  }
 
   void changeCa(ChangeCaEntry entry) throws CaMgmtException {
     assertMasterMode();
@@ -323,13 +336,70 @@ class Ca2Manager {
       throw new CaMgmtException("Unknown CA " + name);
     }
 
+    String crlControl = entry.crlControl();
+    if (crlControl != null && !CaManager.NULL.equalsIgnoreCase(crlControl)) {
+      try {
+        checkCrlControl(new CrlControl(crlControl));
+      } catch (InvalidConfException ex) {
+        throw new CaMgmtException(ex.getMessage(), ex);
+      }
+    }
+
     entry.ident().setId(ident.id());
+
+    String extraControl = entry.extraControl();
+    if (extraControl != null && !CaManager.NULL.equalsIgnoreCase(extraControl)) {
+      checkExtraControl(new ConfPairs(extraControl));
+    }
+
+    byte[] encodedCert = entry.encodedCert();
+    CertVariant newCert = null;
+    if (encodedCert != null) {
+      newCert = CaUtil.parseCert(encodedCert);
+
+      // the certificates are in the certstore, which may be another database than the caconf
+      long numCerts;
+      try {
+        numCerts = manager.certstore.getCountOfCerts(ident, false);
+      } catch (OperationException ex) {
+        throw new CaMgmtException(ex);
+      }
+
+      if (numCerts > 0) {
+        throw new CaMgmtException("Cannot change certificate of CA which has issued certificates");
+      }
+    }
 
     CaInfo caInfo0 = manager.caInfos.get(name);
     manager.caConfStore.changeCa(entry, caInfo0.caEntry().base(), manager.securityFactory);
+    if (newCert != null) {
+      // Both databases should have the same certificate. If the certstore could not be
+      // changed, the start of the CA (DbCertStore.addCa) takes the certificate of the caconf,
+      // since the CA has no issued certificates.
+      try {
+        manager.certstore.changeCaCert(ident, newCert);
+      } catch (CaMgmtException ex) {
+        LogUtil.error(LOG, ex, "could not change the certificate of CA " + name
+            + " in the certstore, it will be changed at the start of the CA");
+      }
+    }
 
     createAndStartCA(name);
   } // method changeCa
+
+  /**
+   * Checks the extraControl of a CA, e.g. the SubjectAltName of the CA.
+   * @param extraControl the extraControl, may be {@code null}.
+   * @throws CaMgmtException if the extraControl is invalid.
+   */
+  private void checkExtraControl(ConfPairs extraControl) throws CaMgmtException {
+    try {
+      PublicCaInfo.parseSubjectAltName(manager.certFormat, extraControl);
+    } catch (PkixException ex) {
+      throw new CaMgmtException("invalid extraControl "
+          + PublicCaInfo.EXTRA_CONTROL_SAN + ": " + ex.getMessage(), ex);
+    }
+  }
 
   private void createAndStartCA(String caName) throws CaMgmtException {
     if (createCa(caName)) {
@@ -431,7 +501,7 @@ class Ca2Manager {
     Args.notNull(revocationInfo, "revocationInfo");
 
     if (!manager.cas.containsKey(caName)) {
-      throw new CaMgmtException("unkown CA " + caName);
+      throw new CaMgmtException("unknown CA " + caName);
     }
 
     LOG.info("revoking CA '{}'", caName);
@@ -481,6 +551,35 @@ class Ca2Manager {
     CaManagerImpl.auditLogPciEvent(true, "UNREVOKE CA " + caName);
   } // method unrevokeCa
 
+  /**
+   * Adds the default signature algorithm of the key if the signer configuration has none, as the
+   * signer itself does (e.g. SHA256withECDSA for a P-256 key). The CA configuration requires it.
+   */
+  private static String withDefaultSignAlgo(
+      SecurityFactory securityFactory, String signerType, String signerConf)
+      throws CaMgmtException {
+    ConfPairs pairs = new ConfPairs(signerConf);
+    if (pairs.value(SignerConf.name_algo) != null) {
+      return signerConf;
+    }
+
+    ConcurrentSigner signer;
+    try {
+      signer = securityFactory.createSigner(
+          signerType, new SignerConf(signerConf), (CertVariant[]) null);
+    } catch (Exception ex) {
+      throw new CaMgmtException("could not determine the signature algorithm of the CA key: "
+          + ex.getMessage(), ex);
+    }
+
+    try {
+      pairs.putPair(SignerConf.name_algo, signer.algorithm().jceName());
+      return pairs.getEncoded();
+    } finally {
+      signer.close();
+    }
+  } // method withDefaultSignAlgo
+
   Ca getCaInstance(String caName) throws CaMgmtException {
     caName = Args.toNonBlankLower(caName, "caName");
     Ca ca = manager.cas.get(caName);
@@ -490,8 +589,8 @@ class Ca2Manager {
     return ca;
   } // method getCaInstance
 
-  X509Cert generateRootCa(
-      CaEntry caEntry, String profileName, String subject,
+  CertVariant generateRootCa(
+      CaEntry caEntry, String profileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter, CertStore certstore)
       throws CaMgmtException {
     assertMasterModeAndSetuped();
@@ -508,11 +607,18 @@ class Ca2Manager {
       throw new CaMgmtException("unknown certprofile " + profileName);
     }
 
-    X509Cert caCert;
+    checkExtraControl(base.extraControl());
+
+    caEntry.setSignerConf(
+        withDefaultSignAlgo(manager.securityFactory, base.signerType(), caEntry.signerConf()));
+
+    CertVariant caCert;
     try {
-      caCert = SelfSignedCertBuilder.generateSelfSigned(manager.securityFactory,
+      caCert = SelfSignedCertBuilder.generateSelfSigned(
+          manager.certFormat, manager.securityFactory,
           base.signerType(), caEntry.signerConf(), certprofile,
-          subject, serialNumber, notBefore, notAfter);
+          subject, subjectAltNames, base.caUris(), base.extraControl(),
+          serialNumber, notBefore, notAfter, base.mtcControl());
     } catch (OperationException | InvalidConfException ex) {
       throw new CaMgmtException(ex.getClass().getName() + ": " + ex.getMessage(), ex);
     }
@@ -528,12 +634,12 @@ class Ca2Manager {
 
     CaEntry entry = caEntry.copy();
     entry.setSignerConf(signerConf);
-    entry.setCert(CertVariant.ofX509(caCert));
+    entry.setCert(caCert);
     addCa(entry, certstore);
     return caCert;
   }
 
-  X509Cert generateCrossCertificate(
+  CertVariant generateCrossCertificate(
       String caName, String profileName, byte[] encodedCsr, byte[] encodedTargetCert,
       Instant notBefore, Instant notAfter) throws CaMgmtException {
     caName = Args.toNonBlankLower(caName, "caName");
@@ -552,28 +658,28 @@ class Ca2Manager {
     }
 
     Ca ca = getCaInstance(caName);
-    CertificationRequest csr;
+    CsrVariant csr;
     try {
-      csr = X509Util.parseCsr(encodedCsr);
+      csr = CertUtil.parseCsr(encodedCsr);
     } catch (Exception ex) {
       throw new CaMgmtException("invalid CSR request. ERROR: " + ex.getMessage());
     }
 
-    Certificate targetCert;
+    CertVariant targetCert;
     try {
-      targetCert = Certificate.fromEncoded(encodedTargetCert);
-      X509Util.assertCsrAndCertMatch(csr, targetCert, true);
-    } catch (XiSecurityException | CodecException ex) {
+      targetCert = CertUtil.parseCert(encodedTargetCert);
+      CertUtil.assertCsrAndCertMatch(csr, targetCert, true);
+    } catch (XiSecurityException | CertificateEncodingException ex) {
       throw new CaMgmtException(ex.getMessage());
     }
 
-    if (!manager.securityFactory().verifyPop(CsrVariant.ofX509(csr), null, null, null)) {
+    if (!manager.securityFactory().verifyPop(csr, null, null)) {
       throw new CaMgmtException("could not validate POP for the CSR");
     }
 
-    Extensions extensions = targetCert.getTBSCertificate().getExtensions();
-    X500Name subject = targetCert.getSubject();
-    SubjectPublicKeyInfo publicKeyInfo = targetCert.getSubjectPublicKeyInfo();
+    ExtensionsVariant extensions = targetCert.getExtensions();
+    NameVariant subject = targetCert.subject();
+    SubjectPublicKeyInfoVariant publicKeyInfo = targetCert.subjectPublicKeyInfo();
 
     if (notBefore != null) {
       Instant now = Instant.now();
@@ -600,14 +706,14 @@ class Ca2Manager {
         publicKeyInfo, notBefore, notAfter, extensions, profileName);
     certTemplateData.setForCrossCert(true);
 
-    X509CertificateInfo certInfo;
+    ExtendedCertInfo certInfo;
     try {
       certInfo = ca.generateCert(manager.byCaRequestor, certTemplateData, null);
     } catch (OperationException ex) {
       throw new CaMgmtException(ex.getMessage(), ex);
     }
 
-    return certInfo.cert().x509Cert();
+    return certInfo.cert().cert();
   }
 
   KeyCertBytesPair generateKeyCert(
@@ -620,12 +726,12 @@ class Ca2Manager {
     event.addEventType("CAMGMT_GEN_KEYCERT");
 
     Ca ca = getCaInstance(caName);
-    X500Name x500Subject = new X500Name(subject);
+    NameVariant subjectObj = NameVariant.of(manager.certFormat, subject);
 
     CertTemplateData certTemplateData = new CertTemplateData(
-        x500Subject, null, notBefore, notAfter, null, profileName, BigInteger.ONE, true);
+        subjectObj, null, notBefore, notAfter, null, profileName, BigInteger.ONE, true);
 
-    X509CertificateInfo certInfo;
+    ExtendedCertInfo certInfo;
     try {
       certInfo = ca.generateCert(manager.byCaRequestor, certTemplateData, null);
     } catch (OperationException ex) {
@@ -636,7 +742,7 @@ class Ca2Manager {
         certInfo.cert().getEncodedCert());
   }
 
-  X509Cert generateCertificate(
+  CertVariant generateCertificate(
       String caName, String profileName, byte[] encodedCsr, Instant notBefore, Instant notAfter)
       throws CaMgmtException {
     profileName = Args.toNonBlankLower(profileName, "profileName");
@@ -646,39 +752,32 @@ class Ca2Manager {
     event.addEventType("CAMGMT_GEN_CERT");
 
     Ca ca = getCaInstance(caName);
-    CertificationRequest csr;
+    CsrVariant csr;
     try {
-      csr = X509Util.parseCsr(encodedCsr);
+      csr = CertUtil.parseCsr(encodedCsr);
     } catch (Exception ex) {
       throw new CaMgmtException("invalid CSR request. ERROR: " + ex.getMessage(), ex);
     }
 
-    if (!manager.securityFactory().verifyPop(CsrVariant.ofX509(csr), null, null, null)) {
+    if (!manager.securityFactory().verifyPop(csr, null, null)) {
       throw new CaMgmtException("could not validate POP for the CSR");
     }
 
-    Extensions extensions = null;
-    Attribute.Set0 attrs = csr.getAttributes();
-    for (Attribute attr : attrs) {
-      if (AttributeOIDs.pkcs9_at_extensionRequest.equals(attr.getAttrType())) {
-        extensions = attr.getExtensionRequest();
-      }
-    }
-
-    X500Name subject = csr.getSubject();
-    SubjectPublicKeyInfo publicKeyInfo = csr.getSubjectPKInfo();
+    ExtensionsVariant extensions = csr.extensionRequest();
+    NameVariant subject = csr.subject();
+    SubjectPublicKeyInfoVariant publicKeyInfo = csr.subjectPKInfo();
 
     CertTemplateData certTemplateData = new CertTemplateData(subject,
         publicKeyInfo, notBefore, notAfter, extensions, profileName);
 
-    X509CertificateInfo certInfo;
+    ExtendedCertInfo certInfo;
     try {
       certInfo = ca.generateCert(manager.byCaRequestor, certTemplateData, null);
     } catch (OperationException ex) {
       throw new CaMgmtException(ex.getMessage(), ex);
     }
 
-    return certInfo.cert().x509Cert();
+    return certInfo.cert().cert();
   } // method generateCertificate
 
   void revokeCertificate(
@@ -727,7 +826,7 @@ class Ca2Manager {
     }
   } // method removeCertificate
 
-  X509Crl generateCrlOnDemand(String caName) throws CaMgmtException {
+  CrlVariant generateCrlOnDemand(String caName) throws CaMgmtException {
     assertMasterModeAndSetuped();
 
     Ca ca = getCaInstance(caName);
@@ -738,10 +837,10 @@ class Ca2Manager {
     }
   } // method generateCrlOnDemand
 
-  X509Crl getCrl(String caName, Long crlNumber) throws CaMgmtException {
+  CrlVariant getCrl(String caName, Long crlNumber) throws CaMgmtException {
     Ca ca = getCaInstance(caName);
     try {
-      X509Crl crl = ca.getCrl(manager.byCaRequestor, crlNumber);
+      CrlVariant crl = ca.getCrl(manager.byCaRequestor, crlNumber);
       if (crl == null) {
         LOG.warn("found no CRL for CA {} and crlNumber {}", caName, crlNumber);
       }
@@ -751,11 +850,11 @@ class Ca2Manager {
     }
   } // method getCrl
 
-  X509Crl getCurrentCrl(String caName) throws CaMgmtException {
+  CrlVariant getCurrentCrl(String caName) throws CaMgmtException {
     caName = Args.toNonBlankLower(caName, "caName");
     Ca ca = getCaInstance(caName);
     try {
-      X509Crl crl = ca.getCurrentCrl(manager.byCaRequestor);
+      CrlVariant crl = ca.getCurrentCrl(manager.byCaRequestor);
       if (crl == null) {
         LOG.warn("found no CRL for CA {}", caName);
       }
@@ -775,7 +874,8 @@ class Ca2Manager {
     }
   } // method getCert
 
-  CertWithRevocationInfo getCert(X500Name issuer, BigInteger serialNumber) throws CaMgmtException {
+  CertWithRevocationInfo getCert(NameVariant issuer, BigInteger serialNumber)
+      throws CaMgmtException {
     Args.notNull(issuer, "issuer");
     Args.notNull(serialNumber, "serialNumber");
 
@@ -801,7 +901,7 @@ class Ca2Manager {
   } // method getCert
 
   List<CertListInfo> listCertificates(
-      String caName, X500Name subjectPattern, Instant validFrom,
+      String caName, String subjectPattern, Instant validFrom,
       Instant validTo, CertListOrderBy orderBy, int numEntries) throws CaMgmtException {
     Args.range(numEntries, "numEntries", 1, 1000);
     Ca ca = getCaInstance(caName);

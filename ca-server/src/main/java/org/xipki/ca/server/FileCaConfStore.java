@@ -21,6 +21,7 @@ import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
 import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.CertprofileException;
+import org.xipki.ca.api.profile.ctrl.CaUris;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.mgmt.CaProfileIdAliases;
@@ -32,16 +33,14 @@ import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.ca.CaUris;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.FileOrValue;
 import org.xipki.util.misc.CollectionUtil;
@@ -51,7 +50,6 @@ import org.xipki.util.misc.NameId;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -81,6 +79,8 @@ public class FileCaConfStore implements CaConfStore {
   private final Map<String, String> dbSchemas;
 
   private final int dbSchemaversion = 9;
+
+  private final CertFormat certFormat;
 
   private final List<String> caNames;
 
@@ -143,6 +143,9 @@ public class FileCaConfStore implements CaConfStore {
     }
 
     CaConfType.CaSystem root = mergeConfs(confFiles, basedir);
+    String str = root.dbSchemas().get("CERTFORMAT");
+    certFormat = StringUtil.isBlank(str) ? CertFormat.X509
+        : CaUtil.checkCertFormat(root.dbSchemas(), "the CA configuration files");
 
     //-- make sure all names, IDs are unique
     Map<String, Integer> profileNameIdMap = assertNameIdUnique(root.profiles(), "profile");
@@ -214,7 +217,7 @@ public class FileCaConfStore implements CaConfStore {
         localProfileNames.add(entry.profileName());
         for (String alias : entry.profileAliases()) {
           if (localProfileNames.contains(alias)) {
-            throw new InvalidConfException("duplicated cerprofile alias " + alias);
+            throw new InvalidConfException("duplicated certprofile alias " + alias);
           }
           localProfileNames.add(alias);
         }
@@ -222,7 +225,7 @@ public class FileCaConfStore implements CaConfStore {
 
       CaConfType.CaInfo caInfo = ca.caInfo();
       if (caInfo != null) {
-        // CRL signner
+        // CRL signer
         BaseCaInfo base = caInfo.base();
         String tname = base.crlSignerName();
         if (tname != null && !signerNames.contains(tname)) {
@@ -452,10 +455,10 @@ public class FileCaConfStore implements CaConfStore {
 
       // check if the certificate has been generated before.
       File certFile = new File(baseDir, "generated-rootcerts/" + ident.name() + ".pem");
-      X509Cert cert;
+      CertVariant cert;
       if (certFile.exists()) {
         try {
-          cert = X509Util.parseCert(certFile);
+          cert = CertUtil.parseCert(certFile);
         } catch (CertificateException e) {
           throw new CaMgmtException("error parsing certificate " + certFile.getPath());
         }
@@ -480,8 +483,8 @@ public class FileCaConfStore implements CaConfStore {
           }
         }
 
-        CaConf.GenSelfIssued genSelfIssued = new CaConf.GenSelfIssued(
-            gsi.profile(), gsi.subject(), gsi.serialNumber(), notBefore, notAfter);
+        CaConf.GenSelfIssued genSelfIssued = new CaConf.GenSelfIssued(gsi.profile(),
+            gsi.subject(), gsi.subjectAltNames(), gsi.serialNumber(), notBefore, notAfter);
 
         IdentifiedCertprofile certprofile;
         try {
@@ -489,8 +492,8 @@ public class FileCaConfStore implements CaConfStore {
           Certprofile certprofile0 = certprofileFactoryRegister.newCertprofile(
               certprofileConfEntry.type());
 
-          certprofile0.initialize(certprofileConfEntry.conf());
-          certprofile = new IdentifiedCertprofile(certprofileConfEntry, certprofile0);
+          certprofile0.initialize(certFormat, certprofileConfEntry.conf());
+          certprofile = new IdentifiedCertprofile(certFormat, certprofileConfEntry, certprofile0);
         } catch (GenerationException | CertprofileException | RuntimeException ex) {
           throw new CaMgmtException("error initializing certprofile " + gsi.profile());
         }
@@ -498,16 +501,18 @@ public class FileCaConfStore implements CaConfStore {
         String signerConf = getValue(ci.signerConf(), baseDir);
 
         try {
-          cert = SelfSignedCertBuilder.generateSelfSigned(securityFactory,
+          cert = SelfSignedCertBuilder.generateSelfSigned(
+              certFormat, securityFactory,
               ci.base().signerType(), signerConf, certprofile,
-              genSelfIssued.subject(), genSelfIssued.serialNumber(),
-              genSelfIssued.notBefore(), genSelfIssued.notAfter());
+              genSelfIssued.subject(), genSelfIssued.subjectAltNames(),
+              ci.base().caUris(), ci.base().extraControl(), genSelfIssued.serialNumber(),
+              genSelfIssued.notBefore(), genSelfIssued.notAfter(), ci.base().mtcControl());
         } catch (OperationException ex) {
           throw new CaMgmtException(ex.getClass().getName() + ": " + ex.getMessage(), ex);
         }
 
         // save the binary, and replace the configuration file.
-        IoUtil.save(certFile, X509Util.toPemCert(cert).getBytes(StandardCharsets.UTF_8));
+        IoUtil.save(certFile, cert.pemEncode());
       }
 
       ci.setCert(FileOrBinary.ofBinary(cert.getEncoded()));
@@ -519,12 +524,12 @@ public class FileCaConfStore implements CaConfStore {
       caEntry.base().setCaUris(CaUris.EMPTY_INSTANCE);
     }
 
-    X509Cert caCert;
+    CertVariant caCert;
 
     if (ci.cert() != null) {
       byte[] bytes = getBinary(ci.cert(), baseDir);
       try {
-        caCert = X509Util.parseCert(bytes);
+        caCert = CertUtil.parseCert(bytes);
       } catch (CertificateException ex) {
         throw new InvalidConfException("invalid certificate of CA " + ident, ex);
       }
@@ -538,7 +543,7 @@ public class FileCaConfStore implements CaConfStore {
         ConcurrentSigner signer = securityFactory.createSigner(
             ci.base().signerType(), signerConf, (CertVariant) null);
         try {
-          caCert = signer.cert().x509Cert();
+          caCert = signer.cert();
         } finally {
           signer.close();
         }
@@ -547,7 +552,7 @@ public class FileCaConfStore implements CaConfStore {
       }
     }
 
-    caEntry.setCert(CertVariant.ofX509(caCert));
+    caEntry.setCert(caCert);
 
     // certchain
     if (CollectionUtil.isNotEmpty(ci.getCertchain())) {
@@ -568,6 +573,7 @@ public class FileCaConfStore implements CaConfStore {
     if (base.crlControl() != null && !base.isSaveCert()) {
       throw new InvalidConfException("crlControl shall be null, since saveCert=true");
     }
+    CaUtil.checkCrlControl(certFormat, base.crlControl());
 
     return caEntry;
   }
@@ -648,8 +654,10 @@ public class FileCaConfStore implements CaConfStore {
           if (dbSchemas.containsKey(name)) {
             if (!CompareUtil.equals(dbSchemas.get(name), entry.getValue())) {
               throw new InvalidConfException("Duplicated DbSchema '" +
-                  name + "' but with differnt values");
+                  name + "' but with different values");
             }
+          } else {
+            dbSchemas.put(name, entry.getValue());
           }
         }
       }
@@ -997,6 +1005,11 @@ public class FileCaConfStore implements CaConfStore {
   @Override
   public int getDbSchemaVersion() {
     return dbSchemaversion;
+  }
+
+  @Override
+  public CertFormat getCertFormat() {
+    return certFormat;
   }
 
   @Override

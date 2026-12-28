@@ -3,16 +3,17 @@
 
 package org.xipki.ca.server;
 
-import org.xipki.pkix.ca.CertWithDbId;
+import org.xipki.ca.api.CertWithDbId;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.api.publisher.CertPublisher;
 import org.xipki.ca.api.publisher.CertPublisherException;
 import org.xipki.codec.util.Args;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataSourceMap;
-import org.xipki.pkix.ca.X509CertificateInfo;
 import org.xipki.pkix.cert.CertRevocationInfo;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.util.misc.NameId;
 
 import java.io.Closeable;
@@ -33,24 +34,25 @@ public class IdentifiedCertPublisher implements Closeable {
     this.certPublisher = Args.notNull(certPublisher, "certPublisher");
   }
 
-  public void initialize(DataSourceMap datasourceConfs) throws CertPublisherException {
-    certPublisher.initialize(entry.conf(), datasourceConfs);
+  public void initialize(CertFormat certFormat, DataSourceMap datasourceConfs)
+      throws CertPublisherException {
+    certPublisher.initialize(certFormat, entry.conf(), datasourceConfs);
   }
 
-  public boolean caAdded(X509Cert caCert) {
+  public boolean caAdded(CertVariant caCert) {
     return certPublisher.caAdded(caCert);
   }
 
-  public boolean certificateAdded(X509CertificateInfo certInfo) {
+  public boolean certificateAdded(ExtendedCertInfo certInfo) {
     return certPublisher.certificateAdded(certInfo);
   }
 
   public boolean certificateRevoked(
-      X509Cert caCert, CertWithDbId cert, String certprofile, CertRevocationInfo revInfo) {
+      CertVariant caCert, CertWithDbId cert, String certprofile, CertRevocationInfo revInfo) {
     return certPublisher.certificateRevoked(caCert, cert, certprofile, revInfo);
   }
 
-  public boolean crlAdded(X509Cert caCert, X509Crl crl) {
+  public boolean crlAdded(CertVariant caCert, CrlVariant crl) {
     return certPublisher.crlAdded(caCert, crl);
   }
 
@@ -66,19 +68,19 @@ public class IdentifiedCertPublisher implements Closeable {
     return certPublisher.isHealthy();
   }
 
-  public boolean caRevoked(X509Cert caCert, CertRevocationInfo revocationInfo) {
+  public boolean caRevoked(CertVariant caCert, CertRevocationInfo revocationInfo) {
     return certPublisher.caRevoked(caCert, revocationInfo);
   }
 
-  public boolean caUnrevoked(X509Cert caCert) {
+  public boolean caUnrevoked(CertVariant caCert) {
     return certPublisher.caUnrevoked(caCert);
   }
 
-  public boolean certificateUnrevoked(X509Cert caCert, CertWithDbId cert) {
+  public boolean certificateUnrevoked(CertVariant caCert, CertWithDbId cert) {
     return certPublisher.certificateUnrevoked(caCert, cert);
   }
 
-  public boolean certificateRemoved(X509Cert caCert, CertWithDbId cert) {
+  public boolean certificateRemoved(CertVariant caCert, CertWithDbId cert) {
     return certPublisher.certificateRemoved(caCert, cert);
   }
 

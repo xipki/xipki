@@ -5,13 +5,13 @@ package org.xipki.ca.sdk;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.c509.name.C509Name;
+import org.xipki.codec.crypto.EmbedCertsMode;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.crypto.EmbedCertsMode;
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.pkix.cert.KeyCertBytesPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.util.http.HttpRespContent;
 import org.xipki.util.http.SslContextConf;
 import org.xipki.util.http.XiHttpClient;
@@ -22,7 +22,6 @@ import javax.net.ssl.SSLSocketFactory;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.time.Instant;
-import java.util.Optional;
 
 import static org.xipki.ca.sdk.SdkConstants.*;
 
@@ -42,6 +41,12 @@ public class SdkClient {
   private final XiHttpClient client;
 
   private boolean logReqResp = false;
+
+  /**
+   * Whether the server supports the command {@code cacert_hash}, false after the first answer of
+   * a server that does not.
+   */
+  private volatile boolean cacertHashSupported = true;
 
   public SdkClient(SdkClientConf conf) throws GenerationException {
     this(conf, null);
@@ -137,6 +142,43 @@ public class SdkClient {
     }
     byte[][] certs = resp.certificates();
     return certs == null || certs.length == 0 ? null : certs[0];
+  }
+
+  /**
+   * Returns the hash value of the encoded certificate of the given CA, e.g. the SHA-1
+   * fingerprint used as {@code ca-sha1} to identify the CA.
+   * @param hashAlgo the hash algorithm.
+   * @param caName the CA name.
+   * @return the hash value, {@code null} if the CA has no certificate.
+   * @throws SdkErrorResponseException if the certificate could not be retrieved.
+   */
+  public byte[] getHash(HashAlgo hashAlgo, String caName) throws SdkErrorResponseException {
+    if (cacertHashSupported) {
+      try {
+        byte[] respBytes = send(caName, CMD_cacert_hash,
+            new CaCertHashRequest(hashAlgo.oid().getId()));
+        return PayloadResponse.decode(respBytes).payload();
+      } catch (CodecException e) {
+        throw new SdkErrorResponseException(ErrorCode.CLIENT_RESPONSE_DECODE_ERROR,
+            e.getMessage());
+      } catch (SdkErrorResponseException e) {
+        ErrorResponse error = e.errorResponse();
+        if (error == null || error.code() != ErrorCode.PATH_NOT_FOUND) {
+          throw e;
+        }
+        // either the CA is unknown, or the server does not support the command (CA server
+        // before 7.0.0): get the certificate.
+      }
+    }
+
+    byte[] cert = cacert(caName);
+    if (cacertHashSupported) {
+      // the CA is known: the server does not support the command.
+      LOG.info("the CA server does not support the command {}, use {}",
+          CMD_cacert_hash, CMD_cacert);
+      cacertHashSupported = false;
+    }
+    return cert == null ? null : hashAlgo.hash(cert);
   }
 
   public byte[][] cacerts(String ca) throws SdkErrorResponseException {
@@ -249,26 +291,26 @@ public class SdkClient {
 
   private byte[] enrollCert0(String func, String cmd, String ca, EnrollCertsRequest.Entry reqEntry)
       throws SdkErrorResponseException {
-    EnrollCertsRequest req = new EnrollCertsRequest();
-    req.setCaCertMode(EmbedCertsMode.NONE);
-    req.setEntries(new EnrollCertsRequest.Entry[]{reqEntry});
-
-    byte[] respBytes = send(ca, cmd, req);
-    EnrollOrPollCertsResponse resp;
-    try {
-      resp = EnrollOrPollCertsResponse.decode(respBytes);
-    } catch (CodecException e) {
-      throw new SdkErrorResponseException(ErrorCode.CLIENT_RESPONSE_DECODE_ERROR, e.getMessage());
+    EnrollOrPollCertsResponse.Entry rEntry = enrollOne(cmd, ca, reqEntry);
+    if (rEntry.cert() == null) {
+      throw new SdkErrorResponseException(ErrorCode.SYSTEM_FAILURE, "error " + func);
     }
-
-    EnrollOrPollCertsResponse.Entry rEntry = resp.entries()[0];
-    assertNoError(rEntry);
-    return Optional.ofNullable(rEntry.cert()).orElseThrow(() ->
-        new SdkErrorResponseException(ErrorCode.SYSTEM_FAILURE, "error " + func));
+    return rEntry.cert();
   }
 
   private KeyCertBytesPair enrollCertCaGenKeypair0(
       String func, String cmd, String ca, EnrollCertsRequest.Entry reqEntry)
+      throws SdkErrorResponseException {
+    EnrollOrPollCertsResponse.Entry rEntry = enrollOne(cmd, ca, reqEntry);
+    if (rEntry.cert() == null || rEntry.privateKey() == null) {
+      throw new SdkErrorResponseException(ErrorCode.SYSTEM_FAILURE, "error " + func);
+    }
+    return new KeyCertBytesPair(rEntry.privateKey(), rEntry.cert());
+  }
+
+  /** Sends an enrollment request with one entry and returns the response entry without error. */
+  private EnrollOrPollCertsResponse.Entry enrollOne(
+      String cmd, String ca, EnrollCertsRequest.Entry reqEntry)
       throws SdkErrorResponseException {
     EnrollCertsRequest req = new EnrollCertsRequest();
     req.setCaCertMode(EmbedCertsMode.NONE);
@@ -284,10 +326,7 @@ public class SdkClient {
 
     EnrollOrPollCertsResponse.Entry rEntry = resp.entries()[0];
     assertNoError(rEntry);
-    if (rEntry.cert() == null || rEntry.privateKey() == null) {
-      throw new SdkErrorResponseException(ErrorCode.SYSTEM_FAILURE, "error " + func);
-    }
-    return new KeyCertBytesPair(rEntry.privateKey(), rEntry.cert());
+    return rEntry;
   }
 
   /** Throws the error of the CA for this entry, with its code and message. */
@@ -313,7 +352,7 @@ public class SdkClient {
     return enrollCert0("enrollCert", CMD_enroll, ca, reqEntry);
   }
 
-  public KeyCertBytesPair enrollCertCaGenKeypair(String ca, String certprofile, String subject)
+  public KeyCertBytesPair enrollCertCaGenKeypair(String ca, String certprofile, NameVariant subject)
       throws SdkErrorResponseException {
     EnrollCertsRequest.Entry reqEntry = new EnrollCertsRequest.Entry();
     reqEntry.setSubject(new NameType(subject));
@@ -321,22 +360,12 @@ public class SdkClient {
     return enrollCertCaGenKeypair0("enrollCertCaGenKeypair", CMD_enroll, ca, reqEntry);
   }
 
-  private static NameType toNameType(X500Name name) {
-    return name == null ? null : new NameType(name);
-  }
-
-  private static NameType toNameType(C509Name name) {
+  private static NameType toNameType(NameVariant name) {
     return name == null ? null : new NameType(name);
   }
 
   public byte[] reenrollCert(
-      String ca, String certprofile, byte[] p10Req, X500Name oldCertIssuer,
-      BigInteger oldCertSerialNumber) throws SdkErrorResponseException {
-    return reenrollCert(ca, certprofile, p10Req, toNameType(oldCertIssuer), oldCertSerialNumber);
-  }
-
-  public byte[] reenrollCert(
-      String ca, String certprofile, byte[] p10Req, C509Name oldCertIssuer,
+      String ca, String certprofile, byte[] p10Req, NameVariant oldCertIssuer,
       BigInteger oldCertSerialNumber) throws SdkErrorResponseException {
     return reenrollCert(ca, certprofile, p10Req, toNameType(oldCertIssuer), oldCertSerialNumber);
   }
@@ -354,27 +383,13 @@ public class SdkClient {
   }
 
   public KeyCertBytesPair reenrollCertCaGenKeypair(
-      String ca, String certprofile, X500Name subject, String oldCertIssuer,
-      BigInteger oldCertSerialNumber) throws SdkErrorResponseException {
-    return reenrollCertCaGenKeypair(ca, certprofile, toNameType(subject), oldCertIssuer,
-        oldCertSerialNumber);
-  }
-
-  public KeyCertBytesPair reenrollCertCaGenKeypair(
-      String ca, String certprofile, C509Name subject, String oldCertIssuer,
-      BigInteger oldCertSerialNumber) throws SdkErrorResponseException {
-    return reenrollCertCaGenKeypair(ca, certprofile, toNameType(subject), oldCertIssuer,
-        oldCertSerialNumber);
-  }
-
-  private KeyCertBytesPair reenrollCertCaGenKeypair(
-      String ca, String certprofile, NameType subject, String oldCertIssuer,
+      String ca, String certprofile, NameVariant subject, NameVariant oldCertIssuer,
       BigInteger oldCertSerialNumber) throws SdkErrorResponseException {
     EnrollCertsRequest.Entry reqEntry = new EnrollCertsRequest.Entry();
     reqEntry.setCertprofile(certprofile);
-    reqEntry.setSubject(subject);
+    reqEntry.setSubject(toNameType(subject));
     OldCertInfo oldCertInfo = new OldCertInfo(false,
-        new OldCertInfo.ByIssuerAndSerial(new NameType(oldCertIssuer), oldCertSerialNumber));
+        new OldCertInfo.ByIssuerAndSerial(toNameType(oldCertIssuer), oldCertSerialNumber));
     reqEntry.setOldCertInfo(oldCertInfo);
     return enrollCertCaGenKeypair0("reenrollCertCaGenKeypair", CMD_reenroll, ca, reqEntry);
   }
@@ -475,14 +490,31 @@ public class SdkClient {
     }
   }
 
-  public byte[] getCert(String caName, X500Name issuer, BigInteger serialNumber)
+  public byte[] getCert(String caName, NameVariant issuer, BigInteger serialNumber)
       throws SdkErrorResponseException {
     return getCert(caName, toNameType(issuer), serialNumber);
   }
 
-  public byte[] getCert(String caName, C509Name issuer, BigInteger serialNumber)
+  /**
+   * Gets the landmark-relative Merkle Tree Certificate
+   * (draft-ietf-plants-merkle-tree-certs, section 6.3) of a standalone one.
+   *
+   * @param caName name of the CA.
+   * @param issuer issuer of the certificate.
+   * @param serialNumber serial number of the certificate.
+   * @return the response, its certificate is {@code null} if not yet available.
+   * @throws SdkErrorResponseException if error occurs.
+   */
+  public MtcCertResponse getMtcLandmarkCert(String caName, NameVariant issuer,
+                                            BigInteger serialNumber)
       throws SdkErrorResponseException {
-    return getCert(caName, toNameType(issuer), serialNumber);
+    GetCertRequest req = new GetCertRequest(serialNumber, toNameType(issuer));
+    byte[] respBytes = send(caName, CMD_get_mtc_cert, req);
+    try {
+      return MtcCertResponse.decode(respBytes);
+    } catch (CodecException e) {
+      throw new SdkErrorResponseException(ErrorCode.CLIENT_RESPONSE_DECODE_ERROR, e.getMessage());
+    }
   }
 
   private byte[] getCert(String caName, NameType issuer, BigInteger serialNumber)

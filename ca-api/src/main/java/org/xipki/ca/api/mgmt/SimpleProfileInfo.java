@@ -3,9 +3,9 @@
 
 package org.xipki.ca.api.mgmt;
 
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
 import org.xipki.ca.api.mgmt.entry.MgmtEntry;
+import org.xipki.ca.api.profile.ctrl.CertDomain;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;

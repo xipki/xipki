@@ -18,7 +18,7 @@ public class CheckCertProfileConf {
   public static void main(String[] args) {
     try {
       String dir = "assemblies/xipki-qa/" +
-          "src/assembly/unfiltered/xipki-qa-cli/qa/certprofile/";
+          "src/assembly/unfiltered/x509/xipki-qa-cli/qa/certprofile/";
       String fileName = "certprofile-caliptra.json";
       XijsonCertprofileType type = XijsonCertprofileType.parse(new File(dir + fileName));
       XijsonCertprofile conf = new XijsonCertprofile();

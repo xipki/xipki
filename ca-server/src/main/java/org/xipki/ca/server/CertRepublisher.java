@@ -5,12 +5,12 @@ package org.xipki.ca.server;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.CertStore.SerialWithId;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.speed.ProcessLog;
-import org.xipki.pkix.ca.X509CertificateInfo;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.NameId;
 
@@ -132,7 +132,7 @@ class CertRepublisher {
 
         SerialWithId sid = ((SerialWithIdQueueEntry) entry).serialWithId();
 
-        X509CertificateInfo certInfo;
+        ExtendedCertInfo certInfo;
         try {
           certInfo = certstore.getCertForId(ca, caCert, sid.id(), caIdNameMap);
         } catch (OperationException ex) {
@@ -168,7 +168,7 @@ class CertRepublisher {
 
   private final NameId ca;
 
-  private final X509Cert caCert;
+  private final CertVariant caCert;
 
   private final CaIdNameMap caIdNameMap;
 
@@ -186,7 +186,7 @@ class CertRepublisher {
 
   private ProcessLog processLog;
 
-  CertRepublisher(NameId ca, X509Cert caCert, CaIdNameMap caIdNameMap,
+  CertRepublisher(NameId ca, CertVariant caCert, CaIdNameMap caIdNameMap,
                   CertStore certstore, List<IdentifiedCertPublisher> publishers,
                   boolean onlyRevokedCerts, int numThreads) {
     this.ca = Args.notNull(ca, "ca");

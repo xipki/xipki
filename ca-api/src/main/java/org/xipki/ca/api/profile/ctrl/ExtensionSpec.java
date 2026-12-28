@@ -3,16 +3,19 @@
 
 package org.xipki.ca.api.profile.ctrl;
 
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.ca.api.profile.id.ExtensionID;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.pkix.cert.id.ExtensionID;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -24,10 +27,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public abstract class ExtensionSpec {
 
+  private static final Logger LOG = LoggerFactory.getLogger(ExtensionSpec.class);
+
   private static final Set<String> specialUseDomains =
       new HashSet<>(Arrays.asList(
-          ".in-addr.arpa", // [RFC6761]
-          ".ip6.arpa",     // [RFC6762]
+          "in-addr.arpa",  // [RFC6761]
+          "ip6.arpa",      // [RFC6762]
           "home.arpa",     // [RFC8375]
           "example",       // [RFC6761]
           "example.com",   // [RFC6761]
@@ -46,15 +51,62 @@ public abstract class ExtensionSpec {
 
   private static final AtomicBoolean instancesInitialized = new AtomicBoolean(false);
 
-  public abstract Set<Asn1Oid> requiredExtensions();
+  private static final List<ExtensionID> FORWARD_IDS;
 
-  public abstract boolean isNotPermitted(Asn1Oid type);
+  static {
+    // ----- RDN order -----
+    BufferedReader reader = SubjectDnSpec.getReader(
+        "org.xipki.ca.extnorder.cfg", "/conf/extnorder.cfg");
+    List<ExtensionID> tmpForwardIDs = new ArrayList<>(25);
+    String line;
+    try {
+      while ((line = reader.readLine()) != null) {
+        line = line.trim();
+        if (line.isEmpty() || line.startsWith("#")) {
+          continue;
+        }
 
-  public abstract boolean isCriticalOnly(Asn1Oid type);
+        ExtensionID id = ExtensionID.ofText(line);
+        if (id == null) {
+          throw new IllegalArgumentException("invalid extension ID " + line);
+        }
+        tmpForwardIDs.add(id);
+      }
+    } catch (Exception ex) {
+      throw new ExceptionInInitializerError(new Exception(
+          "could not load extension ID order: " + ex.getMessage(), ex));
+    } finally {
+      try {
+        reader.close();
+      } catch (IOException ex) {
+      }
+    }
 
-  public abstract boolean isNonCriticalOnly(Asn1Oid type);
+    FORWARD_IDS = Collections.unmodifiableList(tmpForwardIDs);
+    if (LOG.isInfoEnabled()) {
+      StringBuilder sb = new StringBuilder(500);
+      sb.append("forward extension IDs: ");
+      for (ExtensionID type : FORWARD_IDS) {
+        sb.append(type).append(", ");
+      }
 
-  public abstract boolean isNonRequest(Asn1Oid type);
+      if (!FORWARD_IDS.isEmpty()) {
+        sb.delete(sb.length() - 2, sb.length());
+      }
+
+      LOG.info(sb.toString());
+    }
+  }
+
+  public abstract Set<ExtensionID> requiredExtensions();
+
+  public abstract boolean isNotPermitted(ExtensionID type);
+
+  public abstract boolean isCriticalOnly(ExtensionID type);
+
+  public abstract boolean isNonCriticalOnly(ExtensionID type);
+
+  public abstract boolean isNonRequest(ExtensionID type);
 
   public static boolean isValidPublicDomain(String domain) {
     if (!DomainValidator.getInstance().isValid(domain)) {
@@ -63,7 +115,8 @@ public abstract class ExtensionSpec {
 
     String loDomain = domain.toLowerCase();
     for (String m : specialUseDomains) {
-      if (loDomain.endsWith(m)) {
+      // complete labels only: myexample.com is not a subdomain of example.com
+      if (loDomain.equals(m) || loDomain.endsWith("." + m)) {
         return false;
       }
     }
@@ -113,107 +166,117 @@ public abstract class ExtensionSpec {
         ? browserForumInstances.get(certLevel) : rfc5280Instances.get(certLevel);
   } // method getExtensionSpec
 
+  public static List<ExtensionID> getForwardIDs() {
+    return FORWARD_IDS;
+  }
+
   private static class Rfc5280 extends ExtensionSpec {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
         Collections.emptySet();
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS =
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS =
         Set.of(
-            ExtensionID.keyUsage.oid(),
-            ExtensionID.policyMappings.oid(),
-            ExtensionID.nameConstraints.oid(),
-            ExtensionID.policyConstraints.oid(),
-            ExtensionID.inhibitAnyPolicy.oid(),
-            ExtensionID.CCC_K_VehicleCert.oid(),
-            ExtensionID.CCC_F_External_CACert.oid(),
-            ExtensionID.CCC_E_Instance_CACert.oid(),
-            ExtensionID.CCC_H_EndpointCert.oid(),
-            ExtensionID.CCC_P_VehicleOEMEncCert.oid(),
-            ExtensionID.CCC_Q_VehicleOEMSigCert.oid(),
-            ExtensionID.CCC_DeviceEncCert.oid(),
-            ExtensionID.CCC_VehicleIntermediateCert.oid(),
-            ExtensionID.CCC_J_VehicleOEMCACert.oid(),
-            ExtensionID.CCC_M_VehicleOEMCACert.oid(),
-            ExtensionID.CCC_R_CertificationBodyCert.oid(),
-            ExtensionID.CCC_S_SBxDKisIntermediateCACert.oid(),
-            ExtensionID.CCC_T_SBxDKisEndpointCert.oid(),
-            ExtensionID.CCC_U_SBxDKisRootCACert.oid());
+            ExtensionID.keyUsage,
+            ExtensionID.policyMappings,
+            ExtensionID.nameConstraints,
+            ExtensionID.policyConstraints,
+            ExtensionID.inhibitAnyPolicy,
+            ExtensionID.CCC_K_VehicleCert,
+            ExtensionID.CCC_F_External_CACert,
+            ExtensionID.CCC_E_Instance_CACert,
+            ExtensionID.CCC_H_EndpointCert,
+            ExtensionID.CCC_P_VehicleOEMEncCert,
+            ExtensionID.CCC_Q_VehicleOEMSigCert,
+            ExtensionID.CCC_DeviceEncCert,
+            ExtensionID.CCC_VehicleIntermediateCert,
+            ExtensionID.CCC_J_VehicleOEMCACert,
+            ExtensionID.CCC_M_VehicleOEMCACert,
+            ExtensionID.CCC_R_CertificationBodyCert,
+            ExtensionID.CCC_S_SBxDKisIntermediateCACert,
+            ExtensionID.CCC_T_SBxDKisEndpointCert,
+            ExtensionID.CCC_U_SBxDKisRootCACert,
+            ExtensionID.mtcCertificationAuthority_SHA256);
 
-    private static final Set<Asn1Oid>
+    private static final Set<ExtensionID>
         NON_CRITICAL_ONLY_EXTENSIONS = Set.of(
-            ExtensionID.authorityKeyIdentifier.oid(),
-            ExtensionID.subjectKeyIdentifier.oid(),
-            ExtensionID.issuerAltName.oid(),
-            ExtensionID.subjectDirectoryAttributes.oid(),
-            ExtensionID.freshestCRL.oid(),
-            ExtensionID.authorityInfoAccess.oid(),
-            ExtensionID.subjectInfoAccess.oid(),
-            ExtensionID.tlsFeature.oid(),
-            ExtensionID.noRevAvail.oid(),
-            ExtensionID.signedCertificateTimestampList.oid(),
-            ExtensionID.microsoft_CertificateTemplateName.oid(),
-            ExtensionID.microsoft_CertificateTemplateInformation.oid(),
-            ExtensionID.microsoft_SID.oid(),
-            ExtensionID.CN_residentIdCardNumber.oid(),
-            ExtensionID.CN_passportNumber.oid(),
-            ExtensionID.CN_socialInsuranceNumber.oid(),
-            ExtensionID.CN_UnifiedSocialCreditCode.oid(),
-            ExtensionID.SPDM_Extension.oid(),
-            ExtensionID.STIR_TNAuthList.oid(),
-            ExtensionID.STIR_JWTClaimConstraints.oid(),
-            ExtensionID.MRTD_DocumentTypeList.oid()
+            ExtensionID.authorityKeyIdentifier,
+            ExtensionID.subjectKeyIdentifier,
+            ExtensionID.issuerAltName,
+            ExtensionID.subjectDirectoryAttributes,
+            ExtensionID.freshestCRL,
+            ExtensionID.authorityInfoAccess,
+            ExtensionID.subjectInfoAccess,
+            ExtensionID.tlsFeature,
+            ExtensionID.noRevAvail,
+            ExtensionID.mtcTlogPrefixURLs,
+            ExtensionID.signedCertificateTimestampList,
+            ExtensionID.microsoft_CertificateTemplateName,
+            ExtensionID.microsoft_CertificateTemplateInformation,
+            ExtensionID.microsoft_SID,
+            ExtensionID.CN_residentIdCardNumber,
+            ExtensionID.CN_passportNumber,
+            ExtensionID.CN_socialInsuranceNumber,
+            ExtensionID.CN_UnifiedSocialCreditCode,
+            ExtensionID.SPDM_Extension,
+            ExtensionID.STIR_TNAuthList,
+            ExtensionID.STIR_JWTClaimConstraints,
+            ExtensionID.MRTD_DocumentTypeList
         );
 
-    private static final Set<Asn1Oid> NON_REQUEST_EXTENSIONS =
-        Set.of(ExtensionID.authorityKeyIdentifier.oid(),
-            ExtensionID.issuerAltName.oid(),
-            ExtensionID.crlDistributionPoints.oid(),
-            ExtensionID.authorityInfoAccess.oid(),
-            ExtensionID.freshestCRL.oid(),
-            ExtensionID.signedCertificateTimestampList.oid(),
-            ExtensionID.inhibitAnyPolicy.oid(),
-            ExtensionID.ocspNoCheck.oid(),
-            ExtensionID.microsoft_CertificateTemplateName.oid(),
-            ExtensionID.microsoft_CertificateTemplateInformation.oid(),
-            ExtensionID.CCC_K_VehicleCert.oid(),
-            ExtensionID.CCC_F_External_CACert.oid(),
-            ExtensionID.CCC_P_VehicleOEMEncCert.oid(),
-            ExtensionID.CCC_Q_VehicleOEMSigCert.oid(),
-            ExtensionID.CCC_DeviceEncCert.oid(),
-            ExtensionID.CCC_VehicleIntermediateCert.oid(),
-            ExtensionID.CCC_J_VehicleOEMCACert.oid(),
-            ExtensionID.CCC_M_VehicleOEMCACert.oid(),
-            ExtensionID.CCC_R_CertificationBodyCert.oid(),
-            ExtensionID.CCC_S_SBxDKisIntermediateCACert.oid(),
-            ExtensionID.CCC_U_SBxDKisRootCACert.oid(),
-            ExtensionID.STIR_JWTClaimConstraints.oid(),
-            ExtensionID.MRTD_NameChange.oid(),
-            ExtensionID.MRTD_DocumentTypeList.oid()
+    private static final Set<ExtensionID> NON_REQUEST_EXTENSIONS =
+        Set.of(ExtensionID.authorityKeyIdentifier,
+            ExtensionID.issuerAltName,
+            ExtensionID.crlDistributionPoints,
+            ExtensionID.authorityInfoAccess,
+            ExtensionID.freshestCRL,
+            ExtensionID.signedCertificateTimestampList,
+            ExtensionID.inhibitAnyPolicy,
+            ExtensionID.ocspNoCheck,
+            ExtensionID.microsoft_CertificateTemplateName,
+            ExtensionID.microsoft_CertificateTemplateInformation,
+            ExtensionID.CCC_K_VehicleCert,
+            ExtensionID.CCC_F_External_CACert,
+            ExtensionID.CCC_P_VehicleOEMEncCert,
+            ExtensionID.CCC_Q_VehicleOEMSigCert,
+            ExtensionID.CCC_DeviceEncCert,
+            ExtensionID.CCC_VehicleIntermediateCert,
+            ExtensionID.CCC_J_VehicleOEMCACert,
+            ExtensionID.CCC_M_VehicleOEMCACert,
+            ExtensionID.CCC_R_CertificationBodyCert,
+            ExtensionID.CCC_S_SBxDKisIntermediateCACert,
+            ExtensionID.CCC_U_SBxDKisRootCACert,
+            ExtensionID.STIR_JWTClaimConstraints,
+            ExtensionID.MRTD_NameChange,
+            ExtensionID.MRTD_DocumentTypeList
             );
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return REQUIRED_EXTENSIONS;
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
-      return CRITICAL_ONLY_EXTENSIONS.contains(type) || type.on(ExtensionOIDs.id_ccc_extn);
+    public boolean isCriticalOnly(ExtensionID type) {
+      if (CRITICAL_ONLY_EXTENSIONS.contains(type)) {
+        return true;
+      }
+
+      return type.id().hasOid() && type.id().oid().on(ExtensionOIDs.id_ccc_extn);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type);
     }
 
     @Override
-    public boolean isNonRequest(Asn1Oid type) {
+    public boolean isNonRequest(ExtensionID type) {
       return NON_REQUEST_EXTENSIONS.contains(type);
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return false;
     }
 
@@ -221,50 +284,50 @@ public abstract class ExtensionSpec {
 
   private static class Rfc5280RootCA extends Rfc5280 {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
-        Set.of(ExtensionID.basicConstraints.oid(),
-            ExtensionID.subjectKeyIdentifier.oid(),
-            ExtensionID.keyUsage.oid());
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
+        Set.of(ExtensionID.basicConstraints,
+            ExtensionID.subjectKeyIdentifier,
+            ExtensionID.keyUsage);
 
-    private static final Set<Asn1Oid> NON_PERMITTED_EXTENSIONS =
-        Set.of(ExtensionID.certificatePolicies.oid(),
-            ExtensionID.extendedKeyUsage.oid(),
+    private static final Set<ExtensionID> NON_PERMITTED_EXTENSIONS =
+        Set.of(ExtensionID.certificatePolicies,
+            ExtensionID.extendedKeyUsage,
             // not required in RFC5280, forbidden by several national standards,
             // e.g. chinese GM/T 0015 and German Gematik.
-            ExtensionID.authorityKeyIdentifier.oid());
+            ExtensionID.authorityKeyIdentifier);
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS =
-        Set.of(ExtensionID.basicConstraints.oid(), ExtensionID.keyUsage.oid());
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS =
+        Set.of(ExtensionID.basicConstraints, ExtensionID.keyUsage);
 
-    private static final Set<Asn1Oid> NON_CRITICAL_ONLY_EXTENSIONS
+    private static final Set<ExtensionID> NON_CRITICAL_ONLY_EXTENSIONS
         = Collections.emptySet();
 
-    private final Set<Asn1Oid> requiredExtensions;
+    private final Set<ExtensionID> requiredExtensions;
 
     private Rfc5280RootCA() {
-      Set<Asn1Oid> set = new HashSet<>();
+      Set<ExtensionID> set = new HashSet<>();
       set.addAll(REQUIRED_EXTENSIONS);
       set.addAll(super.requiredExtensions());
       this.requiredExtensions = Collections.unmodifiableSet(set);
     }
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return requiredExtensions;
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return NON_PERMITTED_EXTENSIONS.contains(type) || super.isNotPermitted(type);
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
+    public boolean isCriticalOnly(ExtensionID type) {
       return CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isCriticalOnly(type);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isNonCriticalOnly(type);
     }
 
@@ -272,51 +335,51 @@ public abstract class ExtensionSpec {
 
   private static class Rfc5280SubCA extends Rfc5280 {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
-        Set.of(ExtensionID.basicConstraints.oid(),
-            ExtensionID.subjectKeyIdentifier.oid(), ExtensionID.keyUsage.oid());
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
+        Set.of(ExtensionID.basicConstraints,
+            ExtensionID.subjectKeyIdentifier, ExtensionID.keyUsage);
 
-    private static final Set<Asn1Oid> NON_PERMITTED_EXTENSIONS
+    private static final Set<ExtensionID> NON_PERMITTED_EXTENSIONS
         = Collections.emptySet();
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS =
-        Set.of(ExtensionID.basicConstraints.oid(), // BR
-            ExtensionID.keyUsage.oid(), // BR
-            ExtensionID.nameConstraints.oid()); // BR
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS =
+        Set.of(ExtensionID.basicConstraints, // BR
+            ExtensionID.keyUsage, // BR
+            ExtensionID.nameConstraints); // BR
 
-    private static final Set<Asn1Oid>
+    private static final Set<ExtensionID>
         NON_CRITICAL_ONLY_EXTENSIONS = Set.of(
-            ExtensionID.certificatePolicies.oid(), // BR
-            ExtensionID.crlDistributionPoints.oid(), // BR
-            ExtensionID.authorityInfoAccess.oid(), // BR
-            ExtensionID.extendedKeyUsage.oid()); // BR
+            ExtensionID.certificatePolicies, // BR
+            ExtensionID.crlDistributionPoints, // BR
+            ExtensionID.authorityInfoAccess, // BR
+            ExtensionID.extendedKeyUsage); // BR
 
-    private final Set<Asn1Oid> requiredExtensions;
+    private final Set<ExtensionID> requiredExtensions;
 
     private Rfc5280SubCA() {
-      Set<Asn1Oid> set = new HashSet<>();
+      Set<ExtensionID> set = new HashSet<>();
       set.addAll(REQUIRED_EXTENSIONS);
       set.addAll(super.requiredExtensions());
       this.requiredExtensions = Collections.unmodifiableSet(set);
     }
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return requiredExtensions;
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return NON_PERMITTED_EXTENSIONS.contains(type) || super.isNotPermitted(type);
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
+    public boolean isCriticalOnly(ExtensionID type) {
       return CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isCriticalOnly(type);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isNonCriticalOnly(type);
     }
 
@@ -324,37 +387,37 @@ public abstract class ExtensionSpec {
 
   private static class Rfc5280EndEntity extends Rfc5280 {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
-        Set.copyOf(Collections.singletonList(ExtensionID.subjectKeyIdentifier.oid()));
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
+        Set.copyOf(Collections.singletonList(ExtensionID.subjectKeyIdentifier));
 
-    private static final Set<Asn1Oid> NON_PERMITTED_EXTENSIONS =
-        Set.of(ExtensionID.policyMappings.oid(),
-            ExtensionID.nameConstraints.oid(),
-            ExtensionID.policyConstraints.oid());
+    private static final Set<ExtensionID> NON_PERMITTED_EXTENSIONS =
+        Set.of(ExtensionID.policyMappings,
+            ExtensionID.nameConstraints,
+            ExtensionID.policyConstraints);
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS
         = Collections.emptySet();
 
-    private static final Set<Asn1Oid> NON_CRITICAL_ONLY_EXTENSIONS
+    private static final Set<ExtensionID> NON_CRITICAL_ONLY_EXTENSIONS
         = Collections.emptySet();
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return REQUIRED_EXTENSIONS;
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return NON_PERMITTED_EXTENSIONS.contains(type) || super.isNotPermitted(type);
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
+    public boolean isCriticalOnly(ExtensionID type) {
       return CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isCriticalOnly(type);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isNonCriticalOnly(type);
     }
 
@@ -366,54 +429,54 @@ public abstract class ExtensionSpec {
 
   private static class BrowserForumBRSubCA extends Rfc5280SubCA {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
-        Set.of(ExtensionID.certificatePolicies.oid(), // BR
-            ExtensionID.crlDistributionPoints.oid(), // BR
-            ExtensionID.authorityInfoAccess.oid(), // BR
-            ExtensionID.basicConstraints.oid(), // BR
-            ExtensionID.keyUsage.oid()); // BR
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
+        Set.of(ExtensionID.certificatePolicies, // BR
+            ExtensionID.crlDistributionPoints, // BR
+            ExtensionID.authorityInfoAccess, // BR
+            ExtensionID.basicConstraints, // BR
+            ExtensionID.keyUsage); // BR
 
-    private static final Set<Asn1Oid> NON_PERMITTED_EXTENSIONS =
+    private static final Set<ExtensionID> NON_PERMITTED_EXTENSIONS =
         Collections.emptySet();
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS =
-        Set.of(ExtensionID.basicConstraints.oid(), // BR
-            ExtensionID.keyUsage.oid(), // BR
-            ExtensionID.nameConstraints.oid()); // BR
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS =
+        Set.of(ExtensionID.basicConstraints, // BR
+            ExtensionID.keyUsage, // BR
+            ExtensionID.nameConstraints); // BR
 
-    private static final Set<Asn1Oid>
+    private static final Set<ExtensionID>
         NON_CRITICAL_ONLY_EXTENSIONS = Set.of(
-            ExtensionID.certificatePolicies.oid(), // BR
-            ExtensionID.crlDistributionPoints.oid(), // BR
-            ExtensionID.authorityInfoAccess.oid(), // BR
-            ExtensionID.extendedKeyUsage.oid()); // BR
+            ExtensionID.certificatePolicies, // BR
+            ExtensionID.crlDistributionPoints, // BR
+            ExtensionID.authorityInfoAccess, // BR
+            ExtensionID.extendedKeyUsage); // BR
 
-    private final Set<Asn1Oid> requiredExtensions;
+    private final Set<ExtensionID> requiredExtensions;
 
     private BrowserForumBRSubCA() {
-      Set<Asn1Oid> set = new HashSet<>();
+      Set<ExtensionID> set = new HashSet<>();
       set.addAll(REQUIRED_EXTENSIONS);
       set.addAll(super.requiredExtensions());
       this.requiredExtensions = Collections.unmodifiableSet(set);
     }
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return requiredExtensions;
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return NON_PERMITTED_EXTENSIONS.contains(type) || super.isNotPermitted(type);
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
+    public boolean isCriticalOnly(ExtensionID type) {
       return CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isCriticalOnly(type);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isNonCriticalOnly(type);
     }
 
@@ -421,50 +484,50 @@ public abstract class ExtensionSpec {
 
   private static class BrowserForumBREndEntity extends Rfc5280EndEntity {
 
-    private static final Set<Asn1Oid> REQUIRED_EXTENSIONS =
-        Set.of(ExtensionID.certificatePolicies.oid(), // BR
-            ExtensionID.authorityInfoAccess.oid(), // BR
-            ExtensionID.extendedKeyUsage.oid(), // BR
-            ExtensionID.subjectAlternativeName.oid()); // BR
+    private static final Set<ExtensionID> REQUIRED_EXTENSIONS =
+        Set.of(ExtensionID.certificatePolicies, // BR
+            ExtensionID.authorityInfoAccess, // BR
+            ExtensionID.extendedKeyUsage, // BR
+            ExtensionID.subjectAlternativeName); // BR
 
-    private static final Set<Asn1Oid> NON_PERMITTED_EXTENSIONS =
+    private static final Set<ExtensionID> NON_PERMITTED_EXTENSIONS =
         Collections.emptySet();
 
-    private static final Set<Asn1Oid> CRITICAL_ONLY_EXTENSIONS =
+    private static final Set<ExtensionID> CRITICAL_ONLY_EXTENSIONS =
         Collections.emptySet();
 
-    private static final Set<Asn1Oid>
+    private static final Set<ExtensionID>
         NON_CRITICAL_ONLY_EXTENSIONS = Set.of(
-            ExtensionID.certificatePolicies.oid(), // BR
-            ExtensionID.crlDistributionPoints.oid(), // BR
-            ExtensionID.authorityInfoAccess.oid()); // BR
+            ExtensionID.certificatePolicies, // BR
+            ExtensionID.crlDistributionPoints, // BR
+            ExtensionID.authorityInfoAccess); // BR
 
-    private final Set<Asn1Oid> requiredExtensions;
+    private final Set<ExtensionID> requiredExtensions;
 
     private BrowserForumBREndEntity() {
-      Set<Asn1Oid> set = new HashSet<>();
+      Set<ExtensionID> set = new HashSet<>();
       set.addAll(REQUIRED_EXTENSIONS);
       set.addAll(super.requiredExtensions());
       this.requiredExtensions = Collections.unmodifiableSet(set);
     }
 
     @Override
-    public Set<Asn1Oid> requiredExtensions() {
+    public Set<ExtensionID> requiredExtensions() {
       return requiredExtensions;
     }
 
     @Override
-    public boolean isNotPermitted(Asn1Oid type) {
+    public boolean isNotPermitted(ExtensionID type) {
       return NON_PERMITTED_EXTENSIONS.contains(type) || super.isNotPermitted(type);
     }
 
     @Override
-    public boolean isCriticalOnly(Asn1Oid type) {
+    public boolean isCriticalOnly(ExtensionID type) {
       return CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isCriticalOnly(type);
     }
 
     @Override
-    public boolean isNonCriticalOnly(Asn1Oid type) {
+    public boolean isNonCriticalOnly(ExtensionID type) {
       return NON_CRITICAL_ONLY_EXTENSIONS.contains(type) || super.isNonCriticalOnly(type);
     }
 

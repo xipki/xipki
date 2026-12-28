@@ -3,31 +3,34 @@
 
 package org.xipki.ca.server.test;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.CertificateList;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.ca.api.mgmt.RequestorInfo;
 import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
+import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.server.Ca;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Crl;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.misc.NameId;
 
+import java.io.Reader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
+import java.nio.file.Files;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.HashSet;
+import java.util.Properties;
 import java.util.Set;
 
 /**
@@ -37,7 +40,11 @@ import java.util.Set;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class CaBackgroundJobsH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -45,21 +52,25 @@ public class CaBackgroundJobsH2Test {
 
   private static CaManagerImpl caManager;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv();
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat);
     caManager = env.caManager();
 
     ChangeCaEntry change = new ChangeCaEntry(new NameId(null, CA));
     change.setRevokeSuspendedControl("enabled=true,targetReason=cessationOfOperation,"
         + "unchangedSince=1h");
     change.setKeepExpiredCertDays(10);
-    change.setCrlControl("interval.hours=24,fullcrl.intervals=7,deltacrl.intervals=1,"
-        + "overlap=90d,interval.time=02:00");
     caManager.changeCa(change);
+    enableDeltaCrl(caManager);
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (env != null) {
       env.close();
@@ -103,38 +114,124 @@ public class CaBackgroundJobsH2Test {
     Assert.assertNotNull("kept, not expired", caManager.getCert(CA, valid));
   }
 
+  /**
+   * A certificate whose removal cannot be published remains in the CA. It must neither block the
+   * other certificates nor let the job run endlessly.
+   */
+  @Test(timeout = 60_000)
+  public void expiredCertificateWhichCannotBeRemovedIsTriedOnce() throws Exception {
+    CaH2TestEnv env2 = new CaH2TestEnv(format, "ocsp");
+    try {
+      CaManagerImpl caManager2 = env2.caManager();
+      ChangeCaEntry change = new ChangeCaEntry(new NameId(null, CA));
+      change.setKeepExpiredCertDays(10);
+      caManager2.changeCa(change);
+      caManager2.addPublisher(new PublisherEntry(new NameId(null, "ocsp-publisher"), "ocsp",
+          "datasource=ocsp,publish.goodcerts=true"));
+      caManager2.addPublisherToCa("ocsp-publisher", CA);
+
+      BigInteger blocked = issue(caManager2, "expired-blocked.example.org");
+      BigInteger other = issue(caManager2, "expired-other.example.org");
+      long notAfter = Instant.now().minus(20, ChronoUnit.DAYS).getEpochSecond();
+      setColumn(env2, blocked, "NAFTER", notAfter);
+      setColumn(env2, other, "NAFTER", notAfter);
+
+      Properties props = new Properties();
+      try (Reader reader = Files.newBufferedReader(env2.extraDbConf("ocsp"))) {
+        props.load(reader);
+      }
+      try (Connection conn = DriverManager.getConnection(
+               props.getProperty("dataSource.url"), "sa", "");
+           Statement stmt = conn.createStatement()) {
+        // the foreign key prevents the publisher from deleting the certificate
+        stmt.execute("CREATE TABLE BLOCKER (ID BIGINT, FOREIGN KEY (ID) REFERENCES CERT (ID))");
+        Assert.assertEquals("certificate in the OCSP database", 1, stmt.executeUpdate(
+            "INSERT INTO BLOCKER SELECT ID FROM CERT WHERE SN='" + blocked.toString(16) + "'"));
+
+        runJob(caManager2, "removerModule", "ExpiredCertsRemover");
+        Assert.assertNotNull("not removed", caManager2.getCert(CA, blocked));
+        Assert.assertNull("removed", caManager2.getCert(CA, other));
+
+        // the next run tries it again
+        stmt.execute("DROP TABLE BLOCKER");
+        runJob(caManager2, "removerModule", "ExpiredCertsRemover");
+        Assert.assertNull("removed by the next run", caManager2.getCert(CA, blocked));
+      }
+    } finally {
+      env2.close();
+    }
+  }
+
   // ---------------------------------------------------------------- delta CRL
 
   @Test
   public void deltaCrlContainsTheRevocationsSinceTheFullCrl() throws Exception {
     BigInteger before = issue("delta-before.example.org");
     caManager.revokeCertificate(CA, before, CrlReason.KEY_COMPROMISE, null);
-    X509Crl fullCrl = caManager.generateCrlOnDemand(CA).x509Crl();
-    Assert.assertTrue(revokedSerials(fullCrl).contains(before));
+    CrlVariant fullCrl = caManager.generateCrlOnDemand(CA);
+    Assert.assertTrue(CertFormatTests.revokedSerials(fullCrl).contains(before));
 
     BigInteger after = issue("delta-after.example.org");
     caManager.revokeCertificate(CA, after, CrlReason.KEY_COMPROMISE, null);
-    X509Crl deltaCrl = generateDeltaCrl();
+    CrlVariant deltaCrl = generateDeltaCrl();
 
-    CertificateList delta = CertificateList.fromEncoded(deltaCrl.getEncoded());
-    Assert.assertNotNull("deltaCRLIndicator", delta.getTBSCertList().getExtensions()
-        .getExtension(ExtensionOIDs.deltaCRLIndicator));
+    Assert.assertTrue("delta CRL", CertFormatTests.isDelta(deltaCrl));
+    Assert.assertEquals(fullCrl.crlNumber(), deltaCrl.baseCrlNumber());
     Assert.assertTrue("delta CRL number after the full CRL",
         deltaCrl.crlNumber().compareTo(fullCrl.crlNumber()) > 0);
 
-    Set<BigInteger> serials = revokedSerials(deltaCrl);
+    Set<BigInteger> serials = CertFormatTests.revokedSerials(deltaCrl);
     Assert.assertTrue("revoked after the full CRL", serials.contains(after));
     Assert.assertFalse("already in the full CRL", serials.contains(before));
   }
 
+  @Test
+  public void deltaCrlOfAnEmptyFullCrl() throws Exception {
+    // own CA, without any revoked certificate
+    CaH2TestEnv env2 = new CaH2TestEnv(format);
+    try {
+      CaManagerImpl caManager2 = env2.caManager();
+      enableDeltaCrl(caManager2);
+      CrlVariant fullCrl = caManager2.generateCrlOnDemand(CA);
+      Assert.assertEquals(Set.of(), CertFormatTests.revokedSerials(fullCrl));
+
+      CrlVariant deltaCrl = generateDeltaCrl(caManager2);
+      Assert.assertEquals(fullCrl.crlNumber(), deltaCrl.baseCrlNumber());
+      Assert.assertEquals(Set.of(), CertFormatTests.revokedSerials(deltaCrl));
+
+      BigInteger serial = issue(caManager2, "delta-empty.example.org");
+      caManager2.revokeCertificate(CA, serial, CrlReason.KEY_COMPROMISE, null);
+      Assert.assertEquals(Set.of(serial),
+          CertFormatTests.revokedSerials(generateDeltaCrl(caManager2)));
+    } finally {
+      env2.close();
+    }
+  }
+
   // ---------------------------------------------------------------- helpers
 
+  private static void enableDeltaCrl(CaManagerImpl caManager) throws Exception {
+    ChangeCaEntry change = new ChangeCaEntry(new NameId(null, CA));
+    change.setCrlControl("interval.hours=24,fullcrl.intervals=7,deltacrl.intervals=1,"
+        + "overlap=90d,interval.time=02:00");
+    caManager.changeCa(change);
+  }
+
   private static BigInteger issue(String commonName) throws Exception {
-    return X509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
+    return issue(caManager, commonName);
+  }
+
+  private static BigInteger issue(CaManagerImpl caManager, String commonName) throws Exception {
+    return CertUtil.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
         "CN=" + commonName + ",O=myorg,C=DE", null, null).cert()).serialNumber();
   }
 
   private static void setColumn(BigInteger serial, String column, long value) throws Exception {
+    setColumn(env, serial, column, value);
+  }
+
+  private static void setColumn(CaH2TestEnv env, BigInteger serial, String column, long value)
+      throws Exception {
     try (Connection conn = env.caDatasource().getConnection();
          PreparedStatement ps = conn.prepareStatement(
              "UPDATE CERT SET " + column + "=? WHERE SN=?")) {
@@ -146,6 +243,11 @@ public class CaBackgroundJobsH2Test {
 
   /** Runs the private scheduled job (inner Runnable class) of a module of the CA. */
   private static void runJob(String moduleField, String jobClass) throws Exception {
+    runJob(caManager, moduleField, jobClass);
+  }
+
+  private static void runJob(CaManagerImpl caManager, String moduleField, String jobClass)
+      throws Exception {
     Object module = field(caManager.getCaInstance(CA), moduleField);
     Class<?> clazz = Class.forName(module.getClass().getName() + "$" + jobClass);
     Constructor<?> constructor = clazz.getDeclaredConstructor(module.getClass());
@@ -153,7 +255,11 @@ public class CaBackgroundJobsH2Test {
     ((Runnable) constructor.newInstance(module)).run();
   }
 
-  private static X509Crl generateDeltaCrl() throws Exception {
+  private static CrlVariant generateDeltaCrl() throws Exception {
+    return generateDeltaCrl(caManager);
+  }
+
+  private static CrlVariant generateDeltaCrl(CaManagerImpl caManager) throws Exception {
     Ca ca = caManager.getCaInstance(CA);
     Object crlModule = field(ca, "crlModule");
     Method method = crlModule.getClass().getDeclaredMethod("generateCrl", boolean.class,
@@ -162,7 +268,7 @@ public class CaBackgroundJobsH2Test {
     RequestorInfo requestor = new RequestorInfo.ByCaRequestorInfo(
         caManager.idNameMap().getRequestor(RequestorInfo.NAME_BY_CA));
     Instant now = Instant.now();
-    return (X509Crl) method.invoke(crlModule, false, requestor, true, now,
+    return (CrlVariant) method.invoke(crlModule, false, requestor, true, now,
         now.plus(1, ChronoUnit.DAYS));
   }
 
@@ -170,17 +276,6 @@ public class CaBackgroundJobsH2Test {
     Field field = obj.getClass().getDeclaredField(name);
     field.setAccessible(true);
     return field.get(obj);
-  }
-
-  private static Set<BigInteger> revokedSerials(X509Crl crl) throws Exception {
-    Set<BigInteger> serials = new HashSet<>();
-    CertificateList list = CertificateList.fromEncoded(crl.getEncoded());
-    if (list.getRevokedCertificates() != null) {
-      for (CRLEntry entry : list.getRevokedCertificates()) {
-        serials.add(entry.getUserCertificate().getValue());
-      }
-    }
-    return serials;
   }
 
 }

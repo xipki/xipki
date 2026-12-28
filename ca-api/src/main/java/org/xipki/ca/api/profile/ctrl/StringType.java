@@ -10,7 +10,7 @@ import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.util.Args;
 
 /**
- * String Type enumeration.
+ * String Type enumeration. Only for X509 PKI.
  *
  * @author Lijun Liao (xipki)
  */

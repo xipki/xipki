@@ -5,28 +5,33 @@ package org.xipki.ca.server;
 
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.*;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.Extension;
+import org.xipki.c509.cert.C509CertificateBuilder;
+import org.xipki.c509.name.C509Name;
+import org.xipki.c509.name.C509RdnAttribute;
 import org.xipki.ca.api.mgmt.CaMgmtException;
+import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.PermissionConstants;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.ca.api.profile.ExtensionValue;
+import org.xipki.ca.api.profile.ExtensionValueBundle;
 import org.xipki.ca.api.profile.ExtensionValues;
 import org.xipki.ca.api.profile.ctrl.ExtensionsControl;
 import org.xipki.ca.api.profile.ctrl.SubjectDnSpec;
 import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.X509OIDs;
+import org.xipki.codec.util.TripleState;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.FileOrValue;
 import org.xipki.util.misc.CollectionUtil;
@@ -36,10 +41,13 @@ import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -51,12 +59,6 @@ import java.util.zip.ZipOutputStream;
 public class CaUtil {
 
   /**
-   * The certificate format of this CA, the expected value of the DBSCHEMA entry CERTFORMAT of
-   * its databases.
-   */
-  public static final String CERT_FORMAT = "X509";
-
-  /**
    * Checks the DBSCHEMA entry CERTFORMAT of a database: absent or X509 for X.509, C509 for
    * C509. It must be the certificate format of this CA.
    *
@@ -64,97 +66,108 @@ public class CaUtil {
    * @param dbDescription description of the database, used in the error message.
    * @return the error message, or {@code null} if the format is correct.
    */
-  public static String checkCertFormat(Map<String, String> dbSchema, String dbDescription) {
+  public static CertFormat checkCertFormat(Map<String, String> dbSchema, String dbDescription)
+      throws CaMgmtException {
     String value = dbSchema == null ? null : dbSchema.get("CERTFORMAT");
-    String format = value == null ? "X509" : value;
-    if (!"X509".equals(format) && !"C509".equals(format)) {
-      return "invalid CERTFORMAT '" + value + "' in table DBSCHEMA of " + dbDescription
-          + ", expected X509 or C509";
+    if (value == null || "X509".equalsIgnoreCase(value)) {
+      return CertFormat.X509;
+    } else if ("C509".equalsIgnoreCase(value)) {
+      return CertFormat.C509;
+    } else {
+      throw new CaMgmtException(
+          "invalid CERTFORMAT '" + value + "' in table DBSCHEMA of " + dbDescription
+          + ", expected X509 or C509");
     }
-    if (!CERT_FORMAT.equals(format)) {
-      return dbDescription + " has the certificate format " + format
-          + ", but this CA uses " + CERT_FORMAT;
+  }
+
+  /**
+   * Checks whether the CRL control can be applied to CRLs of the given format: the entries of a
+   * C509 CRL have no invalidity date.
+   */
+  public static void checkCrlControl(CertFormat certFormat, CrlControl control)
+      throws InvalidConfException {
+    if (certFormat == CertFormat.C509 && control != null
+        && control.invalidityDateMode() == TripleState.required) {
+      throw new InvalidConfException("CRL control: " + CrlControl.KEY_INVALIDITY_DATE
+          + "=required is not possible, a C509 CRL has no invalidity date");
     }
-    return null;
   }
 
   private static final String id_ce_prefix = "2.5.29.";
 
   private static final String id_pen_prefix = "1.3.6.1.4.1.";
 
-  private static final List<Asn1Oid> SORTED_EXTENSIONS;
+  private static final List<ExtensionID> SORTED_EXTENSIONS;
 
   static {
-    SORTED_EXTENSIONS = List.of(ExtensionOIDs.subjectKeyIdentifier,
-        ExtensionOIDs.authorityKeyIdentifier, ExtensionOIDs.basicConstraints,
-        ExtensionOIDs.keyUsage,               ExtensionOIDs.extendedKeyUsage,
-        ExtensionOIDs.privateKeyUsagePeriod,  ExtensionOIDs.subjectAlternativeName,
-        ExtensionOIDs.issuerAlternativeName,  ExtensionOIDs.authorityInfoAccess,
-        ExtensionOIDs.cRLDistributionPoints,  ExtensionOIDs.freshestCRL,
-        ExtensionOIDs.certificatePolicies,    ExtensionOIDs.qCStatements,
-        ExtensionOIDs.nameConstraints,        ExtensionOIDs.policyConstraints,
-        ExtensionOIDs.policyMappings,         ExtensionOIDs.subjectInfoAccess,
-        ExtensionOIDs.subjectDirectoryAttributes);
+    SORTED_EXTENSIONS = List.of(
+        ExtensionID.subjectKeyIdentifier,   ExtensionID.authorityKeyIdentifier,
+        ExtensionID.basicConstraints,       ExtensionID.keyUsage,
+        ExtensionID.extendedKeyUsage,       ExtensionID.privateKeyUsagePeriod,
+        ExtensionID.subjectAlternativeName, ExtensionID.issuerAltName,
+        ExtensionID.authorityInfoAccess,    ExtensionID.crlDistributionPoints,
+        ExtensionID.freshestCRL,            ExtensionID.certificatePolicies,
+        ExtensionID.qcStatements,           ExtensionID.nameConstraints,
+        ExtensionID.policyConstraints,      ExtensionID.policyMappings,
+        ExtensionID.subjectInfoAccess,      ExtensionID.subjectDirectoryAttributes);
   }
 
   private CaUtil() {
   }
 
-  public static void addExtensions(
-      ExtensionValues extensionValues, Certificate.V3CertBuilder certBuilder,
+  public static void addX509Extensions(
+      ExtensionValues extensionValues, X509Certificate.V3CertBuilder certBuilder,
       ExtensionsControl control) throws GenerationException {
-    if (extensionValues == null) {
-      return;
+    for (ExtensionID type : sortExtensionTypes(extensionValues, control)) {
+      ExtensionValueBundle value = extensionValues.removeExtensionValue(type);
+      certBuilder.addExtension(Extension.createNoParse(
+          type.id().nonNullOid(), value.isCritical(), value.value().x509()));
     }
+  }
+
+  public static void addC509Extensions(
+      ExtensionValues extensionValues, C509CertificateBuilder certBuilder,
+      ExtensionsControl control) {
+    for (ExtensionID type : sortExtensionTypes(extensionValues, control)) {
+      ExtensionValueBundle value = extensionValues.removeExtensionValue(type);
+      certBuilder.extension(type.id().nonNullLongId(), value.isCritical(), value.value().c509());
+    }
+  }
+
+  /**
+   * Returns the types of the extensions in the order in which they are added to the certificate.
+   */
+  static Collection<ExtensionID> sortExtensionTypes(
+      ExtensionValues extensionValues, ExtensionsControl control) {
+    if (extensionValues == null) {
+      return List.of();
+    }
+
+    Set<ExtensionID> types = extensionValues.getExtensionTypes();
+    Set<ExtensionID> sorted = new LinkedHashSet<>(
+        control.isKeepOrder() ? control.types() : SORTED_EXTENSIONS);
+    sorted.retainAll(types);
 
     if (control.isKeepOrder()) {
-      for (Asn1Oid type : control.types()) {
-        ExtensionValue value = extensionValues.removeExtensionValue(type);
-        if (value != null) {
-          certBuilder.addExtension(
-              Extension.createNoParse(type, value.isCritical(), value.value()));
-        }
-      }
-
-      return;
+      return sorted;
     }
 
-    // sort the extensions
-    // 1. extensions with given order
-    for (Asn1Oid type : SORTED_EXTENSIONS) {
-      ExtensionValue value = extensionValues.removeExtensionValue(type);
-      if (value != null) {
-        certBuilder.addExtension(
-            Extension.createNoParse(type, value.isCritical(), value.value()));
+    // the remaining extensions: 1. id-ce, 2. non-PEN, 3. PEN.
+    // A C509 extension may have no OID.
+    for (ExtensionID type : types) {
+      if (type.id().hasOid() && type.id().oid().getId().startsWith(id_ce_prefix)) {
+        sorted.add(type);
       }
     }
 
-    // 2. id-ce
-    // Get a copy of the types, without copy concurrent access exception may
-    // be thrown.
-    for (Asn1Oid type : new HashSet<>(extensionValues.getExtensionTypes())) {
-      if (type.getId().startsWith(id_ce_prefix)) {
-        ExtensionValue value = extensionValues.removeExtensionValue(type);
-        certBuilder.addExtension(Extension.createNoParse(
-            type, value.isCritical(), value.value()));
+    for (ExtensionID type : types) {
+      if (type.id().hasOid() && !type.id().oid().getId().startsWith(id_pen_prefix)) {
+        sorted.add(type);
       }
     }
 
-    // 3. non-PEN extensions
-    for (Asn1Oid type : new HashSet<>(extensionValues.getExtensionTypes())) {
-      if (!type.getId().startsWith(id_pen_prefix)) {
-        ExtensionValue value = extensionValues.removeExtensionValue(type);
-        certBuilder.addExtension(Extension.createNoParse(
-            type, value.isCritical(), value.value()));
-      }
-    }
-
-    // 4. PEN extensions
-    for (Asn1Oid type : new HashSet<>(extensionValues.getExtensionTypes())) {
-      ExtensionValue value = extensionValues.removeExtensionValue(type);
-      certBuilder.addExtension(Extension.createNoParse(
-          type, value.isCritical(), value.value()));
-    }
+    sorted.addAll(types);
+    return sorted;
   }
 
   @SafeVarargs
@@ -164,85 +177,65 @@ public class CaUtil {
     return list;
   }
 
-  public static BasicConstraints createBasicConstraints(CertLevel level, Integer pathLen) {
-    return (level == CertLevel.EndEntity) ? new BasicConstraints(false)
-        : (pathLen != null) ? new BasicConstraints(pathLen) : new BasicConstraints(true);
-  } // method createBasicConstraints
+  public static NameVariant sortName(NameVariant name) {
+    if (name.hasX509()) {
+      List<RDN> requestedRdns = name.x509().getRDNs();
+      List<RDN> rdns = new LinkedList<>();
 
-  public static AuthorityInfoAccessSyntax createAuthorityInformationAccess(
-      List<String> caIssuerUris, List<String> ocspUris) {
-    if (CollectionUtil.isEmpty(caIssuerUris) && CollectionUtil.isEmpty(ocspUris)) {
-      throw new IllegalArgumentException("caIssuerUris and ospUris may not be both empty");
-    }
+      List<Asn1Oid> sortedDNs = SubjectDnSpec.getForwardDNs().stream()
+          .map(dn -> dn.id().nonNullOid())
+          .collect(Collectors.toList());
 
-    List<AccessDescription> accessDescriptions = new LinkedList<>();
+      for (Asn1Oid type : sortedDNs) {
+        RDN[] thisRdns = getC509Rdns(requestedRdns, type);
+        if (thisRdns == null || thisRdns.length == 0) {
+          continue;
+        }
 
-    if (CollectionUtil.isNotEmpty(caIssuerUris)) {
-      for (String uri : caIssuerUris) {
-        GeneralName gn = GeneralName.ofUri(uri);
-        accessDescriptions.add(new AccessDescription(X509OIDs.id_ad_caIssuers, gn));
-      }
-    }
-
-    if (CollectionUtil.isNotEmpty(ocspUris)) {
-      for (String uri : ocspUris) {
-        GeneralName gn = GeneralName.ofUri(uri);
-        accessDescriptions.add(new AccessDescription(X509OIDs.id_ad_ocsp, gn));
-      }
-    }
-
-    return new AuthorityInfoAccessSyntax(accessDescriptions);
-  } // method createX509AuthorityInformationAccess
-
-  public static CRLDistributionPoints createCrlDistributionPoints(
-      List<String> crlUris, X500Name caSubject, X500Name crlSignerSubject) {
-    int size = Args.notEmpty(crlUris, "crlUris").size();
-    DistributionPoint[] points = new DistributionPoint[1];
-
-    GeneralName[] names = new GeneralName[size];
-    for (int i = 0; i < size; i++) {
-      names[i] = GeneralName.ofUri(crlUris.get(i));
-    }
-    // Distribution Point
-    DistributionPointName pointName = DistributionPointName.ofName(new GeneralNames(names));
-
-    GeneralNames crlIssuer = null;
-    if (crlSignerSubject != null && !crlSignerSubject.equals(caSubject)) {
-      GeneralName crlIssuerName = GeneralName.ofDirectoryName(crlSignerSubject);
-      crlIssuer = new GeneralNames(crlIssuerName);
-    }
-
-    points[0] = new DistributionPoint(pointName, null, crlIssuer);
-
-    return new CRLDistributionPoints(points);
-  } // method createCrlDistributionPoints
-
-  public static X500Name sortName(X500Name name) {
-    List<RDN> requestedRdns = name.getRDNs();
-    List<RDN> rdns = new LinkedList<>();
-
-    List<Asn1Oid> sortedDNs = SubjectDnSpec.getForwardDNs();
-    for (Asn1Oid type : sortedDNs) {
-      RDN[] thisRdns = getRdns(requestedRdns, type);
-      if (thisRdns == null || thisRdns.length == 0) {
-        continue;
+        rdns.addAll(Arrays.asList(thisRdns));
       }
 
-      rdns.addAll(Arrays.asList(thisRdns));
-    }
-
-    // add all remaining RDNs
-    for (RDN rdn : requestedRdns) {
-      Asn1Oid type = rdn.getFirst().getType();
-      if (!sortedDNs.contains(type)) {
-        rdns.add(rdn);
+      // add all remaining RDNs
+      for (RDN rdn : requestedRdns) {
+        Asn1Oid type = rdn.getFirst().getType();
+        if (!sortedDNs.contains(type)) {
+          rdns.add(rdn);
+        }
       }
-    }
 
-    return new X500Name(rdns.toArray(new RDN[0]));
+      return NameVariant.ofX509(new X500Name(rdns.toArray(new RDN[0])));
+    } else {
+      List<C509RdnAttribute> rdns = new LinkedList<>();
+
+      List<Long> sortedDNs = SubjectDnSpec.getForwardDNs().stream()
+          .map(dn -> dn.id().nonNullLongId())
+          .collect(Collectors.toList());
+
+      C509Name c509Name = name.c509();
+      for (long type : sortedDNs) {
+        C509RdnAttribute[] thisRdns = c509Name.getAttribute(type);
+        if (thisRdns == null || thisRdns.length == 0) {
+          continue;
+        }
+
+        rdns.addAll(Arrays.asList(thisRdns));
+      }
+
+      // add all remaining RDNs
+      for (long attrType : c509Name.attributeTypes()) {
+        if (sortedDNs.contains(attrType)) {
+          continue;
+        }
+
+        C509RdnAttribute[] array = c509Name.getAttribute(attrType);
+        rdns.addAll(Arrays.asList(array));
+      }
+
+      return NameVariant.ofC509(new C509Name(rdns));
+    }
   }
 
-  private static RDN[] getRdns(List<RDN> rdns, Asn1Oid type) {
+  private static RDN[] getC509Rdns(List<RDN> rdns, Asn1Oid type) {
     Args.notNull(rdns, "rdns");
     Args.notNull(type, "type");
     List<RDN> ret = new ArrayList<>(1);
@@ -433,22 +426,5 @@ public class CaUtil {
       throw new CaMgmtException("could not parse certificate", ex);
     }
   } // method parseCert
-
-  // remove the RDNs with empty content
-  public static X500Name removeEmptyRdns(X500Name name) {
-    List<RDN> rdns = name.getRDNs();
-    List<RDN> tmpRdns = new ArrayList<>(rdns.size());
-    boolean changed = false;
-    for (RDN rdn : rdns) {
-      String textValue = X509Util.rdnValueToString(rdn.getFirst().getValue());
-      if (StringUtil.isBlank(textValue)) {
-        changed = true;
-      } else {
-        tmpRdns.add(rdn);
-      }
-    }
-
-    return changed ? new X500Name(tmpRdns.toArray(new RDN[0])) : name;
-  } // method removeEmptyRdns
 
 }

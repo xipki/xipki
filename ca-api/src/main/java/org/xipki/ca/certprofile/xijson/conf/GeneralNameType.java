@@ -3,12 +3,14 @@
 
 package org.xipki.ca.certprofile.xijson.conf;
 
-import org.xipki.ca.api.profile.ctrl.GeneralNameTag;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
+import org.xipki.pkix.cert.id.GeneralNameTag;
+import org.xipki.pkix.cert.id.OtherNameID;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -23,30 +25,13 @@ public class GeneralNameType implements JsonEncodable {
 
   private final Set<GeneralNameTag> modes;
 
-  private final Set<String> otherNameTypes;
-
   public GeneralNameType(Collection<GeneralNameTag> modes) {
-    this(modes, null);
-  }
-
-  public GeneralNameType(Collection<GeneralNameTag> modes,
-                         Collection<String> otherNameTypes) {
     Args.notEmpty(modes, "modes");
     this.modes = (modes instanceof Set<?>) ? (Set<GeneralNameTag>) modes : new HashSet<>(modes);
-    if (otherNameTypes == null) {
-      this.otherNameTypes = null;
-    } else {
-      this.otherNameTypes = (otherNameTypes instanceof Set<?>) ? (Set<String>) otherNameTypes
-                            : new HashSet<>(otherNameTypes);
-    }
   }
 
   public Set<GeneralNameTag> modes() {
     return modes;
-  }
-
-  public Set<String> otherNameTypes() {
-    return otherNameTypes;
   }
 
   public void addTags(GeneralNameTag... tags) {
@@ -57,22 +42,37 @@ public class GeneralNameType implements JsonEncodable {
 
   @Override
   public JsonMap toCodec() {
-    JsonMap map = new JsonMap().putEnums("modes", modes, true);
-    if (otherNameTypes != null) {
-      map.putStrings("otherNameTypes", otherNameTypes);
+    List<String> modeNames = new ArrayList<>(modes.size());
+    for (GeneralNameTag mode : modes) {
+      modeNames.add(mode.mainAlias());
     }
-    return map;
+    return new JsonMap().putStrings("modes", modeNames, true);
   }
 
   public static GeneralNameType parse(JsonMap json) throws CodecException {
     Set<String> list = json.getStringSet("modes");
     Set<GeneralNameTag> tags = new HashSet<>();
     for (String v : list) {
-      tags.add(GeneralNameTag.valueOf(v));
+      tags.add(GeneralNameTag.ofText(v));
     }
 
-    List<String> otherNameTypes = json.getStringList("otherNameTypes");
-    return new GeneralNameType(tags, otherNameTypes);
+    // Profiles created before version 7: otherNameTypes restricts the mode otherName to the
+    // listed types. Replace this mode by the types, otherwise any otherName would be allowed.
+    Set<String> otherNameTypes = json.getStringSet("otherNameTypes");
+    if (otherNameTypes != null && tags.remove(GeneralNameTag.otherName)) {
+      for (String v : otherNameTypes) {
+        OtherNameID type = OtherNameID.ofText(v);
+        if (type == null || !type.id().hasOid()) {
+          throw new CodecException("unknown otherNameType " + v);
+        }
+        tags.add(GeneralNameTag.ofOid(type.id().nonNullOid()));
+      }
+
+      if (tags.isEmpty()) {
+        throw new CodecException("otherNameTypes must not be empty");
+      }
+    }
+    return new GeneralNameType(tags);
   }
 
 }

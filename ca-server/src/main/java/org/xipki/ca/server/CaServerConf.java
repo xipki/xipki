@@ -3,7 +3,6 @@
 
 package org.xipki.ca.server;
 
-import org.xipki.ca.sdk.TlsHelper;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.exception.InvalidConfException;
@@ -11,8 +10,11 @@ import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataSourceConf;
 import org.xipki.pkix.Securities.SecurityConf;
+import org.xipki.pkix.auth.TlsHelper;
 import org.xipki.util.audit.Audits.AuditConf;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.http.SslContextConf;
@@ -135,6 +137,11 @@ public class CaServerConf {
    */
   private int shardId = 0;
 
+  /**
+   * Format of the certificates and CRLs issued by this CA system, the default is X509.
+   */
+  private CertFormat certFormat = CertFormat.X509;
+
   private boolean logReqResp;
 
   private String reverseProxyMode;
@@ -206,6 +213,8 @@ public class CaServerConf {
       ret.shardId = i;
     }
 
+    ret.certFormat = parseCertFormat(json.getString("certFormat"));
+
     b = json.getBool("logReqResp");
     if (b != null) {
       ret.logReqResp = b;
@@ -235,6 +244,20 @@ public class CaServerConf {
     return ret;
   }
 
+  private static CertFormat parseCertFormat(String text) throws InvalidConfException {
+    if (StringUtil.isBlank(text)) {
+      return CertFormat.X509;
+    }
+
+    for (CertFormat format : CertFormat.values()) {
+      if (format.name().equalsIgnoreCase(text)) {
+        return format;
+      }
+    }
+
+    throw new InvalidConfException("invalid certFormat '" + text + "', expected X509 or C509");
+  }
+
   public boolean isMaster() {
     return master;
   }
@@ -253,6 +276,10 @@ public class CaServerConf {
 
   public String reverseProxyMode() {
     return reverseProxyMode;
+  }
+
+  public CertFormat certFormat() {
+    return certFormat;
   }
 
   public int shardId() {

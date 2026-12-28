@@ -15,6 +15,7 @@ import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.datasource.DataAccessException;
@@ -265,7 +266,8 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
   }
 
   @Override
-  public KeyInfoPair.X509 generateKeypair(KeySpec keyspec) throws XiSecurityException {
+  public KeyInfoPair generateKeypair(KeySpec keyspec, CertFormat certFormat)
+      throws XiSecurityException {
     Integer keyspecId = keyspecToId.get(keyspec);
     if (keyspecId == null) {
       return null;
@@ -311,7 +313,7 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
       if (cd.pukData != null) {
         publicKeyInfo = SubjectPublicKeyInfo.fromEncoded(cd.pukData);
       }
-      return new KeyInfoPair.X509(publicKeyInfo, privateKeyInfo);
+      return new KeyInfoPair(publicKeyInfo, privateKeyInfo);
     } catch (CodecException e) {
       throw new XiSecurityException(e);
     }

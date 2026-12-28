@@ -6,6 +6,7 @@ package org.xipki.ca.server.kpgen;
 import org.xipki.ca.api.kpgen.KeypairGenerator;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkcs11.wrapper.TokenException;
@@ -56,7 +57,8 @@ public class P11KeypairGenerator extends KeypairGenerator {
   }
 
   @Override
-  public KeyInfoPair.X509 generateKeypair(KeySpec keyspec) throws XiSecurityException {
+  public KeyInfoPair generateKeypair(KeySpec keyspec, CertFormat certFormat)
+      throws XiSecurityException {
     if (!supports(keyspec)) {
       throw new XiSecurityException(name + " cannot generate keypair of keyspec " + keyspec);
     }

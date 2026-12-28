@@ -3,33 +3,39 @@
 
 package org.xipki.ca.server.test;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.x500.X500Name;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.xipki.ca.api.ExtendedCertInfo;
+import org.xipki.ca.api.PublicCaInfo;
+import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.RequestorInfo;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
+import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
 import org.xipki.ca.sdk.CaAuditConstants;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.Ca;
 import org.xipki.ca.server.CertTemplateData;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.ca.server.test.CertFormatTests.KeyAndSpki;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.pkix.ca.X509CertificateInfo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.util.KeyUtil;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditStatus;
 import org.xipki.util.misc.NameId;
 
+import java.io.InputStream;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.RSAPublicKeySpec;
@@ -45,7 +51,11 @@ import java.util.List;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class CaIssuanceH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -59,9 +69,14 @@ public class CaIssuanceH2Test {
 
   private static RequestorInfo requestor;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv();
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat);
     caManager = env.caManager();
     ca = caManager.getCaInstance(CA);
     NameId byCa = caManager.idNameMap().getRequestor(RequestorInfo.NAME_BY_CA);
@@ -69,7 +84,7 @@ public class CaIssuanceH2Test {
     requestor = new RequestorInfo.ByCaRequestorInfo(byCa);
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (env != null) {
       env.close();
@@ -78,25 +93,26 @@ public class CaIssuanceH2Test {
 
   @Test
   public void issueFromCsr() throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
-    X509Cert cert = caManager.generateCertificate(CA, CaH2TestEnv.PROFILE_TLS,
-        csr("csr.example.org", kp), null, null).x509Cert();
+    KeyAndSpki kp = CertFormatTests.newKeyPair(format);
+    CertVariant cert = caManager.generateCertificate(CA, CaH2TestEnv.PROFILE_TLS,
+        CertFormatTests.csr(format, "CN=csr.example.org,O=myorg,C=DE", kp.spki(), kp.keyPair()),
+        null, null);
+    Assert.assertEquals(format == CertFormat.C509, cert.hasC509());
 
-    cert.verify(env.caCert().publicKey());
-    Assert.assertEquals(kp.subjectPublicKeyInfo(), cert.subjectPublicKeyInfo());
-    Assert.assertEquals(env.caCert().subject(), cert.issuer());
+    cert.verify(env.caCertVariant().publicKey());
+    Assert.assertEquals(kp.spki(), cert.subjectPublicKeyInfo());
+    Assert.assertEquals(env.caCertVariant().subject(), cert.issuer());
+    Assert.assertNotNull(cert.authorityKeyId());
+    Assert.assertArrayEquals(env.caCertVariant().subjectKeyId(), cert.authorityKeyId());
   }
 
   @Test
   public void csrWithInvalidSignatureIsRejected() throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
-    X509KeyPairWithSubjectPublicKeyInfo other = KeyUtil.generateX509KeyPair2(KeySpec.P256);
+    KeyAndSpki kp = CertFormatTests.newKeyPair(format);
+    KeyAndSpki other = CertFormatTests.newKeyPair(format);
     // the CSR contains the public key of kp, but is signed with the key of other
-    byte[] csr = new CertificationRequest.CsrBuilder(
-        new X500Name("CN=pop.example.org,O=myorg,C=DE"), kp.subjectPublicKeyInfo())
-        .build(KeyUtil.getSigner(other.keypair().getPrivate(), other.keypair().getPublic())
-            .contentSigner())
-        .getEncoded();
+    byte[] csr = CertFormatTests.csr(format, "CN=pop.example.org,O=myorg,C=DE", kp.spki(),
+        other.keyPair());
 
     Assert.assertThrows(CaMgmtException.class, () -> caManager.generateCertificate(
         CA, CaH2TestEnv.PROFILE_TLS, csr, null, null));
@@ -105,14 +121,15 @@ public class CaIssuanceH2Test {
   @Test
   public void requestedShortValidityIsKept() throws Exception {
     Instant notAfter = CaH2TestEnv.inDays(30);
-    X509Cert cert = generate("short.example.org", newP256Key(), null, notAfter);
+    CertVariant cert = generate("short.example.org", newP256Key(), null, notAfter);
     Assert.assertEquals(notAfter, cert.notAfter());
   }
 
   @Test
   public void validityIsLimitedByTheProfile() throws Exception {
     // the profile tls-ec allows 5 years, the CA 10 years
-    X509Cert cert = generate("long.example.org", newP256Key(), null, CaH2TestEnv.inDays(20 * 365));
+    CertVariant cert = generate("long.example.org", newP256Key(), null,
+                        CaH2TestEnv.inDays(20 * 365));
     Instant maxNotAfter = cert.notBefore().atZone(ZoneOffset.UTC).plusYears(5)
         .toInstant();
     Assert.assertFalse("notAfter after notBefore + 5y", cert.notAfter().isAfter(maxNotAfter));
@@ -123,18 +140,17 @@ public class CaIssuanceH2Test {
   @Test
   public void notBeforeInThePastIsCorrected() throws Exception {
     Instant start = Instant.now();
-    X509Cert cert = generate("past.example.org", newP256Key(), CaH2TestEnv.inDays(-30), null);
+    CertVariant cert = generate("past.example.org", newP256Key(), CaH2TestEnv.inDays(-30), null);
     // at most 10 minutes in the past are allowed
     Assert.assertFalse("notBefore too early",
         cert.notBefore().isBefore(start.minus(Duration.ofMinutes(10)).minusSeconds(1)));
     Assert.assertFalse("notBefore before the CA's notBefore",
-        cert.notBefore().isBefore(env.caCert().notBefore()));
+        cert.notBefore().isBefore(env.caCertVariant().notBefore()));
   }
 
   @Test
   public void keyAlgorithmNotAllowedByProfile() throws Exception {
-    SubjectPublicKeyInfo rsaKey = KeyUtil.generateX509KeyPair2(KeySpec.RSA2048)
-        .subjectPublicKeyInfo();
+    SubjectPublicKeyInfoVariant rsaKey = CertFormatTests.newKey(format, KeySpec.RSA2048);
     OperationException ex = Assert.assertThrows(OperationException.class,
         () -> generate("rsa.example.org", rsaKey, null, null));
     Assert.assertEquals(ErrorCode.BAD_CERT_TEMPLATE, ex.errorCode());
@@ -145,7 +161,7 @@ public class CaIssuanceH2Test {
   public void rocaAffectedRsaKeyIsRejected() throws Exception {
     // A modulus which is a power of 65537 has the fingerprint of the keys affected by
     // ROCA (CVE-2017-15361): modulo each small prime, it is in the group generated by 65537.
-    SubjectPublicKeyInfo weakKey = rsaKey(RSA_E.pow(130));
+    SubjectPublicKeyInfoVariant weakKey = rsaKey(RSA_E.pow(130));
     OperationException ex = Assert.assertThrows(OperationException.class,
         () -> generate("roca.example.org", weakKey, null, null));
     Assert.assertEquals(ErrorCode.BAD_CERT_TEMPLATE, ex.errorCode());
@@ -156,7 +172,8 @@ public class CaIssuanceH2Test {
   public void unknownProfileIsRejected() {
     OperationException ex = Assert.assertThrows(OperationException.class,
         () -> ca.generateCert(requestor, new CertTemplateData(
-            new X500Name("CN=x.example.org"), newP256Key(), null, null, null, "unknown"), null));
+            CertFormatTests.name(format, "CN=x.example.org"), newP256Key(), null, null, null,
+            "unknown"), null));
     Assert.assertEquals(ErrorCode.UNKNOWN_CERT_PROFILE, ex.errorCode());
   }
 
@@ -217,6 +234,66 @@ public class CaIssuanceH2Test {
     }
   }
 
+  /**
+   * The SubjectAltName of the CA configured in its extraControl is the IssuerAltName of the
+   * issued certificates (#404), e.g. for the Document Signer certificates of an IACA
+   * (ISO/IEC 18013-5) without SubjectAltName.
+   */
+  @Test
+  public void issuerAltNameFromExtraControl() throws Exception {
+    String profileName = "tls-ian";
+    String conf;
+    try (InputStream is = CaIssuanceH2Test.class.getResourceAsStream(
+        "/certprofile/certprofile-" + CaH2TestEnv.PROFILE_TLS + ".json")) {
+      conf = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+    }
+    conf = conf.replace("\"extensions\": [",
+        "\"extensions\": [\n    {\"type\": \"IssuerAltName\", \"required\": true},");
+    caManager.addCertprofile(new CertprofileEntry(new NameId(null, profileName), "xijson", conf));
+    caManager.addCertprofileToCa(profileName, CA);
+
+    try {
+      // the CA certificate has no SubjectAltName
+      Assert.assertNull(env.caCertVariant().getExtension(ExtensionID.subjectAlternativeName));
+      OperationException ex = Assert.assertThrows(OperationException.class,
+          () -> generate("noian.example.org", profileName));
+      Assert.assertTrue(messages(ex),
+          messages(ex).contains("could not add required extension IssuerAltName"));
+
+      // invalid value is rejected
+      Assert.assertThrows(CaMgmtException.class, () -> changeSubjectAltName("[unknown]x"));
+      Assert.assertThrows(CaMgmtException.class, () -> changeSubjectAltName(" | "));
+
+      changeSubjectAltName("[uri]https://iaca.example.org | [rfc822]pki@example.org");
+      CertVariant cert = generate("ian.example.org", profileName);
+      Assert.assertFalse(cert.getExtension(ExtensionID.issuerAltName).isCritical());
+      Assert.assertEquals(List.of("https://iaca.example.org", "pki@example.org"),
+          CertFormatTests.issuerAltNames(cert));
+    } finally {
+      changeSubjectAltName(null);
+      // the profile is still referenced by the issued certificates
+      caManager.removeCertprofileFromCa(profileName, CA);
+    }
+
+    // without the SAN in the extraControl
+    Assert.assertNull(ca.caInfo().publicCaInfo().subjectAltName());
+  }
+
+  private static void changeSubjectAltName(String value) throws CaMgmtException {
+    ChangeCaEntry change = new ChangeCaEntry(new NameId(null, CA));
+    change.setExtraControl(value == null ? CaManager.NULL
+        : new ConfPairs(PublicCaInfo.EXTRA_CONTROL_SAN, value).getEncoded());
+    caManager.changeCa(change);
+    ca = caManager.getCaInstance(CA);
+  }
+
+  private CertVariant generate(String commonName, String profile) throws OperationException {
+    CertTemplateData template = new CertTemplateData(
+        CertFormatTests.name(format, "CN=" + commonName + ",O=myorg,C=DE"),
+        newP256Key(), null, null, null, profile);
+    return ca.generateCert(requestor, template, null).cert().cert();
+  }
+
   private static void assertAudited(String eventType, int expectedCount, String expectedReason) {
     List<AuditEvent> events = RecordingAuditService.events(eventType);
     Assert.assertEquals("number of events " + eventType, expectedCount, events.size());
@@ -231,37 +308,25 @@ public class CaIssuanceH2Test {
     }
   }
 
-  private static X509Cert generate(String commonName, SubjectPublicKeyInfo publicKey,
-                                   Instant notBefore, Instant notAfter)
+  private CertVariant generate(String commonName, SubjectPublicKeyInfoVariant publicKey,
+                               Instant notBefore, Instant notAfter)
       throws OperationException {
     CertTemplateData template = new CertTemplateData(
-        new X500Name("CN=" + commonName + ",O=myorg,C=DE"), publicKey, notBefore, notAfter,
+        CertFormatTests.name(format, "CN=" + commonName + ",O=myorg,C=DE"),
+        publicKey, notBefore, notAfter,
         null, CaH2TestEnv.PROFILE_TLS);
-    X509CertificateInfo certInfo = ca.generateCert(requestor, template, null);
-    return certInfo.cert().x509Cert();
+    ExtendedCertInfo certInfo = ca.generateCert(requestor, template, null);
+    return certInfo.cert().cert();
   }
 
-  private static SubjectPublicKeyInfo newP256Key() {
-    try {
-      return KeyUtil.generateX509KeyPair2(KeySpec.P256).subjectPublicKeyInfo();
-    } catch (Exception ex) {
-      throw new IllegalStateException(ex);
-    }
+  private SubjectPublicKeyInfoVariant newP256Key() {
+    return CertFormatTests.newKey(format, KeySpec.P256);
   }
 
-  private static SubjectPublicKeyInfo rsaKey(BigInteger modulus) throws Exception {
+  private SubjectPublicKeyInfoVariant rsaKey(BigInteger modulus) throws Exception {
     PublicKey key = KeyFactory.getInstance("RSA").generatePublic(
         new RSAPublicKeySpec(modulus, RSA_E));
-    return KeyUtil.createX509SubjectPublicKeyInfo(key);
-  }
-
-  private static byte[] csr(String commonName, X509KeyPairWithSubjectPublicKeyInfo kp)
-      throws Exception {
-    return new CertificationRequest.CsrBuilder(
-        new X500Name("CN=" + commonName + ",O=myorg,C=DE"), kp.subjectPublicKeyInfo())
-        .build(KeyUtil.getSigner(kp.keypair().getPrivate(), kp.keypair().getPublic())
-            .contentSigner())
-        .getEncoded();
+    return CertFormatTests.publicKey(format, key);
   }
 
   /** All messages of the exception and its causes. */

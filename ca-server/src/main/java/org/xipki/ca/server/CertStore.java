@@ -3,20 +3,20 @@
 
 package org.xipki.ca.server;
 
-import org.xipki.asn1.x500.X500Name;
+import org.xipki.ca.api.CertWithDbId;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
 import org.xipki.ca.api.mgmt.CertStatistics;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
-import org.xipki.pkix.ca.CertWithDbId;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.datasource.DataAccessException;
-import org.xipki.pkix.ca.X509CertificateInfo;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.util.misc.NameId;
 
 import java.math.BigInteger;
@@ -69,13 +69,19 @@ public interface CertStore {
 
   void addRequestor(NameId ident) throws CaMgmtException;
 
-  void addCa(NameId ident, X509Cert caCert, CertRevocationInfo caRevInfo) throws CaMgmtException;
+  void addCa(NameId ident, CertVariant caCert, CertRevocationInfo caRevInfo) throws CaMgmtException;
+
+  /** Replaces the certificate of the CA. */
+  void changeCaCert(NameId ident, CertVariant caCert) throws CaMgmtException;
 
   void revokeCa(String caName, CertRevocationInfo revocationInfo) throws CaMgmtException;
 
   void unrevokeCa(String caName) throws CaMgmtException;
 
-  boolean addCert(X509CertificateInfo certInfo, boolean saveKeypair);
+  /**
+   * Saves the certificate, as revoked if {@code certInfo} contains the revocation information.
+   */
+  boolean addCert(ExtendedCertInfo certInfo, boolean saveKeypair);
 
   long getMaxFullCrlNumber(NameId ca) throws OperationException;
 
@@ -83,7 +89,7 @@ public interface CertStore {
 
   long getThisUpdateOfCurrentCrl(NameId ca, boolean deltaCrl) throws OperationException;
 
-  void addCrl(NameId ca, X509Crl crl) throws OperationException;
+  void addCrl(NameId ca, CrlVariant crl) throws OperationException;
 
   CertWithRevocationInfo revokeCert(
       NameId ca, BigInteger serialNumber, CertRevocationInfo revInfo,
@@ -105,17 +111,34 @@ public interface CertStore {
   List<SerialWithId> getSerialNumbers(
       NameId ca,  long startId, int numEntries, boolean onlyRevoked) throws OperationException;
 
-  List<SerialWithId> getExpiredUnrevokedSerialNumbers(NameId ca, long expiredAt, int numEntries)
-      throws OperationException;
+  /**
+   * Returns the expired and not revoked certificates with ID &gt;= {@code startId}, in ascending
+   * order of the ID.
+   */
+  List<SerialWithId> getExpiredUnrevokedSerialNumbers(
+      NameId ca, long startId, long expiredAt, int numEntries) throws OperationException;
 
   List<SerialWithId> getSuspendedCertSerials(NameId ca, Instant latestLastUpdate, int numEntries)
       throws OperationException;
 
-  byte[] getEncodedCrl(NameId ca, Long crlNumber) throws OperationException;
+  default byte[] getEncodedCrl(NameId ca, Long crlNumber) throws OperationException {
+    return getEncodedCrl(ca, crlNumber, null);
+  }
+
+  /**
+   * Returns the encoded CRL.
+   * @param ca the CA.
+   * @param crlNumber the CRL number, or {@code null} for the latest CRL.
+   * @param deltaCrl {@code true} for delta CRLs only, {@code false} for full CRLs only,
+   *                 {@code null} for both.
+   * @return the CRL, or {@code null} if there is none.
+   * @throws OperationException if error occurs.
+   */
+  byte[] getEncodedCrl(NameId ca, Long crlNumber, Boolean deltaCrl) throws OperationException;
 
   int cleanupCrls(NameId ca, int numCrls) throws OperationException;
 
-  X509CertificateInfo getCertForId(NameId ca, X509Cert caCert, long certId, CaIdNameMap idNameMap)
+  ExtendedCertInfo getCertForId(NameId ca, CertVariant caCert, long certId, CaIdNameMap idNameMap)
       throws OperationException;
 
   CertWithRevocationInfo getCertWithRevocationInfo(long certId, CaIdNameMap idNameMap)
@@ -125,11 +148,12 @@ public interface CertStore {
       int caId, BigInteger serial, CaIdNameMap idNameMap) throws OperationException;
 
   CertWithRevocationInfo getCertWithRevocationInfoBySubject(
-      int caId, X500Name subject, byte[] san, CaIdNameMap idNameMap) throws OperationException;
+      int caId, NameVariant subject, byte[] san, CaIdNameMap idNameMap) throws OperationException;
 
   long getCertId(NameId ca, BigInteger serial) throws OperationException;
 
-  X509CertificateInfo getCertInfo(NameId ca, X509Cert caCert, BigInteger serial, CaIdNameMap idNameMap)
+  ExtendedCertInfo getCertInfo(
+      NameId ca, CertVariant caCert, BigInteger serial, CaIdNameMap idNameMap)
       throws OperationException;
 
   /**
@@ -141,10 +165,10 @@ public interface CertStore {
    * @throws OperationException
    *         If error occurs.
    */
-  X509Cert getCert(X500Name subjectName, String transactionId) throws OperationException;
+  CertVariant getCert(NameVariant subjectName, String transactionId) throws OperationException;
 
   List<CertListInfo> listCerts(
-      NameId ca, X500Name subjectPattern, Instant validFrom,
+      NameId ca, String subjectPattern, Instant validFrom,
       Instant validTo, CertListOrderBy orderBy, int numEntries) throws OperationException;
 
   List<CertRevInfoWithSerial> getRevokedCerts(
@@ -153,7 +177,7 @@ public interface CertStore {
   List<CertRevInfoWithSerial> getCertsForDeltaCrl(
       NameId ca, long baseCrlNumber, Instant notExpiredAt) throws OperationException;
 
-  CertStatus getCertStatusForSubject(NameId ca, X500Name subject) throws OperationException;
+  CertStatus getCertStatusForSubject(NameId ca, NameVariant subject) throws OperationException;
 
   boolean isHealthy();
 

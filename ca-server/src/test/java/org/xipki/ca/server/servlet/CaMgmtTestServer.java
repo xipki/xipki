@@ -6,7 +6,7 @@ package org.xipki.ca.server.servlet;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.xipki.ca.api.mgmt.CaManager;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.http.HttpConstants;
 import org.xipki.util.http.XiHttpRequest;
 import org.xipki.util.http.XiHttpResponse;
@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -52,9 +53,10 @@ public final class CaMgmtTestServer implements AutoCloseable {
    * @throws IOException if the server could not be started.
    * @throws CertificateException if a certificate could not be converted.
    */
-  public CaMgmtTestServer(CaManager caManager, X509Cert mgmtCert, X509Cert clientCert)
+  public CaMgmtTestServer(CaManager caManager, CertVariant mgmtCert, CertVariant clientCert)
       throws IOException, CertificateException {
-    this.servlet = new CaHttpMgmtServlet(caManager, null, List.of(mgmtCert), false);
+    this.servlet = new CaHttpMgmtServlet(caManager, null,
+        List.of(mgmtCert), false);
     setClientCert(clientCert);
     this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext(CONTEXT, this::serve);
@@ -67,7 +69,7 @@ public final class CaMgmtTestServer implements AutoCloseable {
   }
 
   /** Sets the TLS client certificate of the following requests, {@code null} for none. */
-  public void setClientCert(X509Cert cert) throws CertificateException {
+  public void setClientCert(CertVariant cert) throws CertificateException {
     this.clientCert = (cert == null) ? null
         : (X509Certificate) CertificateFactory.getInstance("X.509")
             .generateCertificate(new ByteArrayInputStream(cert.getEncoded()));
@@ -165,7 +167,7 @@ public final class CaMgmtTestServer implements AutoCloseable {
     }
 
     @Override
-    public X509Certificate[] getCertificateChain() {
+    public Certificate[] getCertificateChain() {
       return clientCert == null ? null : new X509Certificate[]{clientCert};
     }
 

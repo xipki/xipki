@@ -16,7 +16,8 @@ public class CaHttpMgmtServletTest {
   @Test
   public void controlCharactersAreReplaced() {
     Assert.assertEquals("violation; SQL statement:  DELETE FROM CA WHERE NAME=? ",
-        CaHttpMgmtServlet.headerValue("violation; SQL statement:\r\nDELETE FROM CA WHERE NAME=?\n"));
+        CaHttpMgmtServlet.headerValue(
+            "violation; SQL statement:\r\nDELETE FROM CA WHERE NAME=?\n"));
     Assert.assertEquals("a b c", CaHttpMgmtServlet.headerValue("a\tb\u007Fc"));
     Assert.assertEquals("unchanged: äöü", CaHttpMgmtServlet.headerValue("unchanged: äöü"));
     Assert.assertNull(CaHttpMgmtServlet.headerValue(null));

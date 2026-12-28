@@ -5,34 +5,36 @@ package org.xipki.ca.server;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.*;
-import org.xipki.pkix.ca.BadCertTemplateException;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.PublicCaInfo;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
+import org.xipki.ca.api.profile.BadCertTemplateException;
 import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.CertprofileException;
-import org.xipki.ca.api.profile.ExtensionValue;
+import org.xipki.ca.api.profile.ExtensionValueBundle;
 import org.xipki.ca.api.profile.ExtensionValues;
+import org.xipki.ca.api.profile.ProfileUtil;
+import org.xipki.ca.api.profile.SubjectInfo;
 import org.xipki.ca.api.profile.ctrl.*;
 import org.xipki.codec.Hex;
-import org.xipki.codec.asn1.Asn1Null;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.asn1.Asn1Util;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
+import org.xipki.codec.util.TripleState;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.ca.X509PublicCaInfo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.AltNameVariant;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CertificatePoliciesVariant;
+import org.xipki.pkix.cert.ExtensionValueVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
+import org.xipki.pkix.cert.GeneralNameVariant;
 import org.xipki.pkix.cert.KeyUsage;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
+import org.xipki.pkix.cert.id.ExtensionID;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.NameId;
@@ -57,13 +59,16 @@ public class IdentifiedCertprofile {
   private static final Logger log = LoggerFactory.getLogger(IdentifiedCertprofile.class);
   private final CertprofileEntry dbEntry;
   private final Certprofile certprofile;
+  private final CertFormat certFormat;
 
-  public IdentifiedCertprofile(CertprofileEntry dbEntry, Certprofile certprofile)
+  public IdentifiedCertprofile(CertFormat certFormat, CertprofileEntry dbEntry,
+                               Certprofile certprofile)
       throws CertprofileException {
     this.dbEntry = Args.notNull(dbEntry, "dbEntry");
     this.certprofile = Args.notNull(certprofile, "certprofile");
 
-    this.certprofile.initialize(dbEntry.conf());
+    this.certprofile.initialize(certFormat, dbEntry.conf());
+    this.certFormat = certFormat;
   } // constructor
 
   public NameId ident() {
@@ -106,12 +111,12 @@ public class IdentifiedCertprofile {
     return certprofile.keypairGenControl();
   }
 
-  public SubjectPublicKeyInfo checkPublicKey(SubjectPublicKeyInfo publicKey)
+  public SubjectPublicKeyInfoVariant checkPublicKey(SubjectPublicKeyInfoVariant publicKey)
       throws BadCertTemplateException {
     return certprofile.checkPublicKey(Args.notNull(publicKey, "publicKey"));
   }
 
-  public byte[] getSubjectKeyIdentifier(SubjectPublicKeyInfo publicKey) {
+  public byte[] getSubjectKeyIdentifier(SubjectPublicKeyInfoVariant publicKey) {
     return certprofile.subjectKeyIdentifier(publicKey);
   }
 
@@ -127,8 +132,7 @@ public class IdentifiedCertprofile {
     return certprofile.maxCertSize();
   }
 
-  public SubjectInfo getSubject(X500Name requestedSubject)
-      throws BadCertTemplateException {
+  public SubjectInfo getSubject(NameVariant requestedSubject) throws BadCertTemplateException {
     return CertprofileUtil.getSubject(certprofile, requestedSubject);
   }
 
@@ -159,32 +163,42 @@ public class IdentifiedCertprofile {
    *         if any error occurs.
    */
   public ExtensionValues getExtensions(
-      X500Name requestedSubject, X500Name grantedSubject, Extensions requestedExtensions,
-      SubjectPublicKeyInfo publicKeyInfo, X509PublicCaInfo publicCaInfo, X509Cert crlSignerCert,
-      Instant notBefore, Instant notAfter)
+      NameVariant requestedSubject, NameVariant grantedSubject,
+      ExtensionsVariant requestedExtensions, SubjectPublicKeyInfoVariant publicKeyInfo,
+      PublicCaInfo publicCaInfo, CertVariant crlSignerCert, Instant notBefore, Instant notAfter)
       throws CertprofileException, BadCertTemplateException {
     Args.notNull(publicKeyInfo, "publicKeyInfo");
     ExtensionValues values = new ExtensionValues();
 
     ExtensionsControl controls = certprofile.extensionsControl();
-    List<Asn1Oid> types = new ArrayList<>(controls.types());
+    List<ExtensionID> types = new ArrayList<>(controls.types());
 
     // CTLog extension will be processed by the CA
-    types.remove(ExtensionOIDs.id_SignedCertificateTimestampList);
+    types.remove(ExtensionID.signedCertificateTimestampList);
 
-    Map<Asn1Oid, Extension> requestedExtns = new HashMap<>();
+    Map<ExtensionID, ExtensionVariant> requestedExtns = new HashMap<>();
+    boolean c509 = certFormat == CertFormat.C509;
+    if (publicKeyInfo.hasC509() != c509) {
+      throw new BadCertTemplateException(
+          "the public key does not have the format of the certificate profile");
+    }
+
     // remove the request extensions which are not permitted in the request
     if (requestedExtensions != null) {
-      Set<Asn1Oid> oids = requestedExtensions.getExtensionIds();
-      for (Asn1Oid m : oids) {
+      List<ExtensionID> ids = requestedExtensions.getExtensionIDs();
+      for (ExtensionID m : ids) {
         ExtensionControl control = controls.getControl(m);
         if (control == null) {
-          log.warn("ignore extension {}, it is not defined in the profile", m.getId());
+          log.warn("ignore extension {}, it is not defined in the profile", m);
         } else {
           if (control.isPermittedInRequest()) {
+            if (requestedExtensions.hasC509() != c509) {
+              throw new BadCertTemplateException(
+                  "the requested extensions do not have the format of the certificate profile");
+            }
             requestedExtns.put(m, requestedExtensions.getExtension(m));
           } else {
-            log.warn("ignore extension {}, it is not allowed in the request", m.getId());
+            log.warn("ignore extension {}, it is not allowed in the request", m);
           }
         }
       }
@@ -197,7 +211,7 @@ public class IdentifiedCertprofile {
     addExtnAuthorityKeyIdentifier(values, types, controls, publicCaInfo);
 
     // IssuerAltName
-    addExtnIssuerAltName(values, types, controls, publicCaInfo);
+    addExtnIssuerAltName(values, types, controls);
 
     // AuthorityInfoAccess
     addExtnAuthorityInfoAccess(values, types, controls, publicCaInfo);
@@ -212,13 +226,7 @@ public class IdentifiedCertprofile {
     addExtnBasicConstraints(values, types, controls, requestedExtns);
 
     // KeyUsage
-    KeySpec publicKeySpec;
-    try {
-      publicKeySpec = KeySpec.ofPublicKey(publicKeyInfo);
-    } catch (CodecException e) {
-      throw new BadCertTemplateException("could not parsing SubjectPublicKeyInfo", e);
-    }
-
+    KeySpec publicKeySpec = publicKeyInfo.keySpec();
     if (publicKeySpec == null) {
       throw new BadCertTemplateException("Unknown public key spec");
     }
@@ -242,15 +250,19 @@ public class IdentifiedCertprofile {
     ExtensionValues subvalues = certprofile.getExtensions(types,
         requestedSubject, grantedSubject, requestedExtns, notBefore, notAfter, publicCaInfo);
 
-    for (Asn1Oid type : new ArrayList<>(types)) {
+    for (ExtensionID type : new ArrayList<>(types)) {
       ExtensionControl extControl = controls.getControl(type);
-      ExtensionValue value = subvalues.getExtensionValue(type);
+      ExtensionValueBundle value = subvalues.getExtensionValue(type);
       if (value == null && extControl.isPermittedInRequest()) {
-        Extension reqExt = requestedExtns.get(type);
+        ExtensionVariant reqExt = requestedExtns.get(type);
         if (reqExt != null) {
           try {
-            value = new ExtensionValue(extControl.isCritical(),
-                Asn1Util.readAsn1Object(reqExt.extnValue()));
+            if (ExtensionID.qcStatements.equals(type) && reqExt.hasX509()) {
+              // validate the QCStatements taken from the request, e.g. QcPSB
+              reqExt.x509().parseValue();
+              ProfileUtil.checkQcStatements(reqExt.x509().getQCStatements());
+            }
+            value = new ExtensionValueBundle(extControl.isCritical(), reqExt.value());
           } catch (CodecException e) {
             throw new BadCertTemplateException("could not parse requested extension " + type, e);
           }
@@ -263,16 +275,15 @@ public class IdentifiedCertprofile {
       }
     }
 
-    Set<Asn1Oid> unprocessedExtTypes = new HashSet<>();
-    for (Asn1Oid type : types) {
+    Set<ExtensionID> unprocessedExtTypes = new HashSet<>();
+    for (ExtensionID type : types) {
       if (controls.getControl(type).isRequired()) {
         unprocessedExtTypes.add(type);
       }
     }
 
     if (CollectionUtil.isNotEmpty(unprocessedExtTypes)) {
-      throw new CertprofileException("could not add required extensions " +
-          CertprofileUtil.toString(unprocessedExtTypes));
+      throw new CertprofileException("could not add required extensions " + unprocessedExtTypes);
     }
 
     // Check the SubjectAltNames
@@ -284,9 +295,9 @@ public class IdentifiedCertprofile {
   } // method getExtensions
 
   private void addExtnSubjectKeyIdentifier(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls,
-      SubjectPublicKeyInfo publicKeyInfo) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.subjectKeyIdentifier;
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls,
+      SubjectPublicKeyInfoVariant publicKeyInfo) throws CertprofileException {
+    ExtensionID extType = ExtensionID.subjectKeyIdentifier;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
@@ -294,45 +305,50 @@ public class IdentifiedCertprofile {
 
     types.remove(extType);
     byte[] value = certprofile.subjectKeyIdentifier(publicKeyInfo);
-    CertprofileUtil.addExtension(values, extType, extControl, new SubjectKeyIdentifier(value));
+    CertprofileUtil.addExtension(values, extType, extControl,
+        ExtensionValueVariant.ofSubjectKeyIdentifier(certFormat, value));
   }
 
   private void addExtnAuthorityKeyIdentifier(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls,
-      X509PublicCaInfo publicCaInfo) throws CertprofileException {
-    byte[] ikiValue = publicCaInfo.subjectKeyIdentifier();
-    if (ikiValue == null) {
-      return;
-    }
-
-    Asn1Oid extType = ExtensionOIDs.authorityKeyIdentifier;
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls,
+      PublicCaInfo publicCaInfo) throws CertprofileException {
+    ExtensionID extType = ExtensionID.authorityKeyIdentifier;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
+      values.setAkiMode(AuthorityKeyIdentifierMode.NONE);
       return;
     }
 
     types.remove(extType);
-    CertprofileUtil.addExtension(values, extType, extControl, new AuthorityKeyIdentifier(ikiValue));
+    if (publicCaInfo.subjectKeyIdentifier() != null) {
+      values.setAkiMode(AuthorityKeyIdentifierMode.KEY_ID);
+    } else if (extControl.isRequired()) {
+      throw new CertprofileException("could not add required extension " + extType
+          + ": the CA certificate has no SubjectKeyIdentifier");
+    } else {
+      values.setAkiMode(AuthorityKeyIdentifierMode.NONE);
+    }
   }
 
   private void addExtnIssuerAltName(
-      ExtensionValues values, List<Asn1Oid> types,
-      ExtensionsControl controls, X509PublicCaInfo publicCaInfo) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.issuerAlternativeName;
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls) {
+    ExtensionID extType = ExtensionID.issuerAltName;
     ExtensionControl extControl = controls.getControl(extType);
-    if (extControl == null) {
-      return;
-    }
 
-    types.remove(extType);
-    GeneralNames value = publicCaInfo.subjectAltName();
-    CertprofileUtil.addExtension(values, extType, extControl, value);
+    if (extControl == null) {
+      values.setIssuerAltNameMode(TripleState.forbidden);
+    } else {
+      types.remove(extType);
+      // the certificate builder fails if a required IssuerAltName cannot be added
+      values.setIssuerAltNameMode(
+          extControl.isRequired() ? TripleState.required : TripleState.optional);
+    }
   }
 
   private void addExtnAuthorityInfoAccess(
-      ExtensionValues values, List<Asn1Oid> types,
-      ExtensionsControl controls, X509PublicCaInfo publicCaInfo) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.authorityInfoAccess;
+      ExtensionValues values, List<ExtensionID> types,
+      ExtensionsControl controls, PublicCaInfo publicCaInfo) throws CertprofileException {
+    ExtensionID extType = ExtensionID.authorityInfoAccess;
     ExtensionControl extControl = controls.getControl(extType);
     CaUris caUris = publicCaInfo.caUris();
 
@@ -355,61 +371,63 @@ public class IdentifiedCertprofile {
 
     boolean noUri = CollectionUtil.isEmpty(caIssuers) && CollectionUtil.isEmpty(ocspUris);
 
-    AuthorityInfoAccessSyntax value = noUri ? null
-        : CaUtil.createAuthorityInformationAccess(caIssuers, ocspUris);
+    ExtensionValueVariant value = noUri ? null
+        : ExtensionValueVariant.ofAuthorityInfoAccess(certFormat, caIssuers, ocspUris);
 
     CertprofileUtil.addExtension(values, extType, extControl, value);
   }
 
   private void addExtnCRLDistributionPoints(
-      ExtensionValues values, List<Asn1Oid> types,
-      ExtensionsControl controls, X509PublicCaInfo publicCaInfo) throws CertprofileException {
+      ExtensionValues values, List<ExtensionID> types,
+      ExtensionsControl controls, PublicCaInfo publicCaInfo) throws CertprofileException {
     // CRLDistributionPoints
-    Asn1Oid extType = ExtensionOIDs.cRLDistributionPoints;
+    ExtensionID extType = ExtensionID.crlDistributionPoints;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
     }
 
     types.remove(extType);
-    X509Cert crlSignerCert = publicCaInfo.crlSignerCert();
-    X500Name crlSignerSubject = (crlSignerCert == null) ? null : crlSignerCert.subject();
-    X500Name x500CaPrincipal = publicCaInfo.subject();
+    CertVariant crlSignerCert = publicCaInfo.crlSignerCert();
+    NameVariant crlSignerSubject = (crlSignerCert == null)
+        ? null : crlSignerCert.subject();
+    NameVariant caSubject = publicCaInfo.subject();
 
     List<String> uris = publicCaInfo.caUris().crlUris();
     boolean noUri = CollectionUtil.isEmpty(uris);
-    CRLDistributionPoints value = noUri ? null
-        : CaUtil.createCrlDistributionPoints(uris, x500CaPrincipal, crlSignerSubject);
+    ExtensionValueVariant value = noUri ? null
+        : ExtensionValueVariant.ofCrlDistributionPoints(
+            certFormat, uris, caSubject, crlSignerSubject);
 
     CertprofileUtil.addExtension(values, extType, extControl, value);
   }
 
   private void addExtnFreshestCRL(
-      ExtensionValues values, List<Asn1Oid> types,
-      ExtensionsControl controls, X509PublicCaInfo publicCaInfo) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.freshestCRL;
+      ExtensionValues values, List<ExtensionID> types,
+      ExtensionsControl controls, PublicCaInfo publicCaInfo) throws CertprofileException {
+    ExtensionID extType = ExtensionID.freshestCRL;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
     }
 
     types.remove(extType);
-    X509Cert crlSignerCert = publicCaInfo.crlSignerCert();
-    X500Name crlSignerSubject = (crlSignerCert == null) ? null : crlSignerCert.subject();
-
-    X500Name x500CaPrincipal = publicCaInfo.subject();
+    CertVariant crlSignerCert = publicCaInfo.crlSignerCert();
+    NameVariant crlSignerSubject = (crlSignerCert == null) ? null : crlSignerCert.subject();
+    NameVariant caSubject = publicCaInfo.subject();
 
     List<String> uris = publicCaInfo.caUris().deltaCrlUris();
     boolean noUri = CollectionUtil.isEmpty(uris);
-    CRLDistributionPoints value = noUri ? null
-        : CaUtil.createCrlDistributionPoints(uris, x500CaPrincipal, crlSignerSubject);
+    ExtensionValueVariant value = noUri ? null
+        : ExtensionValueVariant.ofCrlDistributionPoints(
+            certFormat, uris, caSubject, crlSignerSubject);
     CertprofileUtil.addExtension(values, extType, extControl, value);
   }
 
   private void addExtnBasicConstraints(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls,
-      Map<Asn1Oid, Extension> requestedExtns) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.basicConstraints;
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls,
+      Map<ExtensionID, ExtensionVariant> requestedExtns) throws CertprofileException {
+    ExtensionID extType = ExtensionID.basicConstraints;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
@@ -421,24 +439,21 @@ public class IdentifiedCertprofile {
     // Level EE
     if (certLevel == CertLevel.EndEntity) {
       CertprofileUtil.addExtension(values, extType, extControl,
-          CaUtil.createBasicConstraints(CertLevel.EndEntity, null));
+          ExtensionValueVariant.ofBasicConstraints(certFormat, false, null));
       return;
     }
 
     // Level CA+
     Integer pathLen = certprofile.pathLenBasicConstraint();
-    Extension requestedExtn = requestedExtns.get(extType);
+    ExtensionVariant requestedExtn = requestedExtns.get(extType);
 
     if (requestedExtn != null) {
-      BasicConstraints requested = requestedExtn.getBasicConstraints();
-      boolean requestedIsCa = requested.isCA();
-      Integer requestedPathLen = requested.pathLenConstraint();
-
-      if (!requestedIsCa) {
+      if (!requestedExtn.isCa()) {
         throw new CertprofileException(
             "could not enroll a CA certificate for an EndEntity request");
       }
 
+      Integer requestedPathLen = requestedExtn.pathLenConstraint();
       if (requestedPathLen != null) {
         if (pathLen == null) {
           pathLen = requestedPathLen;
@@ -449,14 +464,14 @@ public class IdentifiedCertprofile {
     }
 
     CertprofileUtil.addExtension(values, extType, extControl,
-        CaUtil.createBasicConstraints(certLevel, pathLen));
+        ExtensionValueVariant.ofBasicConstraints(certFormat, true, pathLen));
   }
 
   private void addExtnKeyUsage(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls,
-      Map<Asn1Oid, Extension> requestedExtns, KeySpec keySpec)
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls,
+      Map<ExtensionID, ExtensionVariant> requestedExtns, KeySpec keySpec)
       throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.keyUsage;
+    ExtensionID extType = ExtensionID.keyUsage;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
@@ -472,22 +487,7 @@ public class IdentifiedCertprofile {
 
     Set<KeySingleUsage> usageOccs = new HashSet<>(thisKeyUsage);
 
-    // Signature only key specs
-    if (keySpec.isMldsa() || keySpec.isEdwardsEC() || keySpec.isCompositeMLDSA()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement,
-          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment,
-          KeyUsage.decipherOnly,     KeyUsage.encipherOnly);
-    } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
-          KeyUsage.digitalSignature, KeyUsage.contentCommitment);
-    } else if (keySpec.isMontgomeryEC()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
-          KeyUsage.digitalSignature, KeyUsage.contentCommitment);
-    } else if (keySpec.isRSA()) {
-      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement);
-    } else if (keySpec.isWeierstrassEC()) {
-      // all usages are allowed
-    }
+    removeKeyUsagesNotPermitted(keySpec, usageOccs);
 
     CertLevel certLevel = certprofile.certLevel();
     CertDomain certDomain = certprofile.certDomain();
@@ -532,8 +532,42 @@ public class IdentifiedCertprofile {
       throw new CertprofileException("KeyUsage does not allow empty usages.");
     }
 
-    CertprofileUtil.addExtension(values, extType, extControl, X509Util.createKeyUsage(usages));
+    CertprofileUtil.addExtension(values, extType, extControl,
+        ExtensionValueVariant.ofKeyUsage(certFormat, usages));
   }
+
+  /**
+   * Removes the optional key usages which are not permitted for the key spec.
+   * @param keySpec the key spec of the public key.
+   * @param usageOccs the key usages, will be modified.
+   * @throws CertprofileException if a required key usage is not permitted for the key spec.
+   */
+  static void removeKeyUsagesNotPermitted(KeySpec keySpec, Set<KeySingleUsage> usageOccs)
+      throws CertprofileException {
+    // Signature only key specs
+    if (keySpec.isMldsa() || keySpec.isEdwardsEC() || keySpec.isCompositeMLDSA()) {
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement,
+          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment,
+          KeyUsage.decipherOnly,     KeyUsage.encipherOnly);
+    } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
+      // RFC 9935, section 5, and draft-ietf-lamps-pq-composite-kem, section 5.2:
+      // keyEncipherment MUST be the only key usage.
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
+          KeyUsage.digitalSignature, KeyUsage.contentCommitment,
+          KeyUsage.dataEncipherment, KeyUsage.keyAgreement,
+          KeyUsage.encipherOnly,     KeyUsage.decipherOnly);
+    } else if (keySpec.isMontgomeryEC()) {
+      // RFC 8410, section 5: keyAgreement MUST be present, one of encipherOnly and
+      // decipherOnly MAY be present.
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyCertSign, KeyUsage.cRLSign,
+          KeyUsage.digitalSignature, KeyUsage.contentCommitment,
+          KeyUsage.dataEncipherment, KeyUsage.keyEncipherment);
+    } else if (keySpec.isRSA()) {
+      removeKeyUsage(keySpec, usageOccs, KeyUsage.keyAgreement);
+    } else if (keySpec.isWeierstrassEC()) {
+      // all usages are allowed
+    }
+  } // method removeKeyUsagesNotPermitted
 
   private static void removeKeyUsage(
       KeySpec keySpec, Set<KeySingleUsage> usageControls, KeyUsage... usages)
@@ -568,16 +602,16 @@ public class IdentifiedCertprofile {
   }
 
   private void addExtnExtendedKeyUsage(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls,
-      Map<Asn1Oid, Extension> requestedExtns) throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.extendedKeyUsage;
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls,
+      Map<ExtensionID, ExtensionVariant> requestedExtns) throws CertprofileException {
+    ExtensionID extType = ExtensionID.extendedKeyUsage;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
     }
 
     types.remove(extType);
-    List<Asn1Oid> usages = new LinkedList<>();
+    List<ExtendedKeyUsageID> usages = new LinkedList<>();
     Set<ExtKeyUsageControl> usageOccs = certprofile.extendedKeyUsages();
     for (ExtKeyUsageControl k : usageOccs) {
       if (k.isRequired()) {
@@ -588,23 +622,24 @@ public class IdentifiedCertprofile {
     // the optional ExtKeyUsage will only be set if requested explicitly
     CertprofileUtil.addRequestedExtKeyusage(usages, requestedExtns, usageOccs);
 
-    if (extControl.isCritical() && usages.contains(KeyPurposeOIDs.anyExtendedKeyUsage)) {
+    if (extControl.isCritical() && usages.contains(ExtendedKeyUsageID.any)) {
       extControl = new ExtensionControl(extControl.type(), false,
           extControl.isRequired(), extControl.inRequest());
     }
 
-    if (!extControl.isCritical() && usages.contains(KeyPurposeOIDs.id_kp_timeStamping)) {
+    if (!extControl.isCritical() && usages.contains(ExtendedKeyUsageID.timestamping)) {
       extControl = new ExtensionControl(extControl.type(), true,
           extControl.isRequired(), extControl.inRequest());
     }
 
-    CertprofileUtil.addExtension(values, extType, extControl, X509Util.createExtendedUsage(usages));
+    CertprofileUtil.addExtension(values, extType, extControl,
+        ExtensionValueVariant.ofExtendedKeyUsage(certFormat, usages));
   }
 
   private void addExtnPkixOcspNoCheck(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls)
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls)
       throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.id_pkix_ocsp_nocheck;
+    ExtensionID extType = ExtensionID.ocspNoCheck;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
@@ -612,13 +647,14 @@ public class IdentifiedCertprofile {
 
     types.remove(extType);
     // the extension ocsp-nocheck will only be set if requested explicitly
-    CertprofileUtil.addExtension(values, extType, extControl, Asn1Null.INSTANCE);
+    CertprofileUtil.addExtension(values, extType, extControl,
+        ExtensionValueVariant.ofNull(certFormat));
   }
 
   private void addExtnNoRevAvail(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls)
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls)
       throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.noRevAvail;
+    ExtensionID extType = ExtensionID.noRevAvail;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
@@ -626,64 +662,68 @@ public class IdentifiedCertprofile {
 
     types.remove(extType);
     // the extension noRevAvail will only be set if requested explicitly
-    CertprofileUtil.addExtension(values, extType, extControl, Asn1Null.INSTANCE);
+    CertprofileUtil.addExtension(values, extType, extControl,
+        ExtensionValueVariant.ofNull(certFormat));
   }
 
   private void addExtnSubjectInfoAccess(
-      ExtensionValues values, List<Asn1Oid> types,
-      ExtensionsControl controls, Map<Asn1Oid, Extension> requestedExtns)
+      ExtensionValues values, List<ExtensionID> types,
+      ExtensionsControl controls, Map<ExtensionID, ExtensionVariant> requestedExtns)
       throws BadCertTemplateException, CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.subjectInfoAccess;
+    ExtensionID extType = ExtensionID.subjectInfoAccess;
     types.remove(extType);
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
     }
 
-    SubjectInfoAccessSyntax value = CertprofileUtil.createSubjectInfoAccess(
-        requestedExtns, certprofile.subjectInfoAccessModes());
+    ExtensionValueVariant value = CertprofileUtil.createSubjectInfoAccess(
+        certFormat, requestedExtns, certprofile.subjectInfoAccessModes());
     CertprofileUtil.addExtension(values, extType, extControl, value);
   }
 
   private void addExtnCertificatePolicies(
-      ExtensionValues values, List<Asn1Oid> types, ExtensionsControl controls)
+      ExtensionValues values, List<ExtensionID> types, ExtensionsControl controls)
       throws CertprofileException {
-    Asn1Oid extType = ExtensionOIDs.certificatePolicies;
+    ExtensionID extType = ExtensionID.certificatePolicies;
     ExtensionControl extControl = controls.getControl(extType);
     if (extControl == null) {
       return;
     }
 
     types.remove(extType);
-    CertificatePolicies value = certprofile.certificatePolicies();
-    CertprofileUtil.addExtension(values, extType, extControl, value);
+    CertificatePoliciesVariant value = certprofile.certificatePolicies();
+    // null: no policies are configured
+    CertprofileUtil.addExtension(values, extType, extControl,
+        value == null ? null : value.toExtensionValue());
   }
 
-  private void assertCommonNameInSAN(X500Name subject, ExtensionValues values)
+  private void assertCommonNameInSAN(NameVariant subject, ExtensionValues values)
       throws BadCertTemplateException {
     // Make sure that the commonName is included in SubjectAltName
-    String commonName = X509Util.getCommonName(subject);
+    String commonName = subject.commonName();
     boolean commonNameInSan = commonName == null;
 
-    ExtensionValue extValue = values.getExtensionValue(ExtensionOIDs.subjectAlternativeName);
+    ExtensionValueBundle extValue = values.getExtensionValue(ExtensionID.subjectAlternativeName);
+    if (extValue == null) {
+      throw new BadCertTemplateException("extension SubjectAlternativeNames is not present");
+    }
 
     // No private IP address is permitted
-    GeneralNames x509Names;
+    AltNameVariant altName;
     try {
-      x509Names = GeneralNames.fromAsn1(extValue.value().asSequence());
+      altName = AltNameVariant.of(extValue.value());
     } catch (CodecException e) {
       throw new BadCertTemplateException(
           "could not parsing extension value of subjectAlternativeName", e);
     }
 
-    for (GeneralName m : x509Names) {
-      String domain = null;
-      byte[] ipAddress = null;
-      if (GeneralName.tag_dNSName == m.getTagNo()) {
-        domain = m.getDNSName().getString();
-      } else if (GeneralName.tag_iPAddress == m.getTagNo()) {
-        ipAddress = m.getIPAddress().getOctets();
-      }
+    int size = altName.size();
+
+    for (int index = 0; index < size; index++) {
+      GeneralNameVariant gn = altName.get(index);
+      String domain = gn.dnsName();
+      byte[] ipAddress = gn.ipAddress();
 
       if (domain != null) {
         if (!commonNameInSan && domain.equals(commonName)) {

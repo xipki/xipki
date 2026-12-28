@@ -4,31 +4,20 @@
 package org.xipki.ca.certprofile.xijson.conf;
 
 import org.xipki.asn1.cert.MicrosoftCertificateTemplate;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.asn1.x509.GeneralSubtree;
-import org.xipki.asn1.x509.GeneralSubtrees;
 import org.xipki.asn1.x509.OtherName;
-import org.xipki.asn1.x509.PolicyInformation;
-import org.xipki.asn1.x509.PolicyMapping;
-import org.xipki.asn1.x509.PolicyQualifierInfo;
-import org.xipki.asn1.x509.UserNotice;
-import org.xipki.pkix.ca.BadCertTemplateException;
+import org.xipki.ca.api.profile.BadCertTemplateException;
+import org.xipki.ca.api.profile.ProfileUtil;
 import org.xipki.ca.api.profile.ctrl.ExtKeyUsageControl;
 import org.xipki.ca.api.profile.ctrl.KeySingleUsage;
-import org.xipki.ca.api.profile.id.AbstractID;
-import org.xipki.ca.api.profile.id.AccessMethodID;
-import org.xipki.ca.api.profile.id.CertificatePolicyID;
-import org.xipki.ca.api.profile.id.ExtendedKeyUsageID;
-import org.xipki.ca.api.profile.id.QCStatementID;
-import org.xipki.ca.certprofile.xijson.CertificatePolicyInformation;
-import org.xipki.ca.certprofile.xijson.CertificatePolicyQualifier;
 import org.xipki.ca.certprofile.xijson.KeyUsageControl;
 import org.xipki.codec.asn1.Asn1BmpString;
+import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
+import org.xipki.codec.asn1.Asn1PrintableString;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.exception.CodecException;
@@ -37,10 +26,15 @@ import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.PolicyQualifierOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.pkix.cert.id.AbstractID;
+import org.xipki.pkix.cert.id.AccessMethodID;
+import org.xipki.pkix.cert.id.CertificatePolicyID;
+import org.xipki.pkix.cert.id.CoseAlgorithmID;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
+import org.xipki.pkix.cert.id.QCStatementID;
 import org.xipki.util.misc.CollectionUtil;
 
 import java.net.URI;
@@ -50,7 +44,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 import java.util.StringTokenizer;
@@ -61,6 +54,7 @@ import java.util.StringTokenizer;
  * @author Lijun Liao (xipki)
  */
 public abstract class ExtensionValueConf implements JsonEncodable {
+
   /**
    * Authority Info Access.
    */
@@ -198,7 +192,7 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       }
 
       return new BiometricInfo(
-          json.getEnumList("types", BiometricInfo.BiometricType.class), hashAlgorithms,
+          json.getEnumList("types", BiometricType.class), hashAlgorithms,
           json.getNnEnum("includeSourceDataUri", TripleState.class));
     }
 
@@ -502,8 +496,7 @@ public abstract class ExtensionValueConf implements JsonEncodable {
     public static Access parse(JsonMap json) throws CodecException {
       JsonMap map = json.getMap("accessLocation");
       GeneralNameType accessLocation = (map == null) ? null : GeneralNameType.parse(map);
-      return new Access(
-          AccessMethodID.ofOidOrName(json.getNnString("accessMethod")), accessLocation);
+      return new Access(AccessMethodID.ofText(json.getNnString("accessMethod")), accessLocation);
     }
 
   }
@@ -570,16 +563,16 @@ public abstract class ExtensionValueConf implements JsonEncodable {
    */
   public static class SmimeCapability implements JsonEncodable {
 
-    private final Asn1Oid capabilityId;
+    private final CoseAlgorithmID capabilityId;
 
     private final Integer parameter;
 
-    public SmimeCapability(Asn1Oid capabilityId, Integer parameter) {
+    public SmimeCapability(CoseAlgorithmID capabilityId, Integer parameter) {
       this.capabilityId = Args.notNull(capabilityId, "capabilityId");
       this.parameter = parameter;
     }
 
-    public Asn1Oid capabilityId() {
+    public CoseAlgorithmID capabilityId() {
       return capabilityId;
     }
 
@@ -589,11 +582,12 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     @Override
     public JsonMap toCodec() {
-      return new JsonMap().put("capabilityId", capabilityId.getId()).put("parameter", parameter);
+      return new JsonMap().put("capabilityId", capabilityId.mainAlias())
+          .put("parameter", parameter);
     }
 
     public static SmimeCapability parse(JsonMap json) throws CodecException {
-      return new SmimeCapability(new Asn1Oid(json.getNnString("capabilityId")),
+      return new SmimeCapability(CoseAlgorithmID.ofText(json.getNnString("capabilityId")),
           json.getInt("parameter"));
     }
 
@@ -610,7 +604,8 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     private List<org.xipki.pkix.cert.KeyUsage> optional;
 
-    public SingleKeyUsages(List<KeySpec> appliesTo, List<org.xipki.pkix.cert.KeyUsage> required,
+    public SingleKeyUsages(List<KeySpec> appliesTo,
+                           List<org.xipki.pkix.cert.KeyUsage> required,
                            List<org.xipki.pkix.cert.KeyUsage> optional) {
       if (CollectionUtil.isEmpty(required) && CollectionUtil.isEmpty(optional)) {
         throw new IllegalArgumentException("required and optional can not both be empty");
@@ -789,9 +784,18 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     private final List<PdsLocationType> pdsLocations;
 
+    private final QcPsbType qcPsb;
+
     public QcStatementValueType(
         ConstantExtnValue constant, Integer qcRetentionPeriod,
         QcEuLimitValueType qcEuLimitValue, List<PdsLocationType> pdsLocations) {
+      this(constant, qcRetentionPeriod, qcEuLimitValue, pdsLocations, null);
+    }
+
+    public QcStatementValueType(
+        ConstantExtnValue constant, Integer qcRetentionPeriod,
+        QcEuLimitValueType qcEuLimitValue, List<PdsLocationType> pdsLocations,
+        QcPsbType qcPsb) {
       int num = 0;
       if (constant != null) num++;
 
@@ -801,15 +805,18 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
       if (CollectionUtil.isNotEmpty(pdsLocations)) num++;
 
+      if (qcPsb != null) num++;
+
       if (num != 1) {
         throw new IllegalArgumentException("Not exactly one of constant, " +
-            "qcRetentionPeriod, qcEuLimitValue, pdsLocations is set");
+            "qcRetentionPeriod, qcEuLimitValue, pdsLocations, qcPsb is set");
       }
 
       this.constant = constant;
       this.qcRetentionPeriod = qcRetentionPeriod;
       this.qcEuLimitValue = qcEuLimitValue;
       this.pdsLocations = pdsLocations;
+      this.qcPsb = qcPsb;
     }
 
     public ConstantExtnValue constant() {
@@ -828,10 +835,15 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       return pdsLocations;
     }
 
+    public QcPsbType qcPsb() {
+      return qcPsb;
+    }
+
     @Override
     public JsonMap toCodec() {
       return new JsonMap().put("constant", constant).put("qcRetentionPeriod", qcRetentionPeriod)
-          .put("qcEuLimitValue", qcEuLimitValue).putEncodables("pdsLocations", pdsLocations);
+          .put("qcEuLimitValue", qcEuLimitValue).putEncodables("pdsLocations", pdsLocations)
+          .put("qcPsb", qcPsb);
     }
 
     public static QcStatementValueType parse(JsonMap json) throws CodecException {
@@ -849,11 +861,117 @@ public abstract class ExtensionValueConf implements JsonEncodable {
           pdsLocations.add(PdsLocationType.parse(v));
         }
       }
+      map = json.getMap("qcPsb");
+      QcPsbType qcPsb = (map == null) ? null : QcPsbType.parse(map);
+
       return new QcStatementValueType(constant, json.getInt("qcRetentionPeriod"),
-          qcEuLimitValue, pdsLocations);
+          qcEuLimitValue, pdsLocations, qcPsb);
     }
 
   } // class QcStatementValueType
+
+  /**
+   * QcPSB, as defined in ETSI TS 119 412-6 V1.2.1, Annex A.
+   * <pre>
+   * QcPSB ::= SEQUENCE {
+   *   countryOfLegislation      PrintableString (SIZE (2))
+   *     (CONSTRAINED BY { -- ISO 3166 alpha-2 country codes or 'EU' -- }),
+   *   authSourceIdentification  UTF8String,
+   *   legislationIdentification UTF8String }
+   * </pre>
+   */
+  public static class QcPsbType implements JsonEncodable {
+
+    private final String countryOfLegislation;
+
+    private final String authSourceIdentification;
+
+    private final String legislationIdentification;
+
+    public QcPsbType(String countryOfLegislation, String authSourceIdentification,
+                     String legislationIdentification) {
+      this.countryOfLegislation = Args.notBlank(countryOfLegislation, "countryOfLegislation");
+      this.authSourceIdentification =
+          Args.notBlank(authSourceIdentification, "authSourceIdentification");
+      this.legislationIdentification =
+          Args.notBlank(legislationIdentification, "legislationIdentification");
+    }
+
+    public String countryOfLegislation() {
+      return countryOfLegislation;
+    }
+
+    public String authSourceIdentification() {
+      return authSourceIdentification;
+    }
+
+    public String legislationIdentification() {
+      return legislationIdentification;
+    }
+
+    /**
+     * Checks whether the code is a valid countryOfLegislation: an ISO 3166 alpha-2 country
+     * code, or 'EU' in the case of European Union law (ETSI TS 119 412-6, PSB-8.3-05).
+     * @param code the code.
+     * @return whether the code is valid.
+     */
+    public static boolean isValidCountryOfLegislation(String code) {
+      return ProfileUtil.isValidQcPsbCountryOfLegislation(code);
+    }
+
+    /**
+     * Returns the encoded QcPSB.
+     * @return the encoded QcPSB.
+     * @throws IllegalArgumentException if the QcPSB is invalid.
+     */
+    public Asn1Sequence toASN1() {
+      if (!isValidCountryOfLegislation(countryOfLegislation)) {
+        throw new IllegalArgumentException("QcPSB: invalid countryOfLegislation '"
+            + countryOfLegislation + "', neither ISO 3166 alpha-2 country code nor 'EU'");
+      }
+
+      Asn1Sequence seq = new Asn1Sequence(new Asn1PrintableString(countryOfLegislation),
+          new Asn1Utf8String(authSourceIdentification),
+          new Asn1Utf8String(legislationIdentification));
+      try {
+        return ProfileUtil.checkQcPsb(seq);
+      } catch (BadCertTemplateException ex) {
+        throw new IllegalArgumentException(ex.getMessage(), ex);
+      }
+    }
+
+    /**
+     * Parses and validates the encoded QcPSB.
+     * @param encodable the encoded QcPSB.
+     * @return the parsed QcPSB.
+     * @throws IllegalArgumentException if the encoded QcPSB is invalid.
+     */
+    public static QcPsbType getInstance(Asn1Encodable encodable) {
+      Asn1Sequence seq;
+      try {
+        seq = ProfileUtil.checkQcPsb(encodable);
+        return new QcPsbType(seq.getObjectAt(0).asPrintableString().getString(),
+            seq.getObjectAt(1).asUtf8String().getString(),
+            seq.getObjectAt(2).asUtf8String().getString());
+      } catch (BadCertTemplateException | CodecException ex) {
+        throw new IllegalArgumentException(ex.getMessage(), ex);
+      }
+    }
+
+    @Override
+    public JsonMap toCodec() {
+      return new JsonMap().put("countryOfLegislation", countryOfLegislation)
+          .put("authSourceIdentification", authSourceIdentification)
+          .put("legislationIdentification", legislationIdentification);
+    }
+
+    public static QcPsbType parse(JsonMap json) throws CodecException {
+      return new QcPsbType(json.getNnString("countryOfLegislation"),
+          json.getNnString("authSourceIdentification"),
+          json.getNnString("legislationIdentification"));
+    }
+
+  } // class QcPsbType
 
   /**
    * QC Statement Type definition.
@@ -887,7 +1005,7 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       JsonMap map = json.getMap("statementValue");
       QcStatementValueType statementValue = (map == null) ? null : QcStatementValueType.parse(map);
       return new QcStatementType(
-          QCStatementID.ofOidOrName(json.getNnString("statementId")), statementValue);
+          QCStatementID.ofText(json.getNnString("statementId")), statementValue);
     }
 
   }
@@ -1010,17 +1128,6 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       return mappings;
     }
 
-    public org.xipki.asn1.x509.PolicyMappings toPolicyMappings() {
-      List<PolicyMapping> tMappings = new ArrayList<>(mappings.size());
-
-      for (PolicyIdMappingType mapping : mappings) {
-        tMappings.add(new PolicyMapping(
-            mapping.issuerDomainPolicy().oid(), mapping.subjectDomainPolicy().oid()));
-      }
-
-      return new org.xipki.asn1.x509.PolicyMappings(tMappings);
-    }
-
     @Override
     public JsonMap toCodec() {
       return new JsonMap().putEncodables("mappings", mappings);
@@ -1075,11 +1182,11 @@ public abstract class ExtensionValueConf implements JsonEncodable {
     public static PolicyIdMappingType parse(JsonMap json) throws CodecException {
       String str = json.getString("issuerDomainPolicy");
       CertificatePolicyID issuerDomainPolicy = (str == null) ? null
-          : CertificatePolicyID.ofOidOrName(str);
+          : CertificatePolicyID.ofText(str);
 
       str = json.getString("subjectDomainPolicy");
       CertificatePolicyID subjectDomainPolicy = (str == null) ? null
-          : CertificatePolicyID.ofOidOrName(str);
+          : CertificatePolicyID.ofText(str);
 
       return new PolicyIdMappingType(issuerDomainPolicy, subjectDomainPolicy);
     }
@@ -1156,48 +1263,6 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     public List<GeneralSubtreeType> excludedSubtrees() {
       return excludedSubtrees;
-    }
-
-    public org.xipki.asn1.x509.NameConstraints toNameConstraints() {
-      GeneralSubtrees permitted = buildGeneralSubtrees(permittedSubtrees);
-      GeneralSubtrees excluded  = buildGeneralSubtrees(excludedSubtrees);
-      return (permitted == null && excluded == null) ? null
-          : new org.xipki.asn1.x509.NameConstraints(permitted, excluded);
-    }
-
-    private static GeneralSubtrees buildGeneralSubtrees(List<GeneralSubtreeType> subtrees) {
-      if (CollectionUtil.isEmpty(subtrees)) {
-        return null;
-      }
-
-      final int n = subtrees.size();
-      GeneralSubtree[] ret = new GeneralSubtree[n];
-      for (int i = 0; i < n; i++) {
-        ret[i] = buildGeneralSubtree(subtrees.get(i));
-      }
-
-      return new GeneralSubtrees(ret);
-    }
-
-    private static GeneralSubtree buildGeneralSubtree(GeneralSubtreeType type) {
-      GeneralSubtreeType baseType = Args.notNull(type, "type");
-      GeneralName base;
-      if (baseType.directoryName() != null) {
-        base = GeneralName.ofDirectoryName(new X500Name(baseType.directoryName()));
-      } else if (baseType.dnsName() != null) {
-        base = GeneralName.ofDnsName(baseType.dnsName());
-      } else if (baseType.ipAddress() != null) {
-        base = GeneralName.ofIPAddress(baseType.ipAddress());
-      } else if (baseType.rfc822Name() != null) {
-        base = GeneralName.ofRfc822Name(baseType.rfc822Name());
-      } else if (baseType.uri() != null) {
-        base = GeneralName.ofUri(baseType.uri());
-      } else {
-        throw new IllegalStateException(
-            "should not reach here, unknown child of GeneralSubtreeType");
-      }
-
-      return new GeneralSubtree(base, null, null);
     }
 
     @Override
@@ -1278,74 +1343,6 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
     public List<CertificatePolicyInformationType> certificatePolicyInformations() {
       return certificatePolicyInformations;
-    }
-
-    public org.xipki.asn1.x509.CertificatePolicies toCertificatePolicies()
-        throws CodecException {
-      List<CertificatePolicyInformation> policyInfos = toPolicyInfos();
-
-      int size = policyInfos.size();
-      PolicyInformation[] infos = new PolicyInformation[size];
-
-      int idx = 0;
-      for (CertificatePolicyInformation policyInfo : policyInfos) {
-        List<CertificatePolicyQualifier> qualifiers = policyInfo.qualifiers();
-        PolicyQualifierInfo.Seq1 policyQualifiers = CollectionUtil.isEmpty(qualifiers)
-            ? null : createPolicyQualifiers(qualifiers);
-        CertificatePolicyID policyOid = policyInfo.certPolicyId();
-
-        infos[idx++] = (policyQualifiers == null)
-            ? new PolicyInformation(policyOid.oid())
-            : new PolicyInformation(policyOid.oid(), policyQualifiers);
-      }
-
-      return new org.xipki.asn1.x509.CertificatePolicies(infos);
-    } // method toX509CertificatePolicies
-
-    private  static PolicyQualifierInfo.Seq1 createPolicyQualifiers(
-        List<CertificatePolicyQualifier> qualifiers) throws CodecException {
-      List<PolicyQualifierInfo> qualifierInfos = new LinkedList<>();
-      for (CertificatePolicyQualifier qualifier : qualifiers) {
-        PolicyQualifierInfo qualifierInfo;
-        if (qualifier.cpsUri() != null) {
-          qualifierInfo = PolicyQualifierInfo.ofCps(qualifier.cpsUri());
-        } else if (qualifier.userNotice() != null) {
-          UserNotice userNotice = new UserNotice(null, qualifier.userNotice());
-          qualifierInfo = PolicyQualifierInfo.create(PolicyQualifierOIDs.id_qt_unotice, userNotice);
-        } else {
-          qualifierInfo = null;
-        }
-
-        if (qualifierInfo != null) {
-          qualifierInfos.add(qualifierInfo);
-        }
-        //PolicyQualifierId qualifierId
-      }
-
-      return new PolicyQualifierInfo.Seq1(qualifierInfos);
-    } // method createPolicyQualifiers
-
-    private List<CertificatePolicyInformation> toPolicyInfos() {
-      List<CertificatePolicyInformationType> policyPairs = certificatePolicyInformations();
-      List<CertificatePolicyInformation> ret = new ArrayList<>(policyPairs.size());
-
-      for (CertificatePolicyInformationType policyPair : policyPairs) {
-        List<CertificatePolicyQualifier> qualifiers = null;
-        if (CollectionUtil.isNotEmpty(policyPair.policyQualifiers)) {
-          qualifiers = new ArrayList<>(policyPair.policyQualifiers.size());
-          for (PolicyQualifier m : policyPair.policyQualifiers) {
-            if (m.type() == PolicyQualifierType.cpsUri) {
-              qualifiers.add(CertificatePolicyQualifier.getInstanceForCpsUri(m.value));
-            } else {
-              qualifiers.add(CertificatePolicyQualifier.getInstanceForUserNotice(m.value));
-            }
-          }
-        }
-
-        ret.add(new CertificatePolicyInformation(policyPair.policyIdentifier(), qualifiers));
-      }
-
-      return ret;
     }
 
     @Override
@@ -1463,7 +1460,7 @@ public abstract class ExtensionValueConf implements JsonEncodable {
       }
 
       return new CertificatePolicyInformationType(
-          CertificatePolicyID.ofOidOrName(json.getNnString("policyIdentifier")),
+          CertificatePolicyID.ofText(json.getNnString("policyIdentifier")),
           policyQualifiers);
     }
 
@@ -1525,13 +1522,13 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
       if (required != null) {
         for (ExtendedKeyUsageID usage : required) {
-          controls.add(new ExtKeyUsageControl(usage.oid(), true));
+          controls.add(new ExtKeyUsageControl(usage, true));
         }
       }
 
       if (optional != null) {
         for (ExtendedKeyUsageID usage : optional) {
-          controls.add(new ExtKeyUsageControl(usage.oid(), false));
+          controls.add(new ExtKeyUsageControl(usage, false));
         }
       }
 
@@ -1563,162 +1560,64 @@ public abstract class ExtensionValueConf implements JsonEncodable {
 
       List<ExtendedKeyUsageID> usages = new ArrayList<>(list.size());
       for (String v : list) {
-        usages.add(ExtendedKeyUsageID.ofOidOrName(v));
+        usages.add(ExtendedKeyUsageID.ofText(v));
       }
       return usages;
     }
 
   } // class ExtendedKeyUsage
 
-  public static class MicrosoftCertificateTemplateName implements JsonEncodable {
+  /**
+   * BRSKI MASA URL.
+   */
+  public static class MasaUrl implements JsonEncodable {
 
-    public enum NameType {
-      /**
-       * SEQUENCE {
-       *   name UTF8String
-       * }
-       */
-      STRICT, // strict as specified
-      /**
-       * UTF8String
-       */
-      UTF8String, // without external SEQUENCE
-      /**
-       * BMPString
-       */
-      BMPString; // without external SEQUENCE and use BMPString
+    private final String url;
 
-      static NameType of(String name) {
-        for (NameType m : NameType.values()) {
-          if (m.name().equalsIgnoreCase(name)) {
-            return m;
-          }
-        }
-
-        throw new IllegalArgumentException("invalid name " + name);
-      }
+    public MasaUrl(String url) {
+      this.url = Args.notBlank(url, "url");
     }
 
-    private final NameType nameType;
-
-    private final String name;
-
-    public MicrosoftCertificateTemplateName(NameType nameType, String name) {
-      this.nameType = nameType == null ? NameType.STRICT : nameType;
-      this.name = Args.notBlank(name, "name");
-    }
-
-    public NameType nameType() {
-      return nameType;
-    }
-
-    public String name() {
-      return name;
-    }
-
-    public Asn1Primitive toExtensionValue() {
-      switch (nameType) {
-        case BMPString:
-          return new Asn1BmpString(name);
-        case UTF8String:
-          return new Asn1Utf8String(name);
-        case STRICT:
-          return new Asn1Sequence(new Asn1Utf8String(name));
-        default:
-          throw new RuntimeException("shall not reach here, unknown nameType " + nameType);
-      }
+    public String url() {
+      return url;
     }
 
     @Override
     public JsonMap toCodec() {
-      JsonMap ret = new JsonMap();
-      ret.putEnum("nameType", nameType);
-      ret.put("name", name);
-      return ret;
+      return new JsonMap().put("url", url);
     }
 
-    public static MicrosoftCertificateTemplateName parse(JsonMap json) throws CodecException {
-      String s = json.getNnString("nameType");
-      try {
-        NameType nameType = NameType.of(s);
-        String name = json.getNnString("name");
-        return new MicrosoftCertificateTemplateName(nameType, name);
-      } catch (RuntimeException e) {
-        throw new CodecException(e);
-      }
+    public static MasaUrl parse(JsonMap json) throws CodecException {
+      return new MasaUrl(json.getNnString("url"));
     }
 
-  }
+  } // class MasaUrl
 
   /**
-   * CertificateTemplate ::= SEQUENCE {
-   *     templateID OBJECT IDENTIFIER,
-   *     templateMajorVersion INTEGER OPTIONAL,
-   *     templateMinorVersion INTEGER OPTIONAL
-   * }
+   * ICAO MRTD URL.
    */
-  public static class MicrosoftCertificateTemplateInformation implements JsonEncodable {
+  public static class MrtdDocumentTypeListSyntax implements JsonEncodable {
 
-    private final Asn1Oid ID;
+    private final List<String> types;
 
-    private final Integer majorVersion;
-
-    private final Integer minorVersion;
-
-    public MicrosoftCertificateTemplateInformation(
-        Asn1Oid ID, Integer majorVersion, Integer minorVersion) {
-      this.ID = Args.notNull(ID, "ID");
-      this.majorVersion = majorVersion;
-      this.minorVersion = minorVersion;
-      if (minorVersion != null && majorVersion == null) {
-        throw new IllegalArgumentException(
-            "majorVersion must not be null if minorVersion is non-null");
-      }
+    public MrtdDocumentTypeListSyntax(List<String> types) {
+      this.types = Args.notEmptyAndNoNullElements(types, "types");
     }
 
-    public Asn1Oid ID() {
-      return ID;
-    }
-
-    public Integer majorVersion() {
-      return majorVersion;
-    }
-
-    public Integer minorVersion() {
-      return minorVersion;
+    public List<String> types() {
+      return types;
     }
 
     @Override
     public JsonMap toCodec() {
-      JsonMap ret = new JsonMap();
-      ret.put("ID", ID.getId());
-      if (majorVersion != null) {
-        ret.put("majorVersion", majorVersion);
-      }
-
-      if (minorVersion != null) {
-        ret.put("minorVersion", minorVersion);
-      }
-      return ret;
+      return new JsonMap().putStrings("types", types);
     }
 
-    public Asn1Primitive toExtensionValue() {
-      return new MicrosoftCertificateTemplate(ID, majorVersion, minorVersion).toAsn1Primitive();
+    public static MrtdDocumentTypeListSyntax parse(JsonMap json) throws CodecException {
+      return new MrtdDocumentTypeListSyntax(json.getNnStringList("types"));
     }
 
-    public static MicrosoftCertificateTemplateInformation parse(JsonMap json)
-        throws CodecException {
-      try {
-        Asn1Oid ID = new Asn1Oid(json.getNnString("ID"));
-        Integer majorVersion = json.getInt("majorVersion");
-        Integer minorVersion = json.getInt("minorVersion");
-        return new MicrosoftCertificateTemplateInformation(ID, majorVersion, minorVersion);
-      } catch (RuntimeException e) {
-        throw new CodecException(e);
-      }
-    }
-
-  }
+  } // class DocumentTypeListSyntax
 
   public static class MicrosoftSID implements JsonEncodable {
 
@@ -1815,55 +1714,153 @@ public abstract class ExtensionValueConf implements JsonEncodable {
   }
 
   /**
-   * BRSKI MASA URL.
+   * CertificateTemplate ::= SEQUENCE {
+   *     templateID OBJECT IDENTIFIER,
+   *     templateMajorVersion INTEGER OPTIONAL,
+   *     templateMinorVersion INTEGER OPTIONAL
+   * }
    */
-  public static class MasaUrl implements JsonEncodable {
+  public static class MicrosoftCertificateTemplateInformation implements JsonEncodable {
 
-    private final String url;
+    private final Asn1Oid ID;
 
-    public MasaUrl(String url) {
-      this.url = Args.notBlank(url, "url");
+    private final Integer majorVersion;
+
+    private final Integer minorVersion;
+
+    public MicrosoftCertificateTemplateInformation(
+        Asn1Oid ID, Integer majorVersion, Integer minorVersion) {
+      this.ID = Args.notNull(ID, "ID");
+      this.majorVersion = majorVersion;
+      this.minorVersion = minorVersion;
+      if (minorVersion != null && majorVersion == null) {
+        throw new IllegalArgumentException(
+            "majorVersion must not be null if minorVersion is non-null");
+      }
     }
 
-    public String url() {
-      return url;
+    public Asn1Oid ID() {
+      return ID;
+    }
+
+    public Integer majorVersion() {
+      return majorVersion;
+    }
+
+    public Integer minorVersion() {
+      return minorVersion;
     }
 
     @Override
     public JsonMap toCodec() {
-      return new JsonMap().put("url", url);
+      JsonMap ret = new JsonMap();
+      ret.put("ID", ID.getId());
+      if (majorVersion != null) {
+        ret.put("majorVersion", majorVersion);
+      }
+
+      if (minorVersion != null) {
+        ret.put("minorVersion", minorVersion);
+      }
+      return ret;
     }
 
-    public static MasaUrl parse(JsonMap json) throws CodecException {
-      return new MasaUrl(json.getNnString("url"));
+    public Asn1Primitive toExtensionValue() {
+      return new MicrosoftCertificateTemplate(ID, majorVersion, minorVersion).toAsn1Primitive();
     }
 
-  } // class MasaUrl
-
-  /**
-   * ICAO MRTD URL.
-   */
-  public static class MrtdDocumentTypeListSyntax implements JsonEncodable {
-
-    private final List<String> types;
-
-    public MrtdDocumentTypeListSyntax(List<String> types) {
-      this.types = Args.notEmptyAndNoNullElements(types, "types");
+    public static MicrosoftCertificateTemplateInformation parse(JsonMap json)
+        throws CodecException {
+      try {
+        Asn1Oid ID = new Asn1Oid(json.getNnString("ID"));
+        Integer majorVersion = json.getInt("majorVersion");
+        Integer minorVersion = json.getInt("minorVersion");
+        return new MicrosoftCertificateTemplateInformation(ID, majorVersion, minorVersion);
+      } catch (RuntimeException e) {
+        throw new CodecException(e);
+      }
     }
 
-    public List<String> types() {
-      return types;
+  }
+
+  public static class MicrosoftCertificateTemplateName implements JsonEncodable {
+
+    public enum NameType {
+      /**
+       * SEQUENCE {
+       *   name UTF8String
+       * }
+       */
+      STRICT, // strict as specified
+      /**
+       * UTF8String
+       */
+      UTF8String, // without external SEQUENCE
+      /**
+       * BMPString
+       */
+      BMPString; // without external SEQUENCE and use BMPString
+
+      static NameType of(String name) {
+        for (NameType m : NameType.values()) {
+          if (m.name().equalsIgnoreCase(name)) {
+            return m;
+          }
+        }
+
+        throw new IllegalArgumentException("invalid name " + name);
+      }
+    }
+
+    private final NameType nameType;
+
+    private final String name;
+
+    public MicrosoftCertificateTemplateName(NameType nameType, String name) {
+      this.nameType = nameType == null ? NameType.STRICT : nameType;
+      this.name = Args.notBlank(name, "name");
+    }
+
+    public NameType nameType() {
+      return nameType;
+    }
+
+    public String name() {
+      return name;
+    }
+
+    public Asn1Primitive toExtensionValue() {
+      switch (nameType) {
+        case BMPString:
+          return new Asn1BmpString(name);
+        case UTF8String:
+          return new Asn1Utf8String(name);
+        case STRICT:
+          return new Asn1Sequence(new Asn1Utf8String(name));
+        default:
+          throw new RuntimeException("shall not reach here, unknown nameType " + nameType);
+      }
     }
 
     @Override
     public JsonMap toCodec() {
-      return new JsonMap().putStrings("types", types);
+      JsonMap ret = new JsonMap();
+      ret.putEnum("nameType", nameType);
+      ret.put("name", name);
+      return ret;
     }
 
-    public static MrtdDocumentTypeListSyntax parse(JsonMap json) throws CodecException {
-      return new MrtdDocumentTypeListSyntax(json.getNnStringList("types"));
+    public static MicrosoftCertificateTemplateName parse(JsonMap json) throws CodecException {
+      String s = json.getNnString("nameType");
+      try {
+        NameType nameType = NameType.of(s);
+        String name = json.getNnString("name");
+        return new MicrosoftCertificateTemplateName(nameType, name);
+      } catch (RuntimeException e) {
+        throw new CodecException(e);
+      }
     }
 
-  } // class DocumentTypeListSyntax
+  }
 
 }

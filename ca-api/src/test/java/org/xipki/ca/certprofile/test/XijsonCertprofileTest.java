@@ -4,21 +4,31 @@
 package org.xipki.ca.certprofile.test;
 
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.pkix.ca.BadCertTemplateException;
-import org.xipki.pkix.ca.CertLevel;
+import org.xipki.c509.name.C509Name;
+import org.xipki.c509.name.C509RdnAttribute;
+import org.xipki.c509.registry.ConstRDNAttributeType;
+import org.xipki.ca.api.profile.BadCertTemplateException;
 import org.xipki.ca.api.profile.CertprofileException;
+import org.xipki.ca.api.profile.SubjectInfo;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.api.profile.ctrl.KeySingleUsage;
 import org.xipki.ca.api.profile.ctrl.KeypairGenControl;
-import org.xipki.ca.api.profile.ctrl.SubjectInfo;
 import org.xipki.ca.certprofile.xijson.XijsonCertprofile;
+import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.Validity;
@@ -28,8 +38,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -37,7 +49,16 @@ import java.util.Set;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class XijsonCertprofileTest {
+
+  @Parameterized.Parameter
+  public CertFormat format;
+
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
 
   private static final String SUBJECT =
       "{\"type\": \"country\", \"minOccurs\": 0},"
@@ -53,11 +74,16 @@ public class XijsonCertprofileTest {
   @Test
   public void subjectIsGrantedInProfileOrder() throws Exception {
     XijsonCertprofile profile = profile("");
-    X500Name granted = subject(profile, "CN=a.example.org,O=myorg,C=DE");
-    Assert.assertEquals(X509Util.canonicalizeName(new X500Name("C=DE,O=myorg,CN=a.example.org")),
-        X509Util.canonicalizeName(granted));
-    Assert.assertEquals(X500Name.C, granted.getRDNs().get(0).getFirst().getType());
-    Assert.assertEquals(X500Name.CN, granted.getRDNs().get(2).getFirst().getType());
+    NameVariant granted = subject(profile, "CN=a.example.org,O=myorg,C=DE");
+    Assert.assertEquals(name("C=DE,O=myorg,CN=a.example.org").canonicalizedName(),
+        granted.canonicalizedName());
+    Assert.assertEquals(List.of("C", "O", "CN"), types(granted));
+    Assert.assertEquals(List.of("DE"), values(granted, X500Name.C,
+        ConstRDNAttributeType.country));
+    Assert.assertEquals(List.of("myorg"), values(granted, X500Name.O,
+        ConstRDNAttributeType.organization));
+    Assert.assertEquals(List.of("a.example.org"), values(granted, X500Name.CN,
+        ConstRDNAttributeType.commonName));
   }
 
   @Test
@@ -73,10 +99,12 @@ public class XijsonCertprofileTest {
   @Test
   public void rdnOccurrence() throws Exception {
     XijsonCertprofile profile = profile("");
-    X500Name granted = subject(profile, "CN=a.example.org,OU=ou2,OU=ou1,O=myorg");
-    Assert.assertEquals(2, granted.getRDNs(X500Name.OU).size());
+    NameVariant granted = subject(profile, "CN=a.example.org,OU=ou2,OU=ou1,O=myorg");
+    Assert.assertEquals(2, values(granted, X500Name.OU,
+        ConstRDNAttributeType.organizationalUnit).size());
 
-    assertBadSubject(profile, "CN=a.example.org,OU=ou3,OU=ou2,OU=ou1", "not within the allowed range");
+    assertBadSubject(profile, "CN=a.example.org,OU=ou3,OU=ou2,OU=ou1",
+        "not within the allowed range");
   }
 
   @Test
@@ -88,9 +116,8 @@ public class XijsonCertprofileTest {
 
   @Test
   public void rdnValueIsTrimmed() throws Exception {
-    X500Name granted = subject(profile(""), "CN=a.example.org,O=  myorg  ");
-    Assert.assertEquals("myorg", X509Util.rdnValueToString(
-        granted.getRDNs(X500Name.O).get(0).getFirst().getValue()));
+    NameVariant granted = subject(profile(""), "CN=a.example.org,O=  myorg  ");
+    Assert.assertEquals("myorg", value(granted, X500Name.O, ConstRDNAttributeType.organization));
   }
 
   @Test
@@ -98,9 +125,9 @@ public class XijsonCertprofileTest {
     XijsonCertprofile profile = profile(build("",
         "{\"type\": \"organization\", \"value\": \"fixed org\"},"
             + "{\"type\": \"commonName\"}", EXTENSIONS));
-    X500Name granted = subject(profile, "CN=a.example.org");
-    Assert.assertEquals("fixed org", X509Util.rdnValueToString(
-        granted.getRDNs(X500Name.O).get(0).getFirst().getValue()));
+    NameVariant granted = subject(profile, "CN=a.example.org");
+    Assert.assertEquals("fixed org", value(granted, X500Name.O,
+        ConstRDNAttributeType.organization));
 
     // a fixed value may not be requested
     assertBadSubject(profile, "CN=a.example.org,O=other", "not allowed in the request");
@@ -119,7 +146,7 @@ public class XijsonCertprofileTest {
   public void crossCertKeepsTheRequestedSubject() throws Exception {
     XijsonCertprofile profile = profile(build("", SUBJECT, EXTENSIONS)
         .replace("\"certLevel\": \"EndEntity\"", "\"certLevel\": \"CROSS\""));
-    X500Name requested = new X500Name("CN=a.example.org,O=myorg,C=DE");
+    NameVariant requested = name("CN=a.example.org,O=myorg,C=DE");
     Assert.assertEquals(CertLevel.CROSS, profile.certLevel());
     Assert.assertSame(requested, profile.subject(requested).grantedSubject());
   }
@@ -128,7 +155,11 @@ public class XijsonCertprofileTest {
   public void tooLongRdnValue() throws Exception {
     // the upper bound of commonName is 64
     // built from the RDN, the parser of X500Name rejects the too long text already
-    X500Name requested = new X500Name(new RDN(X500Name.CN, new Asn1Utf8String("a".repeat(65))));
+    NameVariant requested = format == CertFormat.C509
+        ? NameVariant.ofC509(new C509Name(
+            new C509RdnAttribute(ConstRDNAttributeType.commonName, "a".repeat(65))))
+        : NameVariant.ofX509(
+            new X500Name(new RDN(X500Name.CN, new Asn1Utf8String("a".repeat(65)))));
     XijsonCertprofile profile = profile(build("", "{\"type\": \"commonName\"}", EXTENSIONS));
     BadCertTemplateException ex = Assert.assertThrows(BadCertTemplateException.class,
         () -> profile.subject(requested));
@@ -247,8 +278,11 @@ public class XijsonCertprofileTest {
 
   @Test
   public void unknownKeyAlgorithm() throws Exception {
-    SubjectPublicKeyInfo unknown = new SubjectPublicKeyInfo(
-        new AlgorithmIdentifier(new org.xipki.codec.asn1.Asn1Oid("1.2.3.4.5")), new byte[32]);
+    Assume.assumeTrue("a C509 public key has always a registered algorithm",
+        format == CertFormat.X509);
+    SubjectPublicKeyInfoVariant unknown = SubjectPublicKeyInfoVariant.ofX509(
+        new SubjectPublicKeyInfo(
+            new AlgorithmIdentifier(new Asn1Oid("1.2.3.4.5")), new byte[32]));
     assertBadKey(profile(""), unknown);
   }
 
@@ -312,6 +346,17 @@ public class XijsonCertprofileTest {
     Assert.assertEquals(4000, profile(",\"maxSize\": 4000").maxCertSize());
   }
 
+  /** The value of the extension STIR-TNAuthList is always taken from the request. */
+  @Test
+  public void stirTNAuthListInRequest() throws Exception {
+    Assume.assumeTrue(format == CertFormat.X509);
+    String extension = "{\"type\": \"STIR-TNAuthList\", \"inRequest\": \"%s\"}";
+    profile(build("", SUBJECT, String.format(extension, "required")));
+    profile(build("", SUBJECT, String.format(extension, "optional")));
+    // without value
+    assertInvalid(build("", SUBJECT, String.format(extension, "forbidden")));
+  }
+
   @Test
   public void invalidProfiles() {
     // no certLevel
@@ -334,38 +379,39 @@ public class XijsonCertprofileTest {
         + topLevel + ", \"subject\": [" + subject + "], \"extensions\": [" + extensions + "]}";
   }
 
-  private static XijsonCertprofile profile(String topLevelOrJson) throws CertprofileException {
+  private XijsonCertprofile profile(String topLevelOrJson) throws CertprofileException {
     String json = topLevelOrJson.startsWith("{") ? topLevelOrJson
         : build(topLevelOrJson, SUBJECT, EXTENSIONS);
     XijsonCertprofile profile = new XijsonCertprofile();
-    profile.initialize(json);
+    profile.initialize(format, json);
     return profile;
   }
 
-  private static XijsonCertprofile notBeforeProfile(String notBefore)
+  private XijsonCertprofile notBeforeProfile(String notBefore)
       throws CertprofileException {
     return profile(build("", SUBJECT, EXTENSIONS).replace(
         "\"notBeforeTime\": \"current\"", "\"notBeforeTime\": \"" + notBefore + "\""));
   }
 
-  private static X500Name subject(XijsonCertprofile profile, String requested)
+  private NameVariant subject(XijsonCertprofile profile, String requested)
       throws BadCertTemplateException {
-    SubjectInfo info = profile.subject(new X500Name(requested));
+    SubjectInfo info = profile.subject(name(requested));
     return info.grantedSubject();
   }
 
-  private static void assertBadSubject(XijsonCertprofile profile, String requested,
+  private void assertBadSubject(XijsonCertprofile profile, String requested,
                                        String expectedMessagePart) {
     BadCertTemplateException ex = Assert.assertThrows(BadCertTemplateException.class,
-        () -> profile.subject(new X500Name(requested)));
+        () -> profile.subject(name(requested)));
     Assert.assertTrue(ex.getMessage(), ex.getMessage().contains(expectedMessagePart));
   }
 
-  private static void assertBadKey(XijsonCertprofile profile, SubjectPublicKeyInfo key) {
-    Assert.assertThrows(BadCertTemplateException.class, () -> profile.checkPublicKey(key));
+  private static void assertBadKey(XijsonCertprofile profile, SubjectPublicKeyInfoVariant key) {
+    Assert.assertThrows(BadCertTemplateException.class,
+        () -> profile.checkPublicKey(key));
   }
 
-  private static void assertInvalid(String json) {
+  private void assertInvalid(String json) {
     Assert.assertThrows(json, CertprofileException.class, () -> profile(json));
   }
 
@@ -375,8 +421,54 @@ public class XijsonCertprofileTest {
     Assert.assertFalse(value + " > " + max, value.isAfter(max.plus(Duration.ofSeconds(1))));
   }
 
-  private static SubjectPublicKeyInfo publicKey(KeySpec spec) throws Exception {
-    return KeyUtil.generateX509KeyPair2(spec).subjectPublicKeyInfo();
+  private SubjectPublicKeyInfoVariant publicKey(KeySpec spec) throws Exception {
+    return format == CertFormat.C509
+        ? KeyUtil.generateC509KeyPair2(spec).subjectPublicKeyInfo()
+        : KeyUtil.generateX509KeyPair2(spec).subjectPublicKeyInfo();
+  }
+
+  private NameVariant name(String text) {
+    return format == CertFormat.C509 ? NameVariant.ofC509(text) : NameVariant.ofX509(text);
+  }
+
+  /** The attribute types C, O, OU and CN of the name, in the order of the name. */
+  private static List<String> types(NameVariant name) {
+    List<String> ret = new ArrayList<>();
+    if (name.hasC509()) {
+      Map<Long, String> texts = Map.of(ConstRDNAttributeType.country, "C",
+          ConstRDNAttributeType.organization, "O", ConstRDNAttributeType.organizationalUnit, "OU",
+          ConstRDNAttributeType.commonName, "CN");
+      for (C509RdnAttribute attr : name.c509().getAttributes()) {
+        ret.add(texts.get(attr.attributeType()));
+      }
+    } else {
+      Map<Asn1Oid, String> texts = Map.of(X500Name.C, "C", X500Name.O, "O", X500Name.OU, "OU",
+          X500Name.CN, "CN");
+      for (RDN rdn : name.x509().getRDNs()) {
+        ret.add(texts.get(rdn.getFirst().getType()));
+      }
+    }
+    return ret;
+  }
+
+  private static List<String> values(NameVariant name, Asn1Oid x509Type, long c509Type) {
+    List<String> ret = new ArrayList<>();
+    if (name.hasC509()) {
+      for (C509RdnAttribute attr : name.c509().getAttribute(c509Type)) {
+        ret.add(attr.attributeValueAsText());
+      }
+    } else {
+      for (RDN rdn : name.x509().getRDNs(x509Type)) {
+        ret.add(X509Util.rdnValueToString(rdn.getFirst().getValue()));
+      }
+    }
+    return ret;
+  }
+
+  private static String value(NameVariant name, Asn1Oid x509Type, long c509Type) {
+    List<String> values = values(name, x509Type, c509Type);
+    Assert.assertEquals(1, values.size());
+    return values.get(0);
   }
 
   /** Key usages as text, required ones with the suffix '+'. */

@@ -3,29 +3,29 @@
 
 package org.xipki.ca.api.profile;
 
-import org.xipki.asn1.x509.CertificatePolicies;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
 import org.xipki.ca.api.profile.ctrl.AuthorityInfoAccessControl;
+import org.xipki.ca.api.profile.ctrl.CertDomain;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.api.profile.ctrl.ExtKeyUsageControl;
 import org.xipki.ca.api.profile.ctrl.ExtensionControl;
 import org.xipki.ca.api.profile.ctrl.ExtensionSpec;
 import org.xipki.ca.api.profile.ctrl.ExtensionsControl;
 import org.xipki.ca.api.profile.ctrl.RdnControl;
 import org.xipki.ca.api.profile.ctrl.SubjectControl;
-import org.xipki.ca.api.profile.id.ExtensionID;
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.TripleState;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkix.cert.CertificatePoliciesVariant;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.conf.Validity.Unit;
 import org.xipki.util.misc.CollectionUtil;
 
+import java.time.Instant;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,13 +37,24 @@ import java.util.Set;
  */
 public class CertprofileValidator {
 
-  private static final Validity maxCabEeValidity = new Validity(397, Unit.DAY);
+  // CA/Browser Forum Baseline Requirements, section 6.3.2 (ballot SC-081): maximal validity
+  // period of subscriber certificates issued on or after the given dates.
+  private static final Instant CAB_EE_100D_FROM = Instant.parse("2027-03-15T00:00:00Z");
 
-  public static void validate(Certprofile certprofile) throws CertprofileException {
+  private static final Instant CAB_EE_47D_FROM = Instant.parse("2029-03-15T00:00:00Z");
+
+  private static Validity maxCabEeValidity() {
+    Instant now = Instant.now();
+    int days = now.isBefore(CAB_EE_100D_FROM) ? 200
+        : now.isBefore(CAB_EE_47D_FROM) ? 100 : 47;
+    return new Validity(days, Unit.DAY);
+  }
+
+  public static void validate(Certprofile certprofile)
+      throws CertprofileException {
     StringBuilder msg = new StringBuilder();
 
     ExtensionsControl controls = certprofile.extensionsControl();
-    List<Asn1Oid> types = controls.types();
 
     CertLevel certLevel = certprofile.certLevel();
     CertDomain certDomain = certprofile.certDomain();
@@ -51,8 +62,18 @@ public class CertprofileValidator {
     ExtensionSpec spec = ExtensionSpec.getExtensionSpec(certDomain, certLevel);
 
     // make sure that non-request extensions are not permitted in requests
-    Set<Asn1Oid> set = new HashSet<>();
-    for (Asn1Oid type : types) {
+    Set<ExtensionID> set = new HashSet<>();
+    for (ExtensionID type : controls.types()) {
+      if (certprofile.certFormat() == CertFormat.X509) {
+        if (!type.id().hasOid()) {
+          throw new CertprofileException("Extension ID does not have OID " + type);
+        }
+      } else {
+        if (!type.id().hasLongId()) {
+          throw new CertprofileException("Extension ID does not have long ID " + type);
+        }
+      }
+
       ExtensionControl control = controls.getControl(type);
       if (control.isPermittedInRequest() && spec.isNonRequest(type)) {
         set.add(type);
@@ -60,24 +81,24 @@ public class CertprofileValidator {
     }
 
     if (CollectionUtil.isNotEmpty(set)) {
-      msg.append("extensions ").append(toString(set)).append(" must not be contained in request, ");
+      msg.append("extensions ").append(set).append(" must not be contained in request, ");
     }
 
     // make sure that non-permitted extensions are not configured
     set.clear();
-    for (Asn1Oid type : types) {
+    for (ExtensionID type : controls.types()) {
       if (spec.isNotPermitted(type)) {
         set.add(type);
       }
     }
 
     if (CollectionUtil.isNotEmpty(set)) {
-      msg.append("extensions ").append(toString(set)).append(" must not be contained, ");
+      msg.append("extensions ").append(set).append(" must not be contained, ");
     }
 
-    // make sure that critical only extensions are not marked as non-critical.
+    // make sure that non-critical only extensions are not marked as critical.
     set.clear();
-    for (Asn1Oid type : types) {
+    for (ExtensionID type : controls.types()) {
       ExtensionControl control = controls.getControl(type);
       if (control.isCritical() && spec.isNonCriticalOnly(type)) {
         set.add(type);
@@ -85,13 +106,13 @@ public class CertprofileValidator {
     }
 
     if (CollectionUtil.isNotEmpty(set)) {
-      msg.append("critical only extensions are marked as non-critical ")
-          .append(toString(set)).append(", ");
+      msg.append("non-critical only extensions are marked as critical ")
+          .append(set).append(", ");
     }
 
-    // make sure that non-critical only extensions are not marked as critical.
+    // make sure that critical only extensions are not marked as non-critical.
     set.clear();
-    for (Asn1Oid type : types) {
+    for (ExtensionID type : controls.types()) {
       ExtensionControl control = controls.getControl(type);
       if (!control.isCritical() && spec.isCriticalOnly(type)) {
         set.add(type);
@@ -99,15 +120,14 @@ public class CertprofileValidator {
     }
 
     if (CollectionUtil.isNotEmpty(set)) {
-      msg.append("non-critical only extensions are marked as critical ")
-        .append(toString(set)).append(", ");
+      msg.append("critical only extensions are marked as non-critical ").append(set).append(", ");
     }
 
     // make sure that required extensions are present
     set.clear();
-    Set<Asn1Oid> requiredTypes = spec.requiredExtensions();
+    Set<ExtensionID> requiredTypes = spec.requiredExtensions();
 
-    for (Asn1Oid type : requiredTypes) {
+    for (ExtensionID type : requiredTypes) {
       ExtensionControl extCtrl = controls.getControl(type);
       if (extCtrl == null || !extCtrl.isRequired()) {
         set.add(type);
@@ -116,21 +136,20 @@ public class CertprofileValidator {
 
     if (!set.isEmpty()) {
       msg.append("required extensions are not configured or not marked as required ")
-        .append(toString(set)).append(", ");
+        .append(set).append(", ");
     }
 
     if (certLevel == CertLevel.CROSS) {
       ExtensionsControl extnControls = certprofile.extensionsControl();
-      Asn1Oid[] extnTypes = { ExtensionOIDs.subjectKeyIdentifier, ExtensionOIDs.basicConstraints };
-      for (Asn1Oid extnType : extnTypes) {
+      ExtensionID[] extnTypes = { ExtensionID.subjectKeyIdentifier, ExtensionID.basicConstraints };
+      for (ExtensionID extnType : extnTypes) {
         ExtensionControl control = extnControls.getControl(extnType);
         if (control == null) {
-          msg.append("Mandatory extension ")
-              .append(getExtensionIDDesc(extnType)).append(" is not set, ");
+          msg.append("Mandatory extension ").append(extnType).append(" is not set, ");
         } else {
           TripleState inRequest = control.inRequest();
           if (inRequest != TripleState.required && inRequest != TripleState.optional) {
-            msg.append("Extension ").append(getExtensionIDDesc(extnType))
+            msg.append("Extension ").append(extnType)
                 .append(" must be allowed in the request, ");
           }
         }
@@ -161,7 +180,7 @@ public class CertprofileValidator {
     // Subject with only one entry in a RDN is allowed
     SubjectControl subjectCtl = certprofile.subjectControl();
 
-    for (Asn1Oid m : subjectCtl.types()) {
+    for (RDNAttributeType m : subjectCtl.types()) {
       RdnControl ctl = subjectCtl.getControl(m);
       if (ctl.maxOccurs() > 1) {
         msg.append("multiple RDNs of the same type are not permitted, ");
@@ -173,8 +192,10 @@ public class CertprofileValidator {
     // validity
     if (certLevel == CertLevel.EndEntity) {
       Validity validity = certprofile.validity();
-      if (validity.compareTo(maxCabEeValidity) > 0) {
-        msg.append("validity exceeds the maximal validity of subscriber certificate, ");
+      Validity maxValidity = maxCabEeValidity();
+      if (validity.compareTo(maxValidity) > 0) {
+        msg.append("validity exceeds the maximal validity ").append(maxValidity)
+            .append(" of subscriber certificate, ");
       }
     }
 
@@ -210,7 +231,7 @@ public class CertprofileValidator {
 
     // Certificate Policies
     if (certLevel == CertLevel.SubCA || certLevel == CertLevel.EndEntity) {
-      CertificatePolicies certPolicyValue = certprofile.certificatePolicies();
+      CertificatePoliciesVariant certPolicyValue = certprofile.certificatePolicies();
       if (certPolicyValue == null) {
         msg.append("CertificatePolicies is not configured, ");
       }
@@ -223,61 +244,36 @@ public class CertprofileValidator {
       boolean xkuTlsServerRequired = false;
       boolean xkuTlsClientRequired = false;
       for (ExtKeyUsageControl m : ekuControls) {
-        Asn1Oid oid = m.extKeyUsage();
+        ExtendedKeyUsageID oid = m.extKeyUsage();
         if (m.isRequired()) {
-          if (KeyPurposeOIDs.id_kp_serverAuth.equals(oid)) {
+          if (ExtendedKeyUsageID.serverAuth.equals(oid)) {
             xkuTlsServerRequired = true;
-          } else if (KeyPurposeOIDs.id_kp_clientAuth.equals(oid)) {
+          } else if (ExtendedKeyUsageID.clientAuth.equals(oid)) {
             xkuTlsClientRequired = true;
           }
         }
 
-        if (!(KeyPurposeOIDs.id_kp_serverAuth.equals(oid)
-            || KeyPurposeOIDs.id_kp_clientAuth.equals(oid)
-            || KeyPurposeOIDs.id_kp_emailProtection.equals(oid))) {
-          msg.append("extendedKeyUsage ").append(oid.getId()).append(" is not permitted, ");
+        if (!(ExtendedKeyUsageID.serverAuth.equals(oid)
+            || ExtendedKeyUsageID.clientAuth.equals(oid)
+            || ExtendedKeyUsageID.emailProtection.equals(oid))) {
+          msg.append("extendedKeyUsage ").append(oid).append(" is not permitted, ");
         }
       }
 
       if (!(xkuTlsClientRequired | xkuTlsServerRequired)) {
-        msg.append("none of ").append(KeyPurposeOIDs.id_kp_clientAuth).append(" and ")
-          .append(KeyPurposeOIDs.id_kp_serverAuth).append(" is not configured, ");
+        msg.append("none of ").append(ExtendedKeyUsageID.clientAuth).append(" and ")
+          .append(ExtendedKeyUsageID.serverAuth).append(" is not configured, ");
       }
     } else {
       if (ekuControls != null) {
         for (ExtKeyUsageControl m : ekuControls) {
-          if (m.extKeyUsage().equals(KeyPurposeOIDs.anyExtendedKeyUsage)) {
-            msg.append(KeyPurposeOIDs.id_kp_clientAuth).append(" is not allowed, ");
+          if (m.extKeyUsage().equals(ExtendedKeyUsageID.any)) {
+            msg.append(ExtendedKeyUsageID.clientAuth).append(" is not allowed, ");
           }
         }
       }
     }
 
   } // method validateCABForumBR
-
-  private static String toString(Collection<Asn1Oid> oids) {
-    if (oids == null) {
-      return "null";
-    }
-
-    StringBuilder sb = new StringBuilder();
-    sb.append("[");
-
-    for (Asn1Oid oid : oids) {
-      sb.append(getExtensionIDDesc(oid)).append(", ");
-    }
-
-    if (CollectionUtil.isNotEmpty(oids)) {
-      int len = sb.length();
-      sb.delete(len - 2, len);
-    }
-    sb.append("]");
-
-    return sb.toString();
-  } // method toString
-
-  private static String getExtensionIDDesc(Asn1Oid oid) {
-    return ExtensionID.ofOid(oid).mainAlias();
-  }
 
 }

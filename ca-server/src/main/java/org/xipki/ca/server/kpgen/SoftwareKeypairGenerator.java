@@ -5,6 +5,9 @@ package org.xipki.ca.server.kpgen;
 
 import org.xipki.ca.api.kpgen.KeypairGenerator;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.KeyInfoPair;
@@ -28,23 +31,19 @@ public class SoftwareKeypairGenerator extends KeypairGenerator {
   }
 
   @Override
-  public KeyInfoPair.X509 generateKeypair(KeySpec keyspec) throws XiSecurityException {
+  public KeyInfoPair generateKeypair(KeySpec keyspec, CertFormat certFormat)
+      throws XiSecurityException {
     if (!supports(keyspec)) {
       throw new XiSecurityException(name + " cannot generate keypair of keyspec " + keyspec);
     }
 
     try {
-      return generateKeypair0(keyspec);
-    } catch (XiSecurityException ex) {
-      throw ex;
+      KeyPair kp = KeyUtil.generateKeyPair(keyspec);
+      return new KeyInfoPair(SubjectPublicKeyInfo.fromPublicKey(kp.getPublic()),
+          PrivateKeyInfo.fromPrivateKey(kp.getPrivate()));
     } catch (Exception ex) {
       throw new XiSecurityException(ex);
     }
-  }
-
-  private KeyInfoPair.X509 generateKeypair0(KeySpec keyspec) throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(keyspec);
-    return new KeyInfoPair.X509(kp);
   }
 
   @Override

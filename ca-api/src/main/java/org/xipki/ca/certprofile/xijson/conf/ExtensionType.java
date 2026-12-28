@@ -3,13 +3,13 @@
 
 package org.xipki.ca.certprofile.xijson.conf;
 
-import org.xipki.ca.api.profile.SubjectKeyIdentifierControl;
-import org.xipki.ca.api.profile.id.ExtensionID;
+import org.xipki.ca.api.profile.ctrl.SubjectKeyIdControl;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
+import org.xipki.pkix.cert.id.ExtensionID;
 
 /**
  * Extension Type definition.
@@ -32,7 +32,7 @@ public class ExtensionType implements JsonEncodable {
 
   private ExtensionValueConf.AuthorityInfoAccess authorityInfoAccess;
 
-  private SubjectKeyIdentifierControl subjectKeyIdentifier;
+  private SubjectKeyIdControl subjectKeyIdentifier;
 
   private ExtensionValueConf.BasicConstraints basicConstraints;
 
@@ -129,12 +129,12 @@ public class ExtensionType implements JsonEncodable {
     this.authorityInfoAccess = authorityInfoAccess;
   }
 
-  public SubjectKeyIdentifierControl subjectKeyIdentifier() {
+  public SubjectKeyIdControl subjectKeyIdentifier() {
     return subjectKeyIdentifier;
   }
 
-  public void setSubjectKeyIdentifier(SubjectKeyIdentifierControl subjectKeyIdentifier) {
-    this.subjectKeyIdentifier = subjectKeyIdentifier;
+  public void setSubjectKeyId(SubjectKeyIdControl subjectKeyId) {
+    this.subjectKeyIdentifier = subjectKeyId;
   }
 
   public ExtensionValueConf.BasicConstraints basicConstraints() {
@@ -284,7 +284,8 @@ public class ExtensionType implements JsonEncodable {
     this.cccExtensionSchema = cccExtensionSchema;
   }
 
-  public ExtensionValueConf.MicrosoftCertificateTemplateName microsoftCertificateTemplateName() {
+  public ExtensionValueConf.MicrosoftCertificateTemplateName
+      microsoftCertificateTemplateName() {
     return microsoftCertificateTemplateName;
   }
 
@@ -389,7 +390,11 @@ public class ExtensionType implements JsonEncodable {
   }
 
   public static ExtensionType parse(JsonMap json) throws CodecException {
-    ExtensionID type = ExtensionID.ofOidOrName(json.getNnString("type"));
+    String str = json.getNnString("type");
+    ExtensionID type = ExtensionID.ofText(str);
+    if (type == null) {
+      throw new CodecException("unknown extension ID " + str);
+    }
     ExtensionType ret = new ExtensionType(type, json.getBool("critical"),
         json.getBool("required"));
 
@@ -405,7 +410,7 @@ public class ExtensionType implements JsonEncodable {
 
     map = json.getMap("subjectKeyIdentifier");
     if (map != null) {
-      ret.setSubjectKeyIdentifier(SubjectKeyIdentifierControl.parse(map));
+      ret.setSubjectKeyId(SubjectKeyIdControl.parse(map));
     }
     map = json.getMap("basicConstraints");
     if (map != null) {

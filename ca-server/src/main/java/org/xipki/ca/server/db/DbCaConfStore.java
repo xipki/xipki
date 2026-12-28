@@ -6,16 +6,17 @@ package org.xipki.ca.server.db;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.ca.api.mgmt.CaManager;
-import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.MtcControl;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
 import org.xipki.ca.api.mgmt.entry.*;
 import org.xipki.ca.api.mgmt.entry.CaEntry.CaSignerConf;
+import org.xipki.ca.api.profile.ctrl.CaUris;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.CaConfStore;
 import org.xipki.ca.server.CaInfo;
@@ -34,6 +35,7 @@ import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
@@ -41,14 +43,11 @@ import org.xipki.datasource.QueryExecutor;
 import org.xipki.datasource.ResultRow;
 import org.xipki.datasource.SqlUtil;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.ca.CaUris;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.NameId;
 
@@ -67,10 +66,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-
-import static org.xipki.ca.server.CaUtil.buildCertChain;
-import static org.xipki.ca.server.CaUtil.encodeCertchain;
-import static org.xipki.ca.server.CaUtil.parseCert;
 
 /**
  * DB CA Conf Store definition.
@@ -105,6 +100,8 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
 
   private final int dbSchemaVersion;
 
+  private final CertFormat certFormat;
+
   private final int maxX500nameLen;
 
   private final String basedir;
@@ -120,12 +117,8 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
 
       str = dbSchema.get("X500NAME_MAXLEN");
       this.maxX500nameLen = str == null ? 350 : Integer.parseInt(str);
-
-      String error = CaUtil.checkCertFormat(dbSchema,
+      this.certFormat = CaUtil.checkCertFormat(dbSchema,
           "CA configuration database " + datasource.name());
-      if (error != null) {
-        throw new CaMgmtException(error);
-      }
     } catch (DataAccessException ex) {
       throw new CaMgmtException(ex);
     }
@@ -200,6 +193,11 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
   @Override
   public int getDbSchemaVersion() {
     return dbSchemaVersion;
+  }
+
+  @Override
+  public CertFormat getCertFormat() {
+    return certFormat;
   }
 
   @Override
@@ -310,7 +308,7 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
     List<CertVariant> certchain = generateCertchain(rs.getString("CERTCHAIN"));
     // validate certchain
     if (CollectionUtil.isNotEmpty(certchain)) {
-      buildCertChain(entry.cert(), certchain);
+      CaUtil.buildCertChain(entry.cert(), certchain);
       entry.setCertchain(certchain);
     }
 
@@ -401,7 +399,7 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
     byte[] encodedCert = caEntry.cert().getEncoded();
     List<CertVariant> certchain = caEntry.certchain();
     String certchainStr = CollectionUtil.isEmpty(certchain) ? null
-        : encodeCertchain(buildCertChain(caEntry.cert(), certchain));
+        : CaUtil.encodeCertchain(CaUtil.buildCertChain(caEntry.cert(), certchain));
 
     BaseCaInfo base = caEntry.base();
     CaConfColumn cc = CaConfColumn.fromBaseCaInfo(base);
@@ -418,7 +416,7 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
         col2Long(base.nextCrlNo()), // NEXT_CRLNO
         col2Str(base.crlSignerName()), // CRL_SIGNER_NAME
         // SUBJECT
-        col2Str(X509Util.cutText(caEntry.subject(), getMaxX500nameLen())),
+        col2Str(CertUtil.cutText(caEntry.subject(), getMaxX500nameLen())),
         col2Str(revInfoStr), // REV_INFO
         col2Str(base.signerType()), // SIGNER_TYPE
         col2Str(caEntry.signerConf()),  // SIGNER_CONF
@@ -601,20 +599,6 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
         securityFactory, "securityFactory");
 
     byte[] encodedCert = changeCaEntry.encodedCert();
-    if (encodedCert != null) {
-      boolean anyCertIssued;
-      try {
-        anyCertIssued = datasource.columnExists(null, "CERT", "CA_ID",
-            changeCaEntry.ident().id());
-      } catch (DataAccessException ex) {
-        throw new CaMgmtException(ex);
-      }
-
-      if (anyCertIssued) {
-        throw new CaMgmtException("Cannot change certificate of CA which has issued certificates");
-      }
-    }
-
     String signerType = changeCaEntry.signerType();
     String signerConf = changeCaEntry.signerConf();
 
@@ -624,7 +608,7 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
         || CollectionUtil.isNotEmpty(changeCaEntry.encodedCertchain())) {
       // need CA certificate
       if (encodedCert != null) {
-        caCert = parseCert(encodedCert);
+        caCert = CaUtil.parseCert(encodedCert);
       } else {
         final String sql = "SELECT CERT FROM CA WHERE ID=?";
 
@@ -632,7 +616,7 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
             execQuery1PrepStmt0(sql, col2Int(changeCaEntry.ident().id())))
             .orElseThrow(() -> new CaMgmtException("unknown CA '" + changeCaEntry.ident()));
 
-        caCert = parseCert(Base64.decode(rs.getString("CERT")));
+        caCert = CaUtil.parseCert(Base64.decode(rs.getString("CERT")));
       }
 
       if (signerType != null || signerConf != null || encodedCert != null) {
@@ -669,7 +653,8 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
     String base64Cert = null;
     if (encodedCert != null) {
       try {
-        subject = X509Util.parseCert(encodedCert).issuerText();
+        subject = CertUtil.cutText(CertUtil.parseCert(encodedCert).subjectText(),
+            getMaxX500nameLen());
         base64Cert = Base64.encodeToString(encodedCert);
       } catch (CertificateException ex) {
         throw new CaMgmtException("could not parse the certificate", ex);
@@ -684,11 +669,11 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
       } else {
         List<CertVariant> certs = new LinkedList<>();
         for (byte[] m : changeCaEntry.encodedCertchain()) {
-          certs.add(parseCert(m));
+          certs.add(CaUtil.parseCert(m));
         }
 
-        certs = buildCertChain(caCert, certs);
-        certchainStr = encodeCertchain(certs);
+        certs = CaUtil.buildCertChain(caCert, certs);
+        certchainStr = CaUtil.encodeCertchain(certs);
       }
     }
 
@@ -782,6 +767,32 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
     str = changeCaEntry.ctlogControl();
     if (str != null) {
       newCC.setCtlogControl(CaManager.NULL.equalsIgnoreCase(str) ? null : new CtlogControl(str));
+    }
+
+    // MTC control
+    str = changeCaEntry.mtcControl();
+    if (str != null) {
+      MtcControl oldMtc = currentCaConf.mtcControl();
+      MtcControl newMtc = CaManager.NULL.equalsIgnoreCase(str) ? null : new MtcControl(str);
+      // the CA certificate and the issuance log are bound to the CA ID.
+      if (oldMtc == null && newMtc != null) {
+        throw new InvalidConfException("MTC control cannot be added to an existing CA, "
+            + "create a Merkle Tree CA instead");
+      } else if (oldMtc != null && newMtc == null) {
+        throw new InvalidConfException("MTC control cannot be removed from a Merkle Tree CA");
+      } else if (oldMtc != null) {
+        if (!oldMtc.caId().equals(newMtc.caId())) {
+          throw new InvalidConfException("caid of the MTC control cannot be changed");
+        }
+        if (!oldMtc.datasource().equals(newMtc.datasource())) {
+          throw new InvalidConfException("datasource of the MTC control cannot be changed");
+        }
+        // limited by the extension MTCCertificationAuthority of the CA certificate
+        if (newMtc.maxSerial().compareTo(oldMtc.maxSerial()) > 0) {
+          throw new InvalidConfException("max.serial of the MTC control cannot be increased");
+        }
+      }
+      newCC.setMtcControl(newMtc);
     }
 
     if (changeCaEntry.saveCert() != null) {
@@ -1140,10 +1151,11 @@ public class DbCaConfStore extends QueryExecutor implements CaConfStore {
   }
 
   private static CertVariant generateCert(String b64Cert) throws CaMgmtException {
-    return (b64Cert == null) ? null : parseCert(Base64.decode(b64Cert));
+    return (b64Cert == null) ? null : CaUtil.parseCert(Base64.decode(b64Cert));
   } // method generateCert
 
-  private static List<CertVariant> generateCertchain(String encodedCertchain) throws CaMgmtException {
+  private static List<CertVariant> generateCertchain(String encodedCertchain)
+      throws CaMgmtException {
     if (StringUtil.isBlank(encodedCertchain)) {
       return null;
     }

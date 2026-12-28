@@ -15,7 +15,7 @@ import org.xipki.asn1.cert.CtLog.AddPreChainResponse;
 import org.xipki.asn1.cert.CtLog.DigitallySigned;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestamp;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestampList;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CtlogControl;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
@@ -24,7 +24,7 @@ import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.X509Util;
@@ -71,6 +71,10 @@ public class CtLogH2Test {
 
   private static CaManagerImpl caManager;
 
+  private static String tlsProfileConf;
+
+  private static String ctProfileConf;
+
   @BeforeClass
   public static void init() throws Exception {
     Path keyDir = Files.createTempDirectory("xipki-ctlog-keys");
@@ -88,8 +92,11 @@ public class CtLogH2Test {
       tls = new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
     String ct = tls.replaceFirst("\"extensions\": \\[",
-        "\"extensions\": [\n    {\"type\": \"SignedCertificateTimestampList\", \"required\": true},");
+        "\"extensions\": " +
+            "[\n    {\"type\": \"SignedCertificateTimestampList\", \"required\": true},");
     Assert.assertNotEquals("SCT extension added", tls, ct);
+    tlsProfileConf = tls;
+    ctProfileConf = ct;
     caManager.addCertprofile(new CertprofileEntry(new NameId(null, PROFILE_CT), "xijson", ct));
     caManager.addCertprofileToCa(PROFILE_CT, CaH2TestEnv.CA_NAME);
   }
@@ -107,7 +114,7 @@ public class CtLogH2Test {
   @Test
   public void sctsOfAllLogsAreVerifiedAndEmbedded() throws Exception {
     String ca = newCa("ct-ok", ctlog.url("log1") + ";" + ctlog.url("log2"));
-    X509Cert caCert = caManager.getCaCerts(ca).get(0).x509Cert();
+    X509Cert caCert = caManager.getCaCerts(ca).get(0).x509();
     int requestsBefore = ctlog.requests();
 
     X509Cert cert = issue(ca, PROFILE_CT, "ct-ok.example.org");
@@ -115,7 +122,7 @@ public class CtLogH2Test {
 
     // the submitted chain: precertificate (with poison extension), issuer
     List<byte[]> chain = ctlog.lastChain();
-    Certificate precert = Certificate.fromEncoded(chain.get(0));
+    X509Certificate precert = X509Certificate.fromEncoded(chain.get(0));
     Assert.assertNotNull("poison extension in the precertificate", precert.getTBSCertificate()
         .getExtensions().getExtension(ExtensionOIDs.id_precertificate));
     Assert.assertArrayEquals(caCert.getEncoded(), chain.get(1));
@@ -133,6 +140,46 @@ public class CtLogH2Test {
       Assert.assertTrue("SCT of " + log + " valid for the certificate",
           verify(sct, cert, caCert, ctlog.publicKey(log)));
     }
+  }
+
+  @Test
+  public void tooLargeCertificateIsRejectedBeforeTheCtLogs() throws Exception {
+    String ca = newCa("ct-small", ctlog.url("log1"));
+    String small = ctProfileConf.replace("\"maxSize\": 8400", "\"maxSize\": 600");
+    Assert.assertNotEquals(ctProfileConf, small);
+    caManager.addCertprofile(new CertprofileEntry(new NameId(null, "tls-ct-small"), "xijson",
+        small));
+    caManager.addCertprofileToCa("tls-ct-small", ca);
+
+    int requestsBefore = ctlog.requests();
+    int before = certCount(ca);
+    CaMgmtException ex = Assert.assertThrows(CaMgmtException.class,
+        () -> issue(ca, "tls-ct-small", "big.example.org"));
+    // checked before signing, the precertificate is not sent to the CT logs
+    Assert.assertTrue(ex.getMessage(), ex.getMessage().contains("would exceed"));
+    Assert.assertEquals("CT logs not called", requestsBefore, ctlog.requests());
+    Assert.assertEquals("no certificate stored", before, certCount(ca));
+  }
+
+  @Test
+  public void sizeEstimationIsAnUpperBoundButClose() throws Exception {
+    String ca = newCa("ct-size", ctlog.url("log1"));
+    int size = issue(ca, CaH2TestEnv.PROFILE_TLS, "size1.example.org").getEncoded().length;
+
+    // the estimation exceeds the real size at most by the variation of the signature size
+    String fits = tlsProfileConf.replace("\"maxSize\": 8400", "\"maxSize\": " + (size + 8));
+    caManager.addCertprofile(new CertprofileEntry(new NameId(null, "tls-fits"), "xijson",
+        fits));
+    caManager.addCertprofileToCa("tls-fits", ca);
+    issue(ca, "tls-fits", "size2.example.org");
+
+    String tooSmall = tlsProfileConf.replace("\"maxSize\": 8400", "\"maxSize\": " + (size - 1));
+    caManager.addCertprofile(new CertprofileEntry(new NameId(null, "tls-too-small"), "xijson",
+        tooSmall));
+    caManager.addCertprofileToCa("tls-too-small", ca);
+    CaMgmtException ex = Assert.assertThrows(CaMgmtException.class,
+        () -> issue(ca, "tls-too-small", "size3.example.org"));
+    Assert.assertTrue(ex.getMessage(), ex.getMessage().contains("would exceed"));
   }
 
   @Test
@@ -186,7 +233,7 @@ public class CtLogH2Test {
       CaEntry entry = CaH2TestEnv.newCaEntry("ct-nokeys");
       entry.base().setCtlogControl(new CtlogControl("enabled=true,servers=" + ctlog.url("log1")));
       try {
-        manager.generateRootCa(entry, "rootca", "CN=ct-nokeys,O=myorg,C=DE", "1", null, null);
+        manager.generateRootCa(entry, "rootca", "CN=ct-nokeys,O=myorg,C=DE", null, "1", null, null);
       } catch (CaMgmtException ex) {
         // also acceptable: generation rejected
       }
@@ -200,7 +247,8 @@ public class CtLogH2Test {
   private static String newCa(String name, String servers) throws Exception {
     CaEntry entry = CaH2TestEnv.newCaEntry(name);
     entry.base().setCtlogControl(new CtlogControl("enabled=true,servers=" + servers));
-    caManager.generateRootCa(entry, "rootca", "CN=" + name + ",O=myorg,C=DE", "1", null, null);
+    caManager.generateRootCa(entry, "rootca", "CN=" + name + ",O=myorg,C=DE",
+        null, "1", null, null);
     caManager.addCertprofileToCa(CaH2TestEnv.PROFILE_TLS, name);
     caManager.addCertprofileToCa(PROFILE_CT, name);
     return name;
@@ -339,8 +387,8 @@ public class CtLogH2Test {
           return;
         }
 
-        Certificate precert = Certificate.fromEncoded(req.chain().get(0));
-        Certificate issuer = Certificate.fromEncoded(req.chain().get(1));
+        X509Certificate precert = X509Certificate.fromEncoded(req.chain().get(0));
+        X509Certificate issuer = X509Certificate.fromEncoded(req.chain().get(1));
         byte[] issuerKeyHash = HashAlgo.SHA256.hash(
             issuer.getSubjectPublicKeyInfo().getEncoded());
         byte[] tbs = CtLog.getPreCertTbsCert(precert.getTBSCertificate());

@@ -18,6 +18,12 @@ public class SdkConstants {
 
   public static final String CMD_cacert2 = "cacert2";
 
+  /**
+   * Hash value of the CA certificate, request {@link CaCertHashRequest}, response
+   * {@link PayloadResponse}. Since 7.0.0.
+   */
+  public static final String CMD_cacert_hash = "cacert_hash";
+
   public static final String CMD_cacerts = "cacerts";
 
   public static final String CMD_cacerts2 = "cacerts2";
@@ -41,6 +47,11 @@ public class SdkConstants {
   public static final String CMD_poll_cert = "poll_cert";
 
   public static final String CMD_get_cert = "get_cert";
+
+  /**
+   * Gets the landmark-relative Merkle Tree Certificate of a standalone one.
+   */
+  public static final String CMD_get_mtc_cert = "get_mtc_cert";
 
   public static final String CMD_crl = "crl";
 

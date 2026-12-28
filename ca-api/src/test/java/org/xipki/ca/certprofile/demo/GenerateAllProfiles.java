@@ -1,0 +1,17 @@
+// Copyright (c) 2013-2026 xipki. All rights reserved.
+// License Apache License 2.0
+
+package org.xipki.ca.certprofile.demo;
+
+/**
+ * @author Lijun Liao (xipki)
+ */
+public class GenerateAllProfiles {
+
+  public static void main(String[] args) {
+    ProfileConfDemo.main(null);
+    ComplexProfileConfDemo.main(null);
+    CabProfileConfDemo.main(null);
+  }
+
+}

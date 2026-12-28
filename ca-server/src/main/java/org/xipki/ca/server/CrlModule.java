@@ -5,29 +5,39 @@ package org.xipki.ca.server;
 
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.AuthorityKeyIdentifier;
-import org.xipki.asn1.x509.CRLDistributionPoints;
-import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.asn1.x509.GeneralNames;
 import org.xipki.asn1.x509.IssuingDistributionPoint;
+import org.xipki.c509.crl.C509CRLBuilder;
+import org.xipki.c509.crl.C509PerIssuerRevokedCertsBuilder;
+import org.xipki.c509.ext.C509ExpiredCertsOnCRL;
+import org.xipki.c509.registry.ConstExtensionId;
+import org.xipki.ca.api.PublicCaInfo;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.RequestorInfo;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
+import org.xipki.ca.api.profile.ctrl.CaUris;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
-import org.xipki.pkix.ca.X509PublicCaInfo;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.pkix.cert.C509Crl;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.ExtensionValueVariant;
 import org.xipki.pkix.cert.KeyUsage;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Crl;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.conf.HourMinute;
 import org.xipki.util.misc.CollectionUtil;
@@ -37,6 +47,7 @@ import org.xipki.util.misc.RandomUtil;
 
 import java.io.Closeable;
 import java.math.BigInteger;
+import java.security.SignatureException;
 import java.security.cert.CRLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +64,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.xipki.ca.sdk.CaAuditConstants.NAME_basecrl_number;
 import static org.xipki.ca.sdk.CaAuditConstants.NAME_crl_number;
@@ -180,7 +192,7 @@ public class CrlModule extends CaModule implements Closeable {
 
   } // class CrlGenerationService
 
-  private final X509Cert caCert;
+  private final CertVariant caCert;
 
   private final int shardId;
 
@@ -205,10 +217,17 @@ public class CrlModule extends CaModule implements Closeable {
     this.caCert = caInfo.cert();
     this.certstore = Args.notNull(certstore, "certstore");
 
+    try {
+      CaUtil.checkCrlControl(caCert.certFormat(), caInfo.crlControl());
+    } catch (InvalidConfException ex) {
+      // configured before this was checked: CRLs are still better than no CRLs
+      LOG.error("CA {}: {}", caIdent.name(), ex.getMessage());
+    }
+
     if (caInfo.crlControl() != null) {
-      X509Cert crlSignerCert;
+      CertVariant crlSignerCert;
       if (caInfo.crlSignerName() != null) {
-        crlSignerCert = getCrlSigner().certificate().x509Cert();
+        crlSignerCert = getCrlSigner().certificate();
       } else {
         // CA signs the CRL
         crlSignerCert = caCert;
@@ -236,11 +255,11 @@ public class CrlModule extends CaModule implements Closeable {
     }
   }
 
-  public X509Crl getCurrentCrl(RequestorInfo requstor) throws OperationException {
-    return getCrl(requstor, null);
+  public CrlVariant getCurrentCrl(RequestorInfo requestor) throws OperationException {
+    return getCrl(requestor, null, null);
   }
 
-  public X509Crl getCrl(RequestorInfo requestor, Long crlNumber)
+  public CrlVariant getCrl(RequestorInfo requestor, Long crlNumber, String crlDp)
       throws OperationException {
     LOG.info("     START getCrl: ca={}, crlNumber={}", caIdent.name(), crlNumber);
     boolean successful = false;
@@ -253,13 +272,26 @@ public class CrlModule extends CaModule implements Closeable {
     }
 
     try {
-      byte[] encodedCrl = certstore.getEncodedCrl(caIdent, crlNumber);
+      Boolean deltaCrl = null;
+      if (crlDp != null) {
+        CaUris uris = caInfo.publicCaInfo().caUris();
+        boolean full = uris != null && contains(uris.crlUris(), crlDp);
+        boolean delta = uris != null && contains(uris.deltaCrlUris(), crlDp);
+        if (!full && !delta) {
+          return null;
+        }
+
+        // full and delta CRL at the same distribution point: both match
+        deltaCrl = (full && delta) ? null : (Boolean) delta;
+      }
+
+      byte[] encodedCrl = certstore.getEncodedCrl(caIdent, crlNumber, deltaCrl);
       if (encodedCrl == null) {
         return null;
       }
 
       try {
-        X509Crl crl = X509Util.parseCrl(encodedCrl);
+        CrlVariant crl = CertUtil.parseCrl(encodedCrl);
         successful = true;
         if (LOG.isInfoEnabled()) {
           LOG.info("SUCCESSFUL getCrl: ca={}, thisUpdate={}", caIdent.name(), crl.thisUpdate());
@@ -276,46 +308,9 @@ public class CrlModule extends CaModule implements Closeable {
     }
   } // method getCrl
 
-  public CertificateList getBcCurrentCrl(RequestorInfo requestor) throws OperationException {
-    return getBcCrl(requestor, null);
+  private static boolean contains(List<String> uris, String uri) {
+    return uris != null && uris.contains(uri);
   }
-
-  public CertificateList getBcCrl(RequestorInfo requestor, Long crlNumber)
-      throws OperationException {
-    LOG.info("     START getCrl: ca={}, crlNumber={}", caIdent.name(), crlNumber);
-    boolean successful = false;
-
-    AuditEvent event0 = newAuditEvent(crlNumber == null ? TYPE_download_crl
-        : TYPE_downlaod_crl4number, requestor);
-
-    if (crlNumber != null) {
-      event0.addEventData(NAME_crl_number, crlNumber);
-    }
-
-    try {
-      byte[] encodedCrl = certstore.getEncodedCrl(caIdent, crlNumber);
-      if (encodedCrl == null) {
-        return null;
-      }
-
-      try {
-        CertificateList crl = CertificateList.fromEncoded(encodedCrl);
-        successful = true;
-        if (LOG.isInfoEnabled()) {
-          LOG.info("SUCCESSFUL getCrl: ca={}, thisUpdate={}",
-              caIdent.name(), crl.getThisUpdate().getTime());
-        }
-        return crl;
-      } catch (RuntimeException | CodecException ex) {
-        throw new OperationException(SYSTEM_FAILURE, ex);
-      }
-    } finally {
-      if (!successful) {
-        LOG.info("    FAILED getCrl: ca={}", caIdent.name());
-      }
-      finish(event0, successful);
-    }
-  } // method getCrl
 
   private void cleanupCrlsWithoutException() {
     try {
@@ -340,7 +335,7 @@ public class CrlModule extends CaModule implements Closeable {
     }
   }
 
-  public X509Crl generateCrlOnDemand(RequestorInfo requestor)
+  public CrlVariant generateCrlOnDemand(RequestorInfo requestor)
       throws OperationException {
     CrlControl control = Optional.ofNullable(caInfo.crlControl())
         .orElseThrow(() -> new OperationException(NOT_PERMITTED, "CA could not generate CRL"));
@@ -383,12 +378,12 @@ public class CrlModule extends CaModule implements Closeable {
     }
   }
 
-  private X509Crl generateCrl(
+  private CrlVariant generateCrl(
       boolean scheduled, RequestorInfo requestor, boolean deltaCrl,
       Instant thisUpdate, Instant nextUpdate) throws OperationException {
     AuditEvent event = newAuditEvent(TYPE_gen_crl, requestor);
     try {
-      X509Crl ret = generateCrl0(scheduled, deltaCrl, thisUpdate, nextUpdate, event);
+      CrlVariant ret = generateCrl0(scheduled, deltaCrl, thisUpdate, nextUpdate, event);
       finish(event, true);
       return ret;
     } catch (OperationException ex) {
@@ -397,7 +392,7 @@ public class CrlModule extends CaModule implements Closeable {
     }
   }
 
-  private X509Crl generateCrl0(
+  private CrlVariant generateCrl0(
       boolean scheduled, boolean deltaCrl,
       Instant thisUpdate, Instant nextUpdate, AuditEvent event)
       throws OperationException {
@@ -426,184 +421,33 @@ public class CrlModule extends CaModule implements Closeable {
       }
     }
 
+    SignerEntry crlSigner = getCrlSigner();
+    PublicCaInfo pci = caInfo.publicCaInfo();
+    boolean withExpiredCerts = control.isIncludeExpiredcerts();
+    // 10 minutes buffer
+    Instant notExpiredAt = withExpiredCerts
+        ? Instant.ofEpochSecond(0) : thisUpdate.minus(600L, ChronoUnit.SECONDS);
+
+    boolean indirectCrl = (crlSigner != null);
+
     boolean successful = false;
-
     try {
-      SignerEntry crlSigner = getCrlSigner();
-      X509PublicCaInfo pci = caInfo.publicCaInfo();
-
-      boolean indirectCrl = (crlSigner != null);
-      X500Name crlIssuer = indirectCrl
-          ? crlSigner.certificate().x509Cert().subject() : pci.subject();
-
-      CertificateList.V2CRLBuilder crlBuilder =
-          new CertificateList.V2CRLBuilder(crlIssuer, thisUpdate);
-      if (nextUpdate != null) {
-        crlBuilder.setNextUpdate(nextUpdate);
-      }
-
-      final int numEntries = 100;
-
-      CrlControl crlControl = caInfo.crlControl();
-
-      boolean withExpiredCerts = crlControl.isIncludeExpiredcerts();
-
-      // 10 minutes buffer
-      Instant notExpiredAt = withExpiredCerts
-          ? Instant.ofEpochSecond(0) : thisUpdate.minus(600L, ChronoUnit.SECONDS);
-
-      // we have to cache the serial entries to sort them
-      List<CertRevInfoWithSerial> allRevInfos = new LinkedList<>();
-
-      if (deltaCrl) {
-        allRevInfos = certstore.getCertsForDeltaCrl(caIdent, baseCrlNumber, notExpiredAt);
+      CrlVariant crl;
+      AtomicLong crlNumber = new AtomicLong();
+      if (caCert.hasX509()) {
+        NameVariant crlIssuer = indirectCrl
+            ? crlSigner.certificate().subject() : pci.subject();
+        X509Crl x509Crl = doGenerateX509Crl(crlNumber, deltaCrl, indirectCrl,
+            withExpiredCerts, notExpiredAt, event, crlIssuer, thisUpdate, nextUpdate,
+            baseCrlNumber, control, pci, crlSigner);
+        crl = CrlVariant.ofX509(x509Crl);
       } else {
-        long startId = 1;
-
-        List<CertRevInfoWithSerial> revInfos;
-        do {
-          revInfos = certstore.getRevokedCerts(caIdent, notExpiredAt, startId, numEntries);
-
-          allRevInfos.addAll(revInfos);
-
-          long maxId = 1;
-          for (CertRevInfoWithSerial revInfo : revInfos) {
-            if (revInfo.id() > maxId) {
-              maxId = revInfo.id();
-            }
-          } // end for
-          startId = maxId + 1;
-        } while (revInfos.size() >= numEntries); // end do
-
-        revInfos.clear();
+        CertVariant crlIssuer = indirectCrl ? crlSigner.certificate() : pci.caCert();
+        C509Crl c509Crl = doGenerateC509Crl(crlNumber, deltaCrl,
+            withExpiredCerts, notExpiredAt, event, crlIssuer, thisUpdate, nextUpdate,
+            baseCrlNumber, control, pci, crlSigner);
+        crl = CrlVariant.ofC509(c509Crl);
       }
-
-      if (indirectCrl && allRevInfos.isEmpty()) {
-        // add dummy entry, see https://github.com/xipki/xipki/issues/189
-        Extensions extensions = new Extensions(createCertificateIssuerExtension(pci.subject()));
-
-        crlBuilder.addCRLEntry(BigInteger.ZERO, Instant.ofEpochSecond(0), extensions);
-        LOG.debug("added cert ca={} serial=0 to the indirect CRL", caIdent);
-      } else {
-        // sort the list by SerialNumber ASC
-        Collections.sort(allRevInfos);
-
-        boolean isFirstCrlEntry = true;
-
-        for (CertRevInfoWithSerial revInfo : allRevInfos) {
-          CrlReason reason = revInfo.reason();
-          if (crlControl.isExcludeReason() && reason != CrlReason.REMOVE_FROM_CRL) {
-            reason = CrlReason.UNSPECIFIED;
-          }
-
-          Instant revocationTime = revInfo.revocationTime();
-          Instant invalidityTime = revInfo.invalidityTime();
-
-          switch (crlControl.invalidityDateMode()) {
-            case forbidden:
-              invalidityTime = null;
-              break;
-            case optional:
-              break;
-            case required:
-              if (invalidityTime == null) {
-                invalidityTime = revocationTime;
-              }
-              break;
-            default:
-              throw new IllegalStateException("unknown TripleState "
-                  + crlControl.invalidityDateMode());
-          }
-
-          BigInteger serial = revInfo.serial();
-          LOG.debug("added cert ca={} serial={} to CRL", caIdent, serial);
-
-          if (!indirectCrl || !isFirstCrlEntry) {
-            if (invalidityTime != null) {
-              crlBuilder.addCRLEntry(serial, revocationTime, reason.asn1(), invalidityTime);
-            } else {
-              crlBuilder.addCRLEntry(serial, revocationTime, reason.asn1());
-            }
-            continue;
-          }
-
-          List<Extension> extensions = new ArrayList<>(3);
-          if (reason != CrlReason.UNSPECIFIED) {
-            Extension ext = createReasonExtension(reason.asn1());
-            extensions.add(ext);
-          }
-          if (invalidityTime != null) {
-            Extension ext = createInvalidityDateExtension(invalidityTime);
-            extensions.add(ext);
-          }
-
-          Extension ext = createCertificateIssuerExtension(pci.subject());
-          extensions.add(ext);
-
-          crlBuilder.addCRLEntry(serial, revocationTime,
-              new Extensions(extensions.toArray(new Extension[0])));
-          isFirstCrlEntry = false;
-        }
-
-        allRevInfos.clear(); // free the memory
-      }
-
-      long crlNumber = caInfo.nextCrlNumber();
-      event.addEventData(NAME_crl_number, crlNumber);
-      if (baseCrlNumber != null) {
-        event.addEventData(NAME_basecrl_number, baseCrlNumber);
-      }
-
-      try {
-        // AuthorityKeyIdentifier
-        byte[] akiValues = indirectCrl
-            ? crlSigner.certificate().subjectKeyId() : pci.subjectKeyIdentifier();
-        AuthorityKeyIdentifier aki = new AuthorityKeyIdentifier(akiValues);
-        crlBuilder.addExtension(Extension.ofAuthorityKeyIdentifier(false, aki));
-
-        // add extension CRL Number
-        crlBuilder.addExtension(Extension.ofCRLNumber(false, crlNumber));
-
-        // IssuingDistributionPoint
-        if (indirectCrl) {
-          IssuingDistributionPoint idp = new IssuingDistributionPoint(
-              null, // distributionPoint,
-              false, // onlyContainsUserCerts,
-              false, // onlyContainsCACerts,
-              null, // onlySomeReasons,
-              true, // indirectCRL,
-              false); // onlyContainsAttributeCerts
-
-          crlBuilder.addExtension(Extension.ofIssuingDistributionPoint(true, idp));
-        }
-
-        // Delta CRL Indicator
-        if (deltaCrl) {
-          crlBuilder.addExtension(Extension.ofDeltaCRLIndicator(true, baseCrlNumber));
-        }
-
-        // freshestCRL, MUST NOT appear in delta CRLs (RFC 5280 section 5.2.6)
-        List<String> deltaCrlUris = pci.caUris().deltaCrlUris();
-        if (!deltaCrl && control.deltaCrlIntervals() > 0
-            && CollectionUtil.isNotEmpty(deltaCrlUris)) {
-          CRLDistributionPoints cdp = CaUtil.createCrlDistributionPoints(
-              deltaCrlUris, pci.subject(), crlIssuer);
-
-          crlBuilder.addExtension(Extension.ofFreshestCRL(false, cdp));
-        }
-
-        if (withExpiredCerts) {
-          crlBuilder.addExtension(Extension.ofExpiredCertsOnCRL(false, caCert.notBefore()));
-        }
-      } catch (GenerationException ex) {
-        LogUtil.error(LOG, ex, "crlBuilder.addExtension");
-        throw new OperationException(INVALID_EXTENSION, ex);
-      }
-
-      ConcurrentSigner concurrentSigner = (crlSigner == null)
-          ? caInfo.getSigner(null) : crlSigner.signer();
-
-      X509Crl crl = new X509Crl(crlBuilder.build(concurrentSigner));
 
       // check again
       if (scheduled) {
@@ -616,7 +460,7 @@ public class CrlModule extends CaModule implements Closeable {
         }
       }
 
-      caInfo.setNextCrlNumber(crlNumber + 1);
+      caInfo.setNextCrlNumber(crlNumber.get() + 1);
       caManager.commitNextCrlNo(caIdent, caInfo.getNextCrlNumber());
       publisher.publishCrl(crl);
 
@@ -633,6 +477,257 @@ public class CrlModule extends CaModule implements Closeable {
       if (!successful) {
         LOG.info("    FAILED generateCrl: ca={}", caIdent.name());
       }
+    }
+  } // method generateCrl
+
+  /**
+   * Returns the entries of the CRL, sorted by the serial number ascending.
+   */
+  private List<CertRevInfoWithSerial> loadSortedRevInfos(
+      boolean deltaCrl, Long baseCrlNumber, Instant notExpiredAt) throws OperationException {
+    // we have to cache the serial entries to sort them
+    // TODO: sort via SQL
+    List<CertRevInfoWithSerial> allRevInfos = new LinkedList<>();
+
+    if (deltaCrl) {
+      allRevInfos.addAll(certstore.getCertsForDeltaCrl(caIdent, baseCrlNumber, notExpiredAt));
+    } else {
+      final int numEntries = 100;
+      long startId = 1;
+
+      List<CertRevInfoWithSerial> revInfos;
+      do {
+        revInfos = certstore.getRevokedCerts(caIdent, notExpiredAt, startId, numEntries);
+        allRevInfos.addAll(revInfos);
+
+        long maxId = 1;
+        for (CertRevInfoWithSerial revInfo : revInfos) {
+          if (revInfo.id() > maxId) {
+            maxId = revInfo.id();
+          }
+        }
+        startId = maxId + 1;
+      } while (revInfos.size() >= numEntries);
+    }
+
+    Collections.sort(allRevInfos);
+    return allRevInfos;
+  }
+
+  /**
+   * Returns the value of the extension FreshestCRL, or null if the CRL shall not contain it. It
+   * MUST NOT appear in delta CRLs (RFC 5280 section 5.2.6).
+   */
+  private static ExtensionValueVariant createFreshestCrl(
+      CertFormat certFormat, boolean deltaCrl, CrlControl control, PublicCaInfo pci,
+      NameVariant crlIssuer) {
+    List<String> deltaCrlUris = pci.caUris().deltaCrlUris();
+    return deltaCrl || control.deltaCrlIntervals() <= 0 || CollectionUtil.isEmpty(deltaCrlUris)
+        ? null : ExtensionValueVariant.ofCrlDistributionPoints(
+            certFormat, deltaCrlUris, pci.subject(), crlIssuer);
+  }
+
+  private X509Crl doGenerateX509Crl(
+      AtomicLong crlNumber, boolean deltaCrl, boolean indirectCrl, boolean withExpiredCerts,
+      Instant notExpiredAt, AuditEvent event, NameVariant crlIssuer, Instant thisUpdate,
+      Instant nextUpdate, Long baseCrlNumber, CrlControl control, PublicCaInfo pci,
+      SignerEntry crlSigner) throws OperationException {
+    List<CertRevInfoWithSerial> allRevInfos =
+        loadSortedRevInfos(deltaCrl, baseCrlNumber, notExpiredAt);
+
+    X509CertificateList.V2CRLBuilder crlBuilder =
+        new X509CertificateList.V2CRLBuilder(crlIssuer.x509(), thisUpdate);
+    if (nextUpdate != null) {
+      crlBuilder.setNextUpdate(nextUpdate);
+    }
+
+    if (indirectCrl && allRevInfos.isEmpty()) {
+      // add dummy entry, see https://github.com/xipki/xipki/issues/189
+      Extensions extensions = new Extensions(
+          createCertificateIssuerExtension(pci.subject().x509()));
+
+      crlBuilder.addCRLEntry(BigInteger.ZERO, Instant.ofEpochSecond(0), extensions);
+      LOG.debug("added cert ca={} serial=0 to the indirect CRL", caIdent);
+    } else {
+      boolean isFirstCrlEntry = true;
+
+      for (CertRevInfoWithSerial revInfo : allRevInfos) {
+        CrlReason reason = revInfo.reason();
+        if (control.isExcludeReason() && reason != CrlReason.REMOVE_FROM_CRL) {
+          reason = CrlReason.UNSPECIFIED;
+        }
+
+        Instant revocationTime = revInfo.revocationTime();
+        Instant invalidityTime = revInfo.invalidityTime();
+
+        switch (control.invalidityDateMode()) {
+          case forbidden:
+            invalidityTime = null;
+            break;
+          case optional:
+            break;
+          case required:
+            if (invalidityTime == null) {
+              invalidityTime = revocationTime;
+            }
+            break;
+          default:
+            throw new IllegalStateException("unknown TripleState " + control.invalidityDateMode());
+        }
+
+        BigInteger serial = revInfo.serial();
+        LOG.debug("added cert ca={} serial={} to CRL", caIdent, serial);
+
+        if (!indirectCrl || !isFirstCrlEntry) {
+          if (invalidityTime != null) {
+            crlBuilder.addCRLEntry(serial, revocationTime, reason.asn1(), invalidityTime);
+          } else {
+            crlBuilder.addCRLEntry(serial, revocationTime, reason.asn1());
+          }
+          continue;
+        }
+
+        List<Extension> extensions = new ArrayList<>(3);
+        if (reason != CrlReason.UNSPECIFIED) {
+          Extension ext = Extension.ofReasonCode(false, reason.asn1());
+          extensions.add(ext);
+        }
+        if (invalidityTime != null) {
+          Extension ext = createInvalidityDateExtension(invalidityTime);
+          extensions.add(ext);
+        }
+
+        Extension ext = createCertificateIssuerExtension(pci.subject().x509());
+        extensions.add(ext);
+
+        crlBuilder.addCRLEntry(serial, revocationTime,
+            new Extensions(extensions.toArray(new Extension[0])));
+        isFirstCrlEntry = false;
+      }
+
+      allRevInfos.clear(); // free the memory
+    }
+
+    crlNumber.set(caInfo.nextCrlNumber());
+    event.addEventData(NAME_crl_number, crlNumber.get());
+    if (baseCrlNumber != null) {
+      event.addEventData(NAME_basecrl_number, baseCrlNumber);
+    }
+
+    try {
+      // AuthorityKeyIdentifier
+      byte[] akiValues = indirectCrl
+          ? crlSigner.certificate().subjectKeyId() : pci.subjectKeyIdentifier();
+      AuthorityKeyIdentifier aki = new AuthorityKeyIdentifier(akiValues);
+      crlBuilder.addExtension(Extension.ofAuthorityKeyIdentifier(false, aki));
+
+      // add extension CRL Number
+      crlBuilder.addExtension(Extension.ofCRLNumber(false, crlNumber.get()));
+
+      // IssuingDistributionPoint
+      if (indirectCrl) {
+        IssuingDistributionPoint idp = new IssuingDistributionPoint(
+            null, // distributionPoint,
+            false, // onlyContainsUserCerts,
+            false, // onlyContainsCACerts,
+            null, // onlySomeReasons,
+            true, // indirectCRL,
+            false); // onlyContainsAttributeCerts
+
+        crlBuilder.addExtension(Extension.ofIssuingDistributionPoint(true, idp));
+      }
+
+      // Delta CRL Indicator
+      if (deltaCrl) {
+        crlBuilder.addExtension(Extension.ofDeltaCRLIndicator(true, baseCrlNumber));
+      }
+
+      ExtensionValueVariant freshestCrl =
+          createFreshestCrl(CertFormat.X509, deltaCrl, control, pci, crlIssuer);
+      if (freshestCrl != null) {
+        crlBuilder.addExtension(
+            Extension.create(ExtensionOIDs.freshestCRL, false, freshestCrl.x509()));
+      }
+
+      if (withExpiredCerts) {
+        crlBuilder.addExtension(Extension.ofExpiredCertsOnCRL(false, caCert.notBefore()));
+      }
+    } catch (GenerationException | CodecException ex) {
+      LogUtil.error(LOG, ex, "crlBuilder.addExtension");
+      throw new OperationException(INVALID_EXTENSION, ex);
+    }
+
+    ConcurrentSigner concurrentSigner = (crlSigner == null)
+        ? caInfo.getSigner(null) : crlSigner.signer();
+
+    return new X509Crl(crlBuilder.build(concurrentSigner));
+  }
+
+  private C509Crl doGenerateC509Crl(
+      AtomicLong crlNumber, boolean deltaCrl, boolean withExpiredCerts,
+      Instant notExpiredAt, AuditEvent event, CertVariant crlIssuer, Instant thisUpdate,
+      Instant nextUpdate, Long baseCrlNumber, CrlControl control, PublicCaInfo pci,
+      SignerEntry crlSigner) throws OperationException {
+    crlNumber.set(caInfo.nextCrlNumber());
+    event.addEventData(NAME_crl_number, crlNumber);
+    if (baseCrlNumber != null) {
+      event.addEventData(NAME_basecrl_number, baseCrlNumber);
+    }
+
+    C509CRLBuilder crlBuilder = new C509CRLBuilder(
+        crlNumber.get(), crlIssuer.c509().getCert(), thisUpdate, nextUpdate);
+    if (baseCrlNumber != null) {
+      crlBuilder.deltaOf(baseCrlNumber);
+    }
+
+    C509PerIssuerRevokedCertsBuilder perIssuerBuilder = crlBuilder.group(
+        pci.caCert().c509().subject(), true,
+        !control.isExcludeDate(), !control.isExcludeReason());
+
+    List<CertRevInfoWithSerial> revokedRevInfos = new LinkedList<>();
+    List<CertRevInfoWithSerial> removedFromCrlRevInfos = new LinkedList<>();
+
+    for (CertRevInfoWithSerial revInfo
+        : loadSortedRevInfos(deltaCrl, baseCrlNumber, notExpiredAt)) {
+      if (revInfo.reason() == CrlReason.REMOVE_FROM_CRL) {
+        removedFromCrlRevInfos.add(revInfo);
+      } else {
+        revokedRevInfos.add(revInfo);
+      }
+    }
+
+    if (!removedFromCrlRevInfos.isEmpty()) {
+      for (CertRevInfoWithSerial m : removedFromCrlRevInfos) {
+        perIssuerBuilder.removed(m.serial(), m.revocationTime());
+        LOG.debug("added cert ca={} serial={} to CRL.removedFromCRL", caIdent, m.serial());
+      }
+    }
+
+    if (!revokedRevInfos.isEmpty()) {
+      for (CertRevInfoWithSerial m : revokedRevInfos) {
+        perIssuerBuilder.revoked(m.serial(), m.revocationTime(), m.reason().code());
+        LOG.debug("added cert ca={} serial={} to CRL.revoked", caIdent, m.serial());
+      }
+    }
+
+    if (withExpiredCerts) {
+      crlBuilder.extension(ConstExtensionId.expiredCertsOnCRL, false,
+          new C509ExpiredCertsOnCRL(caCert.notBefore()));
+    }
+
+    ExtensionValueVariant freshestCrl =
+        createFreshestCrl(CertFormat.C509, deltaCrl, control, pci, crlIssuer.subject());
+    if (freshestCrl != null) {
+      crlBuilder.extension(ConstExtensionId.freshestCRL, false, freshestCrl.c509());
+    }
+
+    ConcurrentSigner concurrentSigner = (crlSigner == null)
+        ? caInfo.getSigner(null) : crlSigner.signer();
+
+    try {
+      return new C509Crl(crlBuilder.build(concurrentSigner));
+    } catch (SignatureException ex) {
+      throw new OperationException(SYSTEM_FAILURE, "Error building CRL: " + ex.getMessage(), ex);
     }
   } // method generateCrl
 
@@ -686,10 +781,6 @@ public class CrlModule extends CaModule implements Closeable {
       return signer.signerIsHealthy();
     }
     return true;
-  }
-
-  private static Extension createReasonExtension(CRLReason reason) {
-    return Extension.ofReasonCode(false, reason);
   }
 
   private static Extension createInvalidityDateExtension(Instant invalidityDate) {

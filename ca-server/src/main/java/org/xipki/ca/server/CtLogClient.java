@@ -14,7 +14,7 @@ import org.xipki.asn1.cert.CtLog.SignatureAlgorithm;
 import org.xipki.asn1.cert.CtLog.SignatureAndHashAlgorithm;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestamp;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestampList;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.codec.Hex;
@@ -77,7 +77,7 @@ public class CtLogClient {
   } // constructor
 
   public SignedCertificateTimestampList getCtLogScts(
-      Certificate precert, X509Cert caCert, List<X509Cert> certchain,
+      X509Certificate precert, X509Cert caCert, List<X509Cert> certchain,
       CtLogPublicKeyFinder publicKeyFinder) throws OperationException {
     List<byte[]> chain = new LinkedList<>();
 

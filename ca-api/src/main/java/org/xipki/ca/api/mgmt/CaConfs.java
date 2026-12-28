@@ -106,7 +106,7 @@ public class CaConfs {
 
           if (m.cert() != null && m.cert().file() != null) {
             String zipEntryName = "files/signer-" + name + ".crt";
-            byte[] value = getBinary(m.conf().file(), properties, baseDir);
+            byte[] value = getBinary(m.cert().file(), properties, baseDir);
             createFileOrBinary(zipStream, value, zipEntryName);
             m.cert().setFile(zipEntryName);
           }

@@ -5,36 +5,15 @@ package org.xipki.ca.sdk.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.ca.sdk.CaNameResponse;
-import org.xipki.ca.sdk.CertChainResponse;
-import org.xipki.ca.sdk.CertprofileInfoRequest;
-import org.xipki.ca.sdk.CertprofileInfoResponse;
-import org.xipki.ca.sdk.ConfirmCertsRequest;
-import org.xipki.ca.sdk.CrlInfoResponse;
-import org.xipki.ca.sdk.CrlResponse;
-import org.xipki.ca.sdk.EnrollCertsRequest;
-import org.xipki.ca.sdk.EnrollOrPollCertsResponse;
-import org.xipki.ca.sdk.ErrorCode;
-import org.xipki.ca.sdk.ErrorEntry;
-import org.xipki.ca.sdk.ErrorResponse;
-import org.xipki.ca.sdk.GenCrlRequest;
-import org.xipki.ca.sdk.GetCertRequest;
-import org.xipki.ca.sdk.GetCrlRequest;
-import org.xipki.ca.sdk.OldCertInfo;
-import org.xipki.ca.sdk.PayloadResponse;
-import org.xipki.ca.sdk.PollCertRequest;
-import org.xipki.ca.sdk.RevokeCertsRequest;
-import org.xipki.ca.sdk.RevokeCertsResponse;
-import org.xipki.ca.sdk.SdkEncodable;
-import org.xipki.ca.sdk.SingleCertSerialEntry;
-import org.xipki.ca.sdk.TransactionIdRequest;
-import org.xipki.ca.sdk.UnSuspendOrRemoveCertsResponse;
-import org.xipki.ca.sdk.UnsuspendOrRemoveCertsRequest;
-import org.xipki.ca.sdk.NameType;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.xipki.ca.sdk.*;
 import org.xipki.codec.crypto.EmbedCertsMode;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.NameVariant;
 
 import java.math.BigInteger;
 import java.time.Instant;
@@ -46,7 +25,16 @@ import java.time.Instant;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class SdkMessagesTest {
+
+  @Parameterized.Parameter
+  public CertFormat format;
+
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
 
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -79,11 +67,10 @@ public class SdkMessagesTest {
 
   @Test
   public void namesInBothForms() throws Exception {
-    // as text and as DER-encoded name
-    roundTrip(new GetCertRequest(SERIAL, new NameType("CN=ca,O=myorg,C=DE")),
+    // as DER-encoded or C509 name
+    roundTrip(new GetCertRequest(SERIAL,
+            new NameType(name("CN=ca,O=myorg,C=DE"))),
         GetCertRequest::decode);
-    roundTrip(new GetCertRequest(SERIAL, new NameType(
-        new org.xipki.asn1.x500.X500Name("CN=ca,O=myorg,C=DE"))), GetCertRequest::decode);
   }
 
   @Test
@@ -92,12 +79,12 @@ public class SdkMessagesTest {
     withKey.setCertReqId(BigInteger.ONE);
     withKey.setCertprofile("tls");
     withKey.setSubjectPublicKey(new byte[]{1, 2, 3});
-    withKey.setSubject(new NameType("CN=a.example.org,C=DE"));
+    withKey.setSubject(new NameType(name("CN=a.example.org,C=DE")));
     withKey.setExtensions(new byte[]{4, 5});
     withKey.setNotBefore(T1);
     withKey.setNotAfter(T2);
     withKey.setOldCertInfo(new OldCertInfo(true, new OldCertInfo.ByIssuerAndSerial(
-        new NameType("CN=ca,C=DE"), SERIAL)));
+        new NameType(name("CN=ca,C=DE")), SERIAL)));
 
     EnrollCertsRequest.Entry withCsr = new EnrollCertsRequest.Entry();
     withCsr.setCertReqId(BigInteger.TWO);
@@ -113,21 +100,28 @@ public class SdkMessagesTest {
     renewal.setOldCertInfo(new OldCertInfo(true,
         new OldCertInfo.BySubject(new byte[]{10}, new byte[]{11})));
 
+    EnrollCertsRequest.Entry keygen = new EnrollCertsRequest.Entry();
+    keygen.setCertReqId(BigInteger.valueOf(4));
+    keygen.setCertprofile("tls");
+    keygen.setSubject(new NameType(name("CN=b.example.org,C=DE")));
+    keygen.setKeypairAlgorithm(2);
+
     EnrollCertsRequest req = new EnrollCertsRequest();
     req.setTransactionId("tid-1");
     req.setGroupEnroll(true);
     req.setExplicitConfirm(true);
     req.setConfirmWaitTimeMs(5000);
     req.setCaCertMode(EmbedCertsMode.CERT);
-    req.setEntries(new EnrollCertsRequest.Entry[]{withKey, withCsr, renewal});
+    req.setEntries(new EnrollCertsRequest.Entry[]{withKey, withCsr, renewal, keygen});
     roundTrip(req, EnrollCertsRequest::decode);
   }
 
   @Test
   public void caIdentifierRequests() throws Exception {
-    NameType issuer = new NameType("CN=ca,C=DE");
+    NameType issuer = new NameType(name("CN=ca,C=DE"));
     roundTrip(new PollCertRequest(SHA1, issuer, AKI, "tid-1", new PollCertRequest.Entry[]{
-        new PollCertRequest.Entry(BigInteger.ONE, new NameType("CN=a,C=DE"))}),
+        new PollCertRequest.Entry(BigInteger.ONE,
+            new NameType(name("CN=a,C=DE")))}),
         PollCertRequest::decode);
     roundTrip(new RevokeCertsRequest(SHA1, issuer, AKI, new RevokeCertsRequest.Entry[]{
         new RevokeCertsRequest.Entry(SERIAL, CrlReason.KEY_COMPROMISE, T1),
@@ -183,6 +177,10 @@ public class SdkMessagesTest {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  private NameVariant name(String text) {
+    return format == CertFormat.C509 ? NameVariant.ofC509(text) : NameVariant.ofX509(text);
+  }
 
   /** Encode, decode, encode again: the encodings must be equal. Returns the decoded message. */
   private static <T extends SdkEncodable> T roundTrip(T message, Decoder<T> decoder)

@@ -3,27 +3,50 @@
 
 package org.xipki.ca.server.servlet;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
+import org.junit.Assume;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.xipki.asn1.x509.ExtendedKeyUsage;
+import org.xipki.asn1.x509.Extension;
+import org.xipki.asn1.x509.X509TBSCertificate;
+import org.xipki.asn1.x509.id.KeyPurposeOIDs;
+import org.xipki.c509.ext.C509ExtKeyUsageSyntax;
+import org.xipki.c509.ext.C509Extension;
+import org.xipki.c509.registry.ConstExtendedKeyUsage;
+import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
+import org.xipki.ca.sdk.EnrollCertsRequest;
+import org.xipki.ca.sdk.EnrollOrPollCertsResponse;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.ErrorResponse;
 import org.xipki.ca.sdk.NameType;
+import org.xipki.ca.sdk.OldCertInfo;
 import org.xipki.ca.sdk.RevokeCertsRequest;
 import org.xipki.ca.server.SdkResponder;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
+import org.xipki.ca.server.test.CertFormatTests;
+import org.xipki.codec.Base64;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
+import org.xipki.pkix.util.C509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
+import org.xipki.pkix.util.X509Util;
 import org.xipki.util.http.HttpConstants;
 import org.xipki.util.http.XiHttpRequest;
 import org.xipki.util.http.XiHttpResponse;
@@ -39,12 +62,17 @@ import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The SDK interface of the CA ({@code CaHttpFilter.HttpRaServlet} with {@link SdkResponder}):
@@ -53,7 +81,11 @@ import java.util.Map;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class HttpRaServletH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -65,9 +97,14 @@ public class HttpRaServletH2Test {
   /** Requestor with only the permission to enroll. */
   private static X509Cert enrollOnlyCert;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv();
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat);
     CaManagerImpl caManager = env.caManager();
     fullCert = newCert();
     enrollOnlyCert = newCert();
@@ -75,7 +112,7 @@ public class HttpRaServletH2Test {
     addRequestor(caManager, "ra-enroll", enrollOnlyCert, PermissionConstants.ENROLL_CERT);
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (env != null) {
       env.close();
@@ -147,7 +184,7 @@ public class HttpRaServletH2Test {
   @Test
   public void missingPermission() throws Exception {
     RevokeCertsRequest revoke = new RevokeCertsRequest(null,
-        new NameType(env.caCert().subject()), null, new RevokeCertsRequest.Entry[]{
+        new NameType(env.caCertVariant().subject()), null, new RevokeCertsRequest.Entry[]{
             new RevokeCertsRequest.Entry(BigInteger.ONE, CrlReason.KEY_COMPROMISE, null)});
     byte[] body = revoke.encode();
 
@@ -176,6 +213,141 @@ public class HttpRaServletH2Test {
         req("POST", "/-/revoke_cert").cert(fullCert).body(new byte[]{1, 2, 3})));
   }
 
+  // ---------------------------------------------------------------- re-enrollment
+
+  /** Same subject, no SubjectAltName in the request: the old one is taken over. */
+  @Test
+  public void reenrollKeepsTheSubjectAltName() throws Exception {
+    CertVariant oldCert = enroll("enroll", "reenroll-san.example.org", null,
+        san("alt1.example.org"));
+    assertSan(oldCert, "reenroll-san.example.org", "alt1.example.org");
+
+    // with the subject in the request, and with the subject of the old certificate
+    assertSan(enroll("reenroll", "reenroll-san.example.org", oldCert),
+        "reenroll-san.example.org", "alt1.example.org");
+    assertSan(enroll("reenroll", null, oldCert),
+        "reenroll-san.example.org", "alt1.example.org");
+  }
+
+  /** The SubjectAltName in the request takes precedence over the old one. */
+  @Test
+  public void reenrollWithNewSubjectAltName() throws Exception {
+    CertVariant oldCert = enroll("enroll", "reenroll-newsan.example.org", null,
+        san("alt1.example.org"));
+    assertSan(enroll("reenroll", null, oldCert, san("alt2.example.org")),
+        "reenroll-newsan.example.org", "alt2.example.org");
+  }
+
+  /** The old SubjectAltName belongs to the old subject. */
+  @Test
+  public void reenrollWithNewSubjectDropsTheSubjectAltName() throws Exception {
+    CertVariant oldCert = enroll("enroll", "reenroll-old.example.org", null,
+        san("alt1.example.org"), clientAuth());
+    CertVariant renewed = enroll("reenroll", "reenroll-new.example.org", oldCert);
+    assertSan(renewed, "reenroll-new.example.org");
+    // the other extensions are taken over
+    Assert.assertTrue(hasClientAuth(renewed));
+  }
+
+  /** The profile has the optional usage clientAuth: it is kept if the old certificate has it. */
+  @Test
+  public void reenrollKeepsTheOptionalKeyUsage() throws Exception {
+    CertVariant with = enroll("enroll", "reenroll-eku1.example.org", null, clientAuth());
+    Assert.assertTrue(hasClientAuth(with));
+    Assert.assertTrue(hasClientAuth(enroll("reenroll", null, with)));
+
+    CertVariant without = enroll("enroll", "reenroll-eku2.example.org", null);
+    Assert.assertFalse(hasClientAuth(without));
+    Assert.assertFalse(hasClientAuth(enroll("reenroll", null, without)));
+  }
+
+  /** Nothing can be taken over from an old certificate without extensions (only in X.509). */
+  @Test
+  public void reenrollOfCertificateWithoutExtensions() throws Exception {
+    Assume.assumeTrue(format == CertFormat.X509);
+    CertVariant oldCert = enroll("enroll", "reenroll-noextn.example.org", null);
+    org.xipki.asn1.x509.X509Certificate cert = oldCert.x509().getCert();
+    X509TBSCertificate tbs = cert.getTBSCertificate();
+    X509TBSCertificate newTbs = new X509TBSCertificate(2, tbs.getSerialNumber(),
+        tbs.getSignature(), tbs.getIssuer(), tbs.getValidity(), tbs.getSubject(),
+        tbs.getSubjectPublicKeyInfo(), null);
+    byte[] noExtnCert = new org.xipki.asn1.x509.X509Certificate(newTbs,
+        cert.getSignatureAlgorithm(), cert.getSignature()).getEncoded();
+
+    try (Connection conn = env.caDatasource().getConnection();
+         PreparedStatement ps = conn.prepareStatement("UPDATE CERT SET CERT=? WHERE SN=?")) {
+      ps.setString(1, Base64.encodeToString(noExtnCert));
+      ps.setString(2, oldCert.serialNumber().toString(16));
+      Assert.assertEquals("updated rows", 1, ps.executeUpdate());
+    }
+
+    assertSan(enroll("reenroll", null, oldCert), "reenroll-noextn.example.org");
+  }
+
+  /**
+   * Enrolls or re-enrolls a certificate whose key is generated by the CA.
+   * @param commonName {@code null} for a request without subject.
+   * @param oldCert {@code null} for the command enroll.
+   */
+  private CertVariant enroll(String command, String commonName, CertVariant oldCert,
+                             ExtensionVariant... extensions) throws Exception {
+    EnrollCertsRequest.Entry entry = new EnrollCertsRequest.Entry();
+    entry.setCertReqId(BigInteger.ONE);
+    entry.setCertprofile(CaH2TestEnv.PROFILE_TLS);
+    if (commonName != null) {
+      entry.setSubject(new NameType(
+          CertFormatTests.name(format, "CN=" + commonName + ",O=myorg,C=DE")));
+    }
+
+    if (extensions.length > 0) {
+      ExtensionsVariant extns = ExtensionsVariant.of(format, List.of(extensions));
+      if (format == CertFormat.C509) {
+        entry.extensions(extns.c509());
+      } else {
+        entry.extensions(extns.x509());
+      }
+    }
+
+    if (oldCert != null) {
+      entry.setOldCertInfo(new OldCertInfo(false, new OldCertInfo.ByIssuerAndSerial(
+          new NameType(env.caCertVariant().subject()), oldCert.serialNumber())));
+    }
+
+    EnrollCertsRequest request = new EnrollCertsRequest();
+    request.setEntries(new EnrollCertsRequest.Entry[]{entry});
+    Resp resp = call("NO",
+        req("POST", "/" + CA + "/" + command).cert(fullCert).body(request.encode()));
+    Assert.assertEquals("HTTP status", 200, resp.status);
+    EnrollOrPollCertsResponse.Entry issued =
+        EnrollOrPollCertsResponse.decode(resp.body).entries()[0];
+    Assert.assertNull(String.valueOf(issued.error()), issued.error());
+    return CertUtil.parseCert(issued.cert());
+  }
+
+  private ExtensionVariant san(String dnsName) throws Exception {
+    List<String> names = List.of("[2]" + dnsName);
+    return format == CertFormat.C509
+        ? ExtensionVariant.ofC509(C509Util.createExtnSubjectAltName(names, false))
+        : ExtensionVariant.ofX509(X509Util.createExtnSubjectAltName(names, false));
+  }
+
+  private ExtensionVariant clientAuth() {
+    return format == CertFormat.C509
+        ? ExtensionVariant.ofC509(C509Extension.nonCritical(ConstExtensionId.extKeyUsage,
+            new C509ExtKeyUsageSyntax(ConstExtendedKeyUsage.clientAuth)))
+        : ExtensionVariant.ofX509(Extension.ofExtendedKeyUsage(false,
+            new ExtendedKeyUsage(KeyPurposeOIDs.id_kp_clientAuth)));
+  }
+
+  private static boolean hasClientAuth(CertVariant cert) {
+    return cert.getExtension(ExtensionID.extendedKeyUsage)
+        .hasExtKeyUsage(ExtendedKeyUsageID.clientAuth);
+  }
+
+  private static void assertSan(CertVariant cert, String... expected) throws Exception {
+    Assert.assertEquals(Set.of(expected), new HashSet<>(CertFormatTests.subjectAltNames(cert)));
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private static void addRequestor(CaManagerImpl caManager, String name, X509Cert cert,
@@ -196,8 +368,8 @@ public class HttpRaServletH2Test {
     byte[] keystore = KeyUtil.generateX509KeyPair3(KeySpec.P256,
         new KeystoreGenerationParameters(password)).keystore();
     try (InputStream in = new ByteArrayInputStream(keystore)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
-          (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
+          (CertVariant) null).certChain()[0].x509();
     }
   }
 
@@ -310,7 +482,7 @@ public class HttpRaServletH2Test {
     }
 
     @Override
-    public X509Certificate[] getCertificateChain() {
+    public Certificate[] getCertificateChain() {
       return certs;
     }
 

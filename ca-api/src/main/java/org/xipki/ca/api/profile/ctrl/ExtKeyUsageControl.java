@@ -3,8 +3,8 @@
 
 package org.xipki.ca.api.profile.ctrl;
 
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.Args;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
 
 /**
  * Ext Key Usage Control settings.
@@ -13,16 +13,16 @@ import org.xipki.codec.util.Args;
  */
 public class ExtKeyUsageControl {
 
-  private final Asn1Oid extKeyUsage;
+  private final ExtendedKeyUsageID extKeyUsage;
 
   private final boolean required;
 
-  public ExtKeyUsageControl(Asn1Oid extKeyUsage, boolean required) {
+  public ExtKeyUsageControl(ExtendedKeyUsageID extKeyUsage, boolean required) {
     this.extKeyUsage = Args.notNull(extKeyUsage, "extKeyUsage");
     this.required = required;
   }
 
-  public Asn1Oid extKeyUsage() {
+  public ExtendedKeyUsageID extKeyUsage() {
     return extKeyUsage;
   }
 

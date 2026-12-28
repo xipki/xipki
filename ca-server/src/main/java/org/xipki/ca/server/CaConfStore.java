@@ -15,6 +15,7 @@ import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.mgmt.CaProfileIdAliases;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.util.misc.NameId;
@@ -127,6 +128,8 @@ public interface CaConfStore {
   void unrevokeCa(String caName) throws CaMgmtException;
 
   int getDbSchemaVersion();
+
+  CertFormat getCertFormat();
 
   void addDbSchema(String name, String value) throws CaMgmtException;
 

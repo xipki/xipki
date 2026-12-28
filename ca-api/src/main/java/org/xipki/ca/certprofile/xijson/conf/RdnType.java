@@ -3,16 +3,16 @@
 
 package org.xipki.ca.certprofile.xijson.conf;
 
-import org.xipki.ca.api.profile.ctrl.GeneralNameTag;
 import org.xipki.ca.api.profile.ctrl.RdnControl;
 import org.xipki.ca.api.profile.ctrl.StringType;
 import org.xipki.ca.api.profile.ctrl.SubjectDnSpec;
 import org.xipki.ca.api.profile.ctrl.TextValidator;
-import org.xipki.ca.api.profile.id.AttributeType;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
+import org.xipki.pkix.cert.id.GeneralNameTag;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 
 /**
  * Rdn Type definition.
@@ -21,7 +21,7 @@ import org.xipki.codec.util.Args;
  */
 public class RdnType implements JsonEncodable {
 
-  private final AttributeType type;
+  private final RDNAttributeType type;
 
   private Boolean printableString;
 
@@ -35,11 +35,11 @@ public class RdnType implements JsonEncodable {
 
   private GeneralNameTag toSAN;
 
-  public RdnType(AttributeType type) {
+  public RdnType(RDNAttributeType type) {
     this(type, null, null, null);
   }
 
-  public RdnType(AttributeType type, String value, Integer minOccurs, Integer maxOccurs) {
+  public RdnType(RDNAttributeType type, String value, Integer minOccurs, Integer maxOccurs) {
     this.type = Args.notNull(type, "type");
     this.value = value;
 
@@ -59,7 +59,7 @@ public class RdnType implements JsonEncodable {
     }
   }
 
-  public AttributeType type() {
+  public RDNAttributeType type() {
     return type;
   }
 
@@ -108,19 +108,26 @@ public class RdnType implements JsonEncodable {
 
   @Override
   public JsonMap toCodec() {
-    return new JsonMap().put("type", type.mainAlias())
+    JsonMap r = new JsonMap().put("type", type.mainAlias())
         .put("minOccurs", (minOccurs == 1 ? null : minOccurs))
         .put("maxOccurs", (maxOccurs == 1 ? null : maxOccurs))
-        .put("value", value).putEnum("toSAN", toSAN)
-        .put("regex", regex).put("printableString", printableString);
+        .put("value", value);
+    if (toSAN != null) {
+      r.put("toSAN", toSAN.mainAlias());
+    }
+    r.put("regex", regex).put("printableString", printableString);
+    return r;
   }
 
   public static RdnType parse(JsonMap json) throws CodecException {
-    AttributeType type = AttributeType.ofOidOrName(json.getNnString("type"));
+    RDNAttributeType type = RDNAttributeType.ofText(json.getNnString("type"));
     RdnType ret = new RdnType(type, json.getString("value"),
         json.getInt("minOccurs"), json.getInt("maxOccurs"));
 
-    ret.setToSAN(json.getEnum("toSAN", GeneralNameTag.class));
+    String str = json.getString("toSAN");
+    if (str != null) {
+      ret.setToSAN(GeneralNameTag.ofText(str));
+    }
     ret.setRegex(json.getString("regex"));
     ret.setPrintableString(json.getBool("printableString"));
     return ret;
@@ -128,8 +135,8 @@ public class RdnType implements JsonEncodable {
 
   public RdnControl toRdnControl() {
     RdnControl ret = (value == null)
-        ? new RdnControl(type.oid(), minOccurs, maxOccurs)
-        : new RdnControl(type.oid(), value);
+        ? new RdnControl(type, minOccurs, maxOccurs)
+        : new RdnControl(type, value);
 
     if (regex != null) {
       ret.setPattern(TextValidator.compile(regex));

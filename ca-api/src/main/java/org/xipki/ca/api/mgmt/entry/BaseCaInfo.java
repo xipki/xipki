@@ -5,12 +5,13 @@ package org.xipki.ca.api.mgmt.entry;
 
 import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaStatus;
-import org.xipki.pkix.ca.CaUris;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.MtcControl;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonMap;
@@ -39,6 +40,8 @@ public class BaseCaInfo {
   private String crlSignerName;
 
   private CtlogControl ctlogControl;
+
+  private MtcControl mtcControl;
 
   private int expirationPeriod = 365; // days
 
@@ -218,6 +221,14 @@ public class BaseCaInfo {
     this.ctlogControl = ctlogControl;
   }
 
+  public final MtcControl mtcControl() {
+    return mtcControl;
+  }
+
+  public final void setMtcControl(MtcControl mtcControl) {
+    this.mtcControl = mtcControl;
+  }
+
   public final RevokeSuspendedControl revokeSuspendedControl() {
     return revokeSuspendedControl;
   }
@@ -258,6 +269,7 @@ public class BaseCaInfo {
         && CompareUtil.equals(permissions,  obj.permissions)
         && CompareUtil.equals(crlControl,   obj.crlControl)
         && CompareUtil.equals(ctlogControl, obj.ctlogControl)
+        && CompareUtil.equals(mtcControl, obj.mtcControl)
         && CompareUtil.equals(extraControl, obj.extraControl)
         && CompareUtil.equals(revokeSuspendedControl, obj.revokeSuspendedControl);
   }
@@ -301,6 +313,7 @@ public class BaseCaInfo {
         "\n", caUris(),
         "\nCRL control:\n", (crlControl == null ? "  -" : crlControl.toString(verbose)),
         "\nCTLog control:\n", (ctlogControl == null ? "  -" : ctlogControl.toString(verbose)),
+        "\nMTC control:\n", (mtcControl == null ? "  -" : mtcControl.toString(verbose)),
         "\nrevoke suspended certificates control: \n",
             (revokeSuspendedControl == null ? "  -" : revokeSuspendedControl.toString(verbose)));
   }
@@ -324,6 +337,7 @@ public class BaseCaInfo {
         .putStrings("permissions", permissions.toPermissionTexts())
         .put("crlControl",     crlControl)
         .put("ctlogControl",   ctlogControl)
+        .put("mtcControl",     mtcControl)
         .put("revokeSuspendedControl", revokeSuspendedControl);
 
     if (maxValidity != null) {
@@ -403,6 +417,11 @@ public class BaseCaInfo {
       confPairs = ConfPairs.parse(json.getMap("ctlogControl"));
       if (confPairs != null) {
         ret.setCtlogControl(new CtlogControl(confPairs));
+      }
+
+      confPairs = ConfPairs.parse(json.getMap("mtcControl"));
+      if (confPairs != null) {
+        ret.setMtcControl(new MtcControl(confPairs));
       }
     } catch (InvalidConfException e) {
       throw new CodecException(e);

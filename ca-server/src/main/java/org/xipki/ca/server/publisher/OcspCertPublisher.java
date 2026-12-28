@@ -5,18 +5,19 @@ package org.xipki.ca.server.publisher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.pkix.ca.CertWithDbId;
+import org.xipki.ca.api.CertWithDbId;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.publisher.CertPublisher;
 import org.xipki.ca.api.publisher.CertPublisherException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceMap;
 import org.xipki.datasource.DataSourceWrapper;
-import org.xipki.pkix.ca.X509CertificateInfo;
 import org.xipki.pkix.cert.CertRevocationInfo;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
 import org.xipki.util.audit.AuditStatus;
@@ -41,7 +42,9 @@ public class OcspCertPublisher extends CertPublisher {
   }
 
   @Override
-  public void initialize(String conf, DataSourceMap datasourceConfs) throws CertPublisherException {
+  public void initialize(CertFormat certFormat, String conf, DataSourceMap datasourceConfs)
+      throws CertPublisherException {
+    Args.notNull(certFormat, "certFormat");
     Args.notNull(conf, "conf");
 
     ConfPairs pairs = new ConfPairs(conf);
@@ -61,14 +64,14 @@ public class OcspCertPublisher extends CertPublisher {
     }
 
     try {
-      queryExecutor = new OcspStoreQueryExecutor(datasource, this.publishsGoodCert);
+      queryExecutor = new OcspStoreQueryExecutor(datasource, certFormat, this.publishsGoodCert);
     } catch (NoSuchAlgorithmException | DataAccessException ex) {
       throw new CertPublisherException(ex.getMessage(), ex);
     }
   } // method initialize
 
   @Override
-  public boolean caAdded(X509Cert issuer) {
+  public boolean caAdded(CertVariant issuer) {
     try {
       queryExecutor.addIssuer(issuer);
       return true;
@@ -79,51 +82,51 @@ public class OcspCertPublisher extends CertPublisher {
   } // method caAdded
 
   @Override
-  public boolean certificateAdded(X509CertificateInfo certInfo) {
-    X509Cert caCert = certInfo.issuerCert();
+  public boolean certificateAdded(ExtendedCertInfo certInfo) {
+    CertVariant caCert = certInfo.issuerCert();
     CertWithDbId cert = certInfo.cert();
 
     try {
       queryExecutor.addCert(caCert, cert, certInfo.revocationInfo());
       return true;
     } catch (Exception ex) {
-      logAndAudit(caCert.subjectText(), cert.x509Cert(), cert.certId(), ex,
+      logAndAudit(caCert.subjectText(), cert.cert(), cert.certId(), ex,
           "could not save certificate");
       return false;
     }
   } // method certificateAdded
 
   @Override
-  public boolean certificateRevoked(X509Cert caCert, CertWithDbId cert,
-      String certprofile, CertRevocationInfo revInfo) {
+  public boolean certificateRevoked(CertVariant caCert, CertWithDbId cert,
+                                    String certprofile, CertRevocationInfo revInfo) {
     try {
       queryExecutor.revokeCert(caCert, cert, revInfo);
       return true;
     } catch (Exception ex) {
-      logAndAudit(caCert.subjectText(), cert.x509Cert(), cert.certId(), ex,
+      logAndAudit(caCert.subjectText(), cert.cert(), cert.certId(), ex,
           "could not publish revoked certificate");
       return false;
     }
   } // method certificateRevoked
 
   @Override
-  public boolean certificateUnrevoked(X509Cert caCert, CertWithDbId cert) {
+  public boolean certificateUnrevoked(CertVariant caCert, CertWithDbId cert) {
     try {
       queryExecutor.unrevokeCert(caCert, cert);
       return true;
     } catch (Exception ex) {
-      logAndAudit(caCert.subjectText(), cert.x509Cert(), cert.certId(), ex,
+      logAndAudit(caCert.subjectText(), cert.cert(), cert.certId(), ex,
           "could not publish unrevocation of certificate");
       return false;
     }
   } // method certificateUnrevoked
 
-  private void logAndAudit(String issuer, X509Cert cert, Long certId,
-                          Exception ex, String messagePrefix) {
+  private void logAndAudit(String issuer, CertVariant cert, Long certId,
+                           Exception ex, String messagePrefix) {
     String subjectText = cert.subjectText();
     String serialText = cert.serialNumberHex();
 
-    LOG.error("{} (issuser='{}': subject='{}', serialNumber={}). Message: {}",
+    LOG.error("{} (issuer='{}': subject='{}', serialNumber={}). Message: {}",
         messagePrefix, issuer, subjectText, serialText, ex.getMessage());
     LOG.debug("error", ex);
 
@@ -141,7 +144,7 @@ public class OcspCertPublisher extends CertPublisher {
   } // method logAndAudit
 
   @Override
-  public boolean crlAdded(X509Cert caCert, X509Crl crl) {
+  public boolean crlAdded(CertVariant caCert, CrlVariant crl) {
     return true;
   }
 
@@ -151,7 +154,7 @@ public class OcspCertPublisher extends CertPublisher {
   }
 
   @Override
-  public boolean caRevoked(X509Cert caCert, CertRevocationInfo revInfo) {
+  public boolean caRevoked(CertVariant caCert, CertRevocationInfo revInfo) {
     try {
       queryExecutor.revokeCa(caCert, revInfo);
       return true;
@@ -162,7 +165,7 @@ public class OcspCertPublisher extends CertPublisher {
   } // method caRevoked
 
   @Override
-  public boolean caUnrevoked(X509Cert caCert) {
+  public boolean caUnrevoked(CertVariant caCert) {
     try {
       queryExecutor.unrevokeCa(caCert);
       return true;
@@ -174,7 +177,7 @@ public class OcspCertPublisher extends CertPublisher {
   } // method caUnrevoked
 
   @Override
-  public boolean certificateRemoved(X509Cert issuerCert, CertWithDbId cert) {
+  public boolean certificateRemoved(CertVariant issuerCert, CertWithDbId cert) {
     try {
       queryExecutor.removeCert(issuerCert, cert);
       return true;

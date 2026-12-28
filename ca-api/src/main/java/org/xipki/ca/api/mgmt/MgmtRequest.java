@@ -720,6 +720,8 @@ public abstract class MgmtRequest extends MgmtMessage {
 
     private final String subject;
 
+    private List<String> subjectAltNames;
+
     private String serialNumber;
 
     private Instant notBefore;
@@ -742,6 +744,14 @@ public abstract class MgmtRequest extends MgmtMessage {
 
     public String subject() {
       return subject;
+    }
+
+    public List<String> subjectAltNames() {
+      return subjectAltNames;
+    }
+
+    public void setSubjectAltNames(List<String> subjectAltNames) {
+      this.subjectAltNames = subjectAltNames;
     }
 
     public String serialNumber() {
@@ -774,6 +784,7 @@ public abstract class MgmtRequest extends MgmtMessage {
       ret.put("caEntry", caEntry.toCodec());
       ret.put("profileName", profileName);
       ret.put("subject", subject);
+      ret.putStrings("subjectAltNames", subjectAltNames);
       ret.put("serialNumber", serialNumber);
       ret.put("notBefore", notBefore);
       ret.put("notAfter",  notAfter);
@@ -784,6 +795,7 @@ public abstract class MgmtRequest extends MgmtMessage {
       GenerateRootCa ret = new GenerateRootCa( CaEntry.parse(json.getNnMap("caEntry")),
           json.getNnString("profileName"), json.getNnString("subject"));
 
+      ret.setSubjectAltNames(json.getStringList("subjectAltNames"));
       ret.setSerialNumber(json.getString("serialNumber"));
       ret.setNotBefore(json.getInstant("notBefore"));
       ret.setNotAfter(json.getInstant("notAfter"));
@@ -970,11 +982,47 @@ public abstract class MgmtRequest extends MgmtMessage {
   } // class GetCrl
 
   /**
+   * Request to get the DBSCHEMA entries.
+   */
+  public static class GetDbSchemas extends MgmtRequest {
+
+    private final boolean withReserved;
+
+    public GetDbSchemas(boolean withReserved) {
+      this.withReserved = withReserved;
+    }
+
+    public boolean withReserved() {
+      return withReserved;
+    }
+
+    @Override
+    public JsonMap toCodec() {
+      JsonMap ret = new JsonMap();
+      ret.put("withReserved", withReserved);
+      return ret;
+    }
+
+    /**
+     * Parses the request. A request without body (older clients) does not return the reserved
+     * entries.
+     *
+     * @param json the request, may be {@code null}.
+     * @return the parsed request.
+     * @throws CodecException if the request is invalid.
+     */
+    public static GetDbSchemas parse(JsonMap json) throws CodecException {
+      return new GetDbSchemas(json != null && json.getBool("withReserved", false));
+    }
+
+  } // class GetDbSchemas
+
+  /**
    * Request to list Certificates.
    */
   public static class ListCertificates extends CaNameRequest {
 
-    private byte[] encodedSubjectDnPattern;
+    private String subjectDnPattern;
 
     private Instant validFrom;
 
@@ -988,12 +1036,12 @@ public abstract class MgmtRequest extends MgmtMessage {
       super(caName);
     }
 
-    public byte[] encodedSubjectDnPattern() {
-      return encodedSubjectDnPattern;
+    public String subjectDnPattern() {
+      return subjectDnPattern;
     }
 
-    public void setEncodedSubjectDnPattern(byte[] encodedSubjectDnPattern) {
-      this.encodedSubjectDnPattern = encodedSubjectDnPattern;
+    public void setSubjectDnPattern(String subjectDnPattern) {
+      this.subjectDnPattern = subjectDnPattern;
     }
 
     public Instant validFrom() {
@@ -1032,7 +1080,7 @@ public abstract class MgmtRequest extends MgmtMessage {
     public JsonMap toCodec() {
       JsonMap ret = new JsonMap();
       super.toJson(ret);
-      ret.put("encodedSubjectDnPattern", encodedSubjectDnPattern);
+      ret.put("subjectDnPattern", subjectDnPattern);
       ret.put("validFrom", validFrom);
       ret.put("validTo", validTo);
       if (orderBy != null) {
@@ -1044,7 +1092,7 @@ public abstract class MgmtRequest extends MgmtMessage {
 
     public static ListCertificates parse(JsonMap json) throws CodecException {
       ListCertificates ret = new ListCertificates(json.getNnString("caName"));
-      ret.setEncodedSubjectDnPattern(json.getBytes("encodedSubjectDnPattern"));
+      ret.setSubjectDnPattern(json.getString("subjectDnPattern"));
       ret.setValidFrom(json.getInstant("validFrom"));
       ret.setValidTo(json.getInstant("validTo"));
       ret.setNumEntries(json.getNnInt("numEntries"));
@@ -1331,6 +1379,36 @@ public abstract class MgmtRequest extends MgmtMessage {
     }
 
   } // class UnrevokeCertificate
+
+  /**
+   * Request to check the issuance log of a Merkle Tree CA.
+   */
+  public static class CheckMtcLog extends CaNameRequest {
+
+    private final boolean repair;
+
+    public CheckMtcLog(String caName, boolean repair) {
+      super(caName);
+      this.repair = repair;
+    }
+
+    public boolean isRepair() {
+      return repair;
+    }
+
+    @Override
+    public JsonMap toCodec() {
+      JsonMap ret = new JsonMap();
+      super.toJson(ret);
+      ret.put("repair", repair);
+      return ret;
+    }
+
+    public static CheckMtcLog parse(JsonMap json) throws CodecException {
+      return new CheckMtcLog(json.getNnString("caName"), json.getBool("repair", false));
+    }
+
+  } // class CheckMtcLog
 
   /**
    * Request to token Info P11.

@@ -4,12 +4,12 @@
 package org.xipki.ca.certprofile.xijson.conf;
 
 import org.xipki.ca.api.profile.CertprofileException;
-import org.xipki.ca.api.profile.ExtensionValue;
+import org.xipki.ca.api.profile.ctrl.CertDomain;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.api.profile.ctrl.ExtensionControl;
 import org.xipki.ca.api.profile.ctrl.ExtensionsControl;
 import org.xipki.ca.api.profile.ctrl.KeypairGenControl;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.asn1.Asn1Primitive;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonList;
@@ -17,14 +17,9 @@ import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.OIDs;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.pkix.ca.ValidityMode;
-import org.xipki.util.misc.CollectionUtil;
+import org.xipki.pkix.cert.id.ExtensionID;
 
 import java.io.File;
 import java.security.NoSuchAlgorithmException;
@@ -262,11 +257,10 @@ public class XijsonCertprofileType implements JsonEncodable {
     this.maxSize = maxSize;
   }
 
-  public Map<String, ExtensionType> buildExtensions() {
-    Map<String, ExtensionType> ret = new HashMap<>();
+  public Map<ExtensionID, ExtensionType> buildExtensions() {
+    Map<ExtensionID, ExtensionType> ret = new HashMap<>();
     for (ExtensionType m : extensions()) {
-      String type = m.type().textOid();
-      ret.put(type, m);
+      ret.put(m.type(), m);
     }
     return ret;
   }
@@ -282,8 +276,7 @@ public class XijsonCertprofileType implements JsonEncodable {
     for (RdnType m : subject) {
       String type = m.type().textOid();
       if (!types.add(type)) {
-        throw new CertprofileException("duplicated definition of subject "
-            + OIDs.getName(m.type().oid()));
+        throw new CertprofileException("duplicated definition of subject " + m.type());
       }
     }
 
@@ -291,59 +284,24 @@ public class XijsonCertprofileType implements JsonEncodable {
     for (ExtensionType m : extensions) {
       String type = m.type().textOid();
       if (!types.add(type)) {
-        throw new CertprofileException("duplicated definition of extension "
-            + OIDs.getName(m.type().oid()));
+        throw new CertprofileException("duplicated definition of extension " + m.type());
       }
     }
   } // method validate
 
-  public Map<Asn1Oid, ExtensionValue> buildConstantExtensions()
-      throws CertprofileException {
-    Map<Asn1Oid, ExtensionValue> map = new HashMap<>();
-
-    for (ExtensionType m : extensions()) {
-      Asn1Oid oid = m.type().oid();
-      if (ExtensionOIDs.subjectAlternativeName.equals(oid)
-          || ExtensionOIDs.subjectInfoAccess.equals(oid)
-          || ExtensionOIDs.biometricInfo.equals(oid)) {
-        continue;
-      }
-
-      if (m.constant() == null) {
-        continue;
-      }
-
-      Asn1Primitive value;
-      try {
-        value = m.constant().toASN1();
-      } catch (CodecException ex) {
-        throw new CertprofileException(ex.getMessage(), ex);
-      }
-      ExtensionValue extension = new ExtensionValue(m.isCritical(), value);
-
-      map.put(oid, extension);
-    }
-
-    if (CollectionUtil.isEmpty(map)) {
-      return null;
-    }
-
-    return Collections.unmodifiableMap(map);
-  } // buildConstantExtensions
-
   public ExtensionsControl buildExtensionControls() throws CertprofileException {
     // Extension controls
     List<ExtensionControl> controls = new LinkedList<>();
-    Set<Asn1Oid> set = new HashSet<>();
+    Set<ExtensionID> set = new HashSet<>();
 
     for (ExtensionType extn : extensions()) {
-      Asn1Oid oid = extn.type().oid();
+      ExtensionID id = extn.type();
 
-      if (set.contains(oid)) {
-        throw new CertprofileException("duplicated definition of extension " + oid.getId());
+      if (set.contains(id)) {
+        throw new CertprofileException("duplicated definition of extension " + id);
       }
 
-      set.add(oid);
+      set.add(id);
 
       TripleState inReq = extn.inRequest();
       if (inReq == null) {
@@ -354,7 +312,7 @@ public class XijsonCertprofileType implements JsonEncodable {
         throw new CertprofileException("constant Extension is not permitted in request");
       }
 
-      controls.add(new ExtensionControl(oid, extn.isCritical(), extn.isRequired(), inReq));
+      controls.add(new ExtensionControl(id, extn.isCritical(), extn.isRequired(), inReq));
     }
 
     boolean keep = keepExtensionsOrder != null && keepExtensionsOrder;

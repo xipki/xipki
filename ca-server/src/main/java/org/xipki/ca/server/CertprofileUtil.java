@@ -3,41 +3,43 @@
 
 package org.xipki.ca.server;
 
-import org.xipki.asn1.x500.RDN;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.AccessDescription;
-import org.xipki.asn1.x509.CertificatePolicies;
-import org.xipki.asn1.x509.ExtendedKeyUsage;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.PolicyInformation;
 import org.xipki.asn1.x509.SubjectInfoAccessSyntax;
-import org.xipki.pkix.ca.BadCertTemplateException;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
+import org.xipki.c509.ext.C509AccessDescription;
+import org.xipki.c509.ext.C509InfoAccess;
+import org.xipki.c509.name.C509GeneralName;
+import org.xipki.c509.registry.ConstAccessMethod;
+import org.xipki.ca.api.profile.BadCertTemplateException;
 import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.CertprofileException;
-import org.xipki.ca.api.profile.ExtensionValue;
+import org.xipki.ca.api.profile.ExtensionValueBundle;
 import org.xipki.ca.api.profile.ExtensionValues;
+import org.xipki.ca.api.profile.ProfileUtil;
+import org.xipki.ca.api.profile.SubjectInfo;
+import org.xipki.ca.api.profile.ctrl.CertDomain;
+import org.xipki.ca.api.profile.ctrl.CertLevel;
 import org.xipki.ca.api.profile.ctrl.ExtKeyUsageControl;
 import org.xipki.ca.api.profile.ctrl.ExtensionControl;
-import org.xipki.ca.api.profile.ctrl.GeneralNameTag;
 import org.xipki.ca.api.profile.ctrl.KeySingleUsage;
 import org.xipki.ca.api.profile.ctrl.SubjectDnSpec;
-import org.xipki.ca.api.profile.ctrl.SubjectInfo;
-import org.xipki.ca.api.profile.id.ExtensionID;
-import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.CertPolicyOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.OIDs;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.pkix.cert.CertificatePoliciesVariant;
+import org.xipki.pkix.cert.ExtensionValueVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.GeneralNameVariant;
 import org.xipki.pkix.cert.KeyUsage;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.AccessMethodID;
+import org.xipki.pkix.cert.id.CertificatePolicyID;
+import org.xipki.pkix.cert.id.ExtendedKeyUsageID;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.cert.id.GeneralNameTag;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.util.misc.CollectionUtil;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -47,7 +49,7 @@ import java.util.Set;
  */
 public class CertprofileUtil {
 
-  public static SubjectInfo getSubject(Certprofile certprofile, X500Name requestedSubject)
+  public static SubjectInfo getSubject(Certprofile certprofile, NameVariant requestedSubject)
       throws BadCertTemplateException {
     SubjectInfo subjectInfo = certprofile.subject(requestedSubject);
 
@@ -56,23 +58,19 @@ public class CertprofileUtil {
     }
 
     // check the country
-    Asn1Oid[] countryOids = new Asn1Oid[] {
-        AttributeOIDs.country, AttributeOIDs.countryOfCitizenship,
-        AttributeOIDs.countryOfResidence, AttributeOIDs.jurIncorporationCountry};
+    RDNAttributeType[] countryOids = new RDNAttributeType[] {
+        RDNAttributeType.country, RDNAttributeType.jurIncorporationCountry};
 
-    Asn1Oid errorOid = null;
+    RDNAttributeType errorOid = null;
     String errorCountry = null;
-    for (Asn1Oid oid : countryOids) {
-      X500Name gs = subjectInfo.grantedSubject();
-      List<RDN> countryRdns = gs.getRDNs(oid);
-      if (countryRdns != null) {
-        for (RDN rdn : countryRdns) {
-          String textValue = X509Util.rdnValueToString(rdn.getFirst().getValue());
-          if (!SubjectDnSpec.isValidCountryAreaCode(textValue)) {
-            errorOid = oid;
-            errorCountry = textValue;
-            break;
-          }
+    for (RDNAttributeType oid : countryOids) {
+      NameVariant gs = subjectInfo.grantedSubject();
+
+      for (String textValue : gs.attributeTexts(oid)) {
+        if (!SubjectDnSpec.isValidCountryAreaCode(textValue)) {
+          errorOid = oid;
+          errorCountry = textValue;
+          break;
         }
       }
 
@@ -82,37 +80,35 @@ public class CertprofileUtil {
     }
 
     if (errorOid != null) {
-      String name = OIDs.getName(errorOid);
       throw new BadCertTemplateException("invalid country/area code '" +
-          errorCountry + "' in subject attribute " + name);
+          errorCountry + "' in subject attribute " + errorOid);
     }
 
     return subjectInfo;
   } // method getSubject
 
-  private static void checkCABForumBR(Certprofile certprofile, X500Name subject)
+  private static void checkCABForumBR(Certprofile certprofile, NameVariant subject)
       throws BadCertTemplateException {
     if (certprofile.certLevel() == CertLevel.EndEntity) {
       // extract the policyIdentifier
-      CertificatePolicies policies = certprofile.certificatePolicies();
-      Asn1Oid policyId = null;
+      CertificatePoliciesVariant policies = certprofile.certificatePolicies();
+      CertificatePolicyID policyId = null;
       if (policies != null) {
-        for (PolicyInformation m : policies) {
-          Asn1Oid pid = m.getPolicyIdentifier();
-          if (CertPolicyOIDs.id_domain_validated.equals(pid)
-              || CertPolicyOIDs.id_organization_validated.equals(pid)
-              || CertPolicyOIDs.id_individual_validated.equals(pid)) {
-            policyId = pid;
+        for (CertificatePolicyID m : new CertificatePolicyID[] {
+            CertificatePolicyID.domainValidated, CertificatePolicyID.organizationValidated,
+            CertificatePolicyID.individualValidated}) {
+          if (policies.contains(m)) {
+            policyId = m;
             break;
           }
         }
       }
 
       // subject:street
-      if (containsRdn(subject, AttributeOIDs.street)) {
-        if (!containsRdn(subject, AttributeOIDs.organization)
-            && !containsRdn(subject, AttributeOIDs.givenName)
-            && !containsRdn(subject, AttributeOIDs.surname)) {
+      if (subject.hasAttribute(RDNAttributeType.street)) {
+        if (!subject.hasAttribute(RDNAttributeType.organization)
+            && !subject.hasAttribute(RDNAttributeType.givenName)
+            && !subject.hasAttribute(RDNAttributeType.surname)) {
           throw new BadCertTemplateException(
               "subject:street is prohibited if the subject:organizationName field, " +
               "subject:givenName, and subject:surname field are absent.");
@@ -120,19 +116,19 @@ public class CertprofileUtil {
       }
 
       // subject:localityName
-      if (containsRdn(subject, AttributeOIDs.locality)) {
-        if (!containsRdn(subject, AttributeOIDs.organization)
-            && !containsRdn(subject, AttributeOIDs.givenName)
-            && !containsRdn(subject, AttributeOIDs.surname)) {
+      if (subject.hasAttribute(RDNAttributeType.locality)) {
+        if (!subject.hasAttribute(RDNAttributeType.organization)
+            && !subject.hasAttribute(RDNAttributeType.givenName)
+            && !subject.hasAttribute(RDNAttributeType.surname)) {
           throw new BadCertTemplateException(
               "subject:localityName is prohibited if the subject:organizationName field, " +
                   "subject:givenName, and subject:surname field are absent.");
         }
       } else {
-        if (!containsRdn(subject, AttributeOIDs.state) &&
-            (containsRdn(subject, AttributeOIDs.organization)
-                || containsRdn(subject, AttributeOIDs.givenName)
-                || containsRdn(subject, AttributeOIDs.surname))) {
+        if (!subject.hasAttribute(RDNAttributeType.state) &&
+            (subject.hasAttribute(RDNAttributeType.organization)
+                || subject.hasAttribute(RDNAttributeType.givenName)
+                || subject.hasAttribute(RDNAttributeType.surname))) {
           throw new BadCertTemplateException(
               "subject:localityName is required if the subject:organizationName field, " +
                   "subject:givenName field, or subject:surname field are present and the " +
@@ -141,19 +137,19 @@ public class CertprofileUtil {
       }
 
       // subject:stateOrProvinceName
-      if (containsRdn(subject, AttributeOIDs.state)) {
-        if (!containsRdn(subject, AttributeOIDs.organization)
-            && !containsRdn(subject, AttributeOIDs.givenName)
-            && !containsRdn(subject, AttributeOIDs.surname)) {
+      if (subject.hasAttribute(RDNAttributeType.state)) {
+        if (!subject.hasAttribute(RDNAttributeType.organization)
+            && !subject.hasAttribute(RDNAttributeType.givenName)
+            && !subject.hasAttribute(RDNAttributeType.surname)) {
           throw new BadCertTemplateException(
               "subject:stateOrProvinceName is prohibited if the subject:organizationName field, " +
                   "subject:givenName, and subject:surname field are absent.");
         }
       } else {
-        if (!containsRdn(subject, AttributeOIDs.locality) &&
-            (containsRdn(subject, AttributeOIDs.organization)
-                || containsRdn(subject, AttributeOIDs.givenName)
-                || containsRdn(subject, AttributeOIDs.surname))) {
+        if (!subject.hasAttribute(RDNAttributeType.locality) &&
+            (subject.hasAttribute(RDNAttributeType.organization)
+                || subject.hasAttribute(RDNAttributeType.givenName)
+                || subject.hasAttribute(RDNAttributeType.surname))) {
           throw new BadCertTemplateException(
               "subject:stateOrProvinceName is required if the subject:organizationName field, " +
                   "subject:givenName field, or subject:surname field are present and the " +
@@ -162,10 +158,10 @@ public class CertprofileUtil {
       }
 
       // subject:postalCode
-      if (containsRdn(subject, AttributeOIDs.postalCode)) {
-        if (!containsRdn(subject, AttributeOIDs.organization)
-            && !containsRdn(subject, AttributeOIDs.givenName)
-            && !containsRdn(subject, AttributeOIDs.surname)) {
+      if (subject.hasAttribute(RDNAttributeType.postalCode)) {
+        if (!subject.hasAttribute(RDNAttributeType.organization)
+            && !subject.hasAttribute(RDNAttributeType.givenName)
+            && !subject.hasAttribute(RDNAttributeType.surname)) {
           throw new BadCertTemplateException(
               "subject:postalCode is prohibited if the subject:organizationName field, " +
                   "subject:givenName, and subject:surname field are absent.");
@@ -173,157 +169,165 @@ public class CertprofileUtil {
       }
 
       // subject:countryCode
-      if (!containsRdn(subject, AttributeOIDs.country)) {
-        if (containsRdn(subject, AttributeOIDs.organization)
-            || containsRdn(subject, AttributeOIDs.givenName)
-            || containsRdn(subject, AttributeOIDs.surname)) {
+      if (!subject.hasAttribute(RDNAttributeType.country)) {
+        if (subject.hasAttribute(RDNAttributeType.organization)
+            || subject.hasAttribute(RDNAttributeType.givenName)
+            || subject.hasAttribute(RDNAttributeType.surname)) {
           throw new BadCertTemplateException(
               "subject:countryCode is required if the subject:organizationName field, " +
                   "subject:givenName, and subject:surname field are present");
         }
       }
 
-      if (CertPolicyOIDs.id_domain_validated.equals(policyId)) {
-        Asn1Oid[] excludeSubjectFields =
-            new Asn1Oid[] {
-                AttributeOIDs.organization, AttributeOIDs.givenName, AttributeOIDs.surname,
-                AttributeOIDs.street,       AttributeOIDs.locality,  AttributeOIDs.state,
-                AttributeOIDs.postalCode};
-        for (Asn1Oid m : excludeSubjectFields) {
-          if (containsRdn(subject, m)) {
-            throw new BadCertTemplateException("subject " + OIDs.getName(m)
+      if (CertificatePolicyID.domainValidated.equals(policyId)) {
+        RDNAttributeType[] excludeSubjectFields =
+            new RDNAttributeType[] {
+                RDNAttributeType.organization, RDNAttributeType.givenName, RDNAttributeType.surname,
+                RDNAttributeType.street,       RDNAttributeType.locality,  RDNAttributeType.state,
+                RDNAttributeType.postalCode};
+        for (RDNAttributeType m : excludeSubjectFields) {
+          if (subject.hasAttribute(m)) {
+            throw new BadCertTemplateException("subject " + m
                 + " is prohibited in domain validated certificate");
           }
         }
-      } else if (CertPolicyOIDs.id_organization_validated.equals(policyId)) {
-        Asn1Oid[] includeSubjectFields =
-            new Asn1Oid[] {AttributeOIDs.organization, AttributeOIDs.country};
+      } else if (CertificatePolicyID.organizationValidated.equals(policyId)) {
+        RDNAttributeType[] includeSubjectFields =
+            new RDNAttributeType[] {RDNAttributeType.organization, RDNAttributeType.country};
 
-        for (Asn1Oid m : includeSubjectFields) {
-          if (!containsRdn(subject, m)) {
-            throw new BadCertTemplateException("subject " + OIDs.getName(m)
+        for (RDNAttributeType m : includeSubjectFields) {
+          if (!subject.hasAttribute(m)) {
+            throw new BadCertTemplateException("subject " + m
                 + " is required in organization validated certificate");
           }
         }
 
-        if (!(containsRdn(subject, AttributeOIDs.locality)
-            || containsRdn(subject, AttributeOIDs.state))) {
+        if (!(subject.hasAttribute(RDNAttributeType.locality)
+            || subject.hasAttribute(RDNAttributeType.state))) {
           throw new BadCertTemplateException("at least one of subject:localityName and " +
               "subject:stateOrProvinceName is required in organization validated certificate");
         }
-      } else if (CertPolicyOIDs.id_individual_validated.equals(policyId)) {
-        Asn1Oid[] includeSubjectFields = new Asn1Oid[] {AttributeOIDs.country};
-        for (Asn1Oid m : includeSubjectFields) {
-          if (!containsRdn(subject, m)) {
-            throw new BadCertTemplateException("subject " + OIDs.getName(m)
+      } else if (CertificatePolicyID.individualValidated.equals(policyId)) {
+        RDNAttributeType[] includeSubjectFields = new RDNAttributeType[] {RDNAttributeType.country};
+        for (RDNAttributeType m : includeSubjectFields) {
+          if (!subject.hasAttribute(m)) {
+            throw new BadCertTemplateException("subject " + m
                 + " is required in individual validated certificate");
           }
         }
 
-        if (!(containsRdn(subject, AttributeOIDs.organization)
-            || (containsRdn(subject, AttributeOIDs.givenName)
-                  && containsRdn(subject, AttributeOIDs.surname)))) {
+        if (!(subject.hasAttribute(RDNAttributeType.organization)
+            || (subject.hasAttribute(RDNAttributeType.givenName)
+                  && subject.hasAttribute(RDNAttributeType.surname)))) {
           throw new BadCertTemplateException("at least one of subject:organizationName and " +
             "(subject:givenName, subject:surName) is required in individual validated certificate");
         }
 
-        if (!(containsRdn(subject, AttributeOIDs.locality)
-            || containsRdn(subject, AttributeOIDs.state))) {
+        if (!(subject.hasAttribute(RDNAttributeType.locality)
+            || subject.hasAttribute(RDNAttributeType.state))) {
           throw new BadCertTemplateException("at least one of subject:localityName and " +
               "subject:stateOrProvinceName is required in individual validated certificate");
         }
       }
     } else {
-      Asn1Oid[] requiredTypes = new Asn1Oid[] {
-          AttributeOIDs.commonName, AttributeOIDs.organization, AttributeOIDs.country};
-      for (Asn1Oid m : requiredTypes) {
-        if (!containsRdn(subject, m)) {
-          throw new BadCertTemplateException("missing " + OIDs.getName(m) + " in subject");
+      RDNAttributeType[] requiredTypes = new RDNAttributeType[] {
+          RDNAttributeType.commonName, RDNAttributeType.organization, RDNAttributeType.country};
+      for (RDNAttributeType m : requiredTypes) {
+        if (!subject.hasAttribute(m)) {
+          throw new BadCertTemplateException("missing " + m + " in subject");
         }
       }
     }
   }
 
-  static boolean containsRdn(X500Name name, Asn1Oid rdnType) {
-    List<RDN> rdns = name.getRDNs(rdnType);
-    return rdns != null && !rdns.isEmpty();
-  }
-
   static void addRequestedKeyusage(
-      Set<KeyUsage> usages, Map<Asn1Oid, Extension> requestedExtensions,
+      Set<KeyUsage> usages, Map<ExtensionID, ExtensionVariant> requestedExtensions,
       Set<KeySingleUsage> usageOccs) {
-    Extension extension = requestedExtensions.get(ExtensionOIDs.keyUsage);
+    ExtensionVariant extension = requestedExtensions.get(ExtensionID.keyUsage);
     if (extension == null) {
       return;
     }
 
-    org.xipki.asn1.x509.KeyUsage reqX509 = extension.getKeyUsage();
     for (KeySingleUsage k : usageOccs) {
-      if (k.isRequired()) {
-        continue;
-      }
-
-      if (reqX509.hasFlag(k.keyUsage().asn1())) {
+      if (!k.isRequired() && extension.hasKeyUsage(k.keyUsage())) {
         usages.add(k.keyUsage());
       }
     }
   } // method addRequestedKeyusage
 
   static void addRequestedExtKeyusage(
-      List<Asn1Oid> usages, Map<Asn1Oid, Extension> requestedExtensions,
+      List<ExtendedKeyUsageID> usages, Map<ExtensionID, ExtensionVariant> requestedExtensions,
       Set<ExtKeyUsageControl> usageOccs) {
-    Extension extension = requestedExtensions.get(ExtensionOIDs.extendedKeyUsage);
+    ExtensionVariant extension = requestedExtensions.get(ExtensionID.extendedKeyUsage);
     if (extension == null) {
       return;
     }
 
-    ExtendedKeyUsage reqKeyUsage = extension.getExtendedKeyUsage();
     for (ExtKeyUsageControl k : usageOccs) {
-      if (k.isRequired()) {
-        continue;
-      }
-
-      if (reqKeyUsage.hasKeyPurposeId(k.extKeyUsage())) {
+      if (!k.isRequired() && extension.hasExtKeyUsage(k.extKeyUsage())) {
         usages.add(k.extKeyUsage());
       }
     }
   } // method addRequestedExtKeyusage
 
-  static SubjectInfoAccessSyntax createSubjectInfoAccess(
-      Map<Asn1Oid, Extension> requestedExtensions,
-      Map<Asn1Oid, Set<GeneralNameTag>> modes)
+  static ExtensionValueVariant createSubjectInfoAccess(
+      CertFormat certFormat, Map<ExtensionID, ExtensionVariant> requestedExtensions,
+      Map<AccessMethodID, Set<GeneralNameTag>> modes)
       throws BadCertTemplateException {
     if (modes == null) {
       return null;
     }
 
-    Extension extn = requestedExtensions.get(ExtensionOIDs.subjectInfoAccess);
+    ExtensionVariant extn = requestedExtensions.get(ExtensionID.subjectInfoAccess);
     if (extn == null) {
       return null;
     }
 
-    SubjectInfoAccessSyntax sia = extn.getSubjectInfoAccess();
-    for (AccessDescription ad : sia) {
-      Asn1Oid accessMethod = ad.getAccessMethod();
-      Optional.ofNullable(modes.get(accessMethod)).orElseThrow(() ->
-          new BadCertTemplateException("subjectInfoAccess.accessMethod "
-              + accessMethod.getId() + " is not allowed"));
+    if (certFormat == CertFormat.C509) {
+      C509InfoAccess sia = (C509InfoAccess) extn.c509().value();
+      for (C509AccessDescription ad : sia.entries()) {
+        int accessMethod = ad.method();
+        checkAccessLocation(modes.get(AccessMethodID.ofId(accessMethod)),
+            ConstAccessMethod.describe(accessMethod),
+            GeneralNameVariant.ofC509(C509GeneralName.uri(ad.uri())));
+      }
+      return ExtensionValueVariant.ofC509(sia);
+    } else {
+      SubjectInfoAccessSyntax sia = extn.x509().getSubjectInfoAccess();
+      for (AccessDescription ad : sia) {
+        Asn1Oid accessMethod = ad.getAccessMethod();
+        checkAccessLocation(modes.get(AccessMethodID.ofOid(accessMethod)),
+            accessMethod.getId(), GeneralNameVariant.ofX509(ad.getAccessLocation()));
+      }
+
+      return ExtensionValueVariant.ofX509(sia.toAsn1Primitive());
+    }
+  }
+
+  private static void checkAccessLocation(
+      Set<GeneralNameTag> modes, String accessMethod, GeneralNameVariant accessLocation)
+      throws BadCertTemplateException {
+    if (modes == null) {
+      throw new BadCertTemplateException("subjectInfoAccess.accessMethod "
+          + accessMethod + " is not allowed");
     }
 
-    return sia;
+    try {
+      // throws an exception if the type of the name is not allowed
+      ProfileUtil.createGeneralName(accessLocation, modes);
+    } catch (BadCertTemplateException ex) {
+      throw new BadCertTemplateException("subjectInfoAccess.accessLocation of accessMethod "
+          + accessMethod + ": " + ex.getMessage(), ex);
+    }
   }
 
   static void addExtension(
-      ExtensionValues values, Asn1Oid extType,
-      ExtensionControl extControl, Asn1Encodable extValue) throws CertprofileException {
+      ExtensionValues values, ExtensionID extType,
+      ExtensionControl extControl, ExtensionValueVariant extValue) throws CertprofileException {
     if (extValue != null) {
-      values.addExtension(extType, ExtensionValue.build(extControl.isCritical(), extValue));
+      values.addExtension(extType, ExtensionValueBundle.build(extControl.isCritical(), extValue));
     } else if (extControl.isRequired()) {
-      String description = getExtensionIDDesc(extType);
-      if (description == null) {
-        description = extType.getId();
-      }
-      throw new CertprofileException("could not add required extension " + description);
+      throw new CertprofileException("could not add required extension " + extType);
     }
   } // method addExtension
 

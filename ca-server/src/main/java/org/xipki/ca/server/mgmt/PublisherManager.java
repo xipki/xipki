@@ -270,7 +270,7 @@ class PublisherManager {
       }
 
       ret = new IdentifiedCertPublisher(entry, publisher);
-      ret.initialize(manager.getDataSourceMap());
+      ret.initialize(manager.certFormat, manager.getDataSourceMap());
       return ret;
     } catch (GenerationException | CertPublisherException | RuntimeException ex) {
       String msg = "invalid configuration for the publisher " + entry.ident();

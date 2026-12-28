@@ -3,12 +3,13 @@
 
 package org.xipki.ca.api.mgmt.entry;
 
-import org.xipki.pkix.ca.CaUris;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.CtlogControl;
+import org.xipki.ca.api.mgmt.MtcControl;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.RevokeSuspendedControl;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonBuilder;
@@ -62,6 +63,11 @@ public class CaConfColumn implements JsonEncodable {
    * Certificate Transparency Log Control.
    */
   private CtlogControl ctlogControl;
+
+  /**
+   * Merkle Tree CA Control.
+   */
+  private MtcControl mtcControl;
 
   private RevokeSuspendedControl revokeSuspendedControl;
 
@@ -232,6 +238,14 @@ public class CaConfColumn implements JsonEncodable {
     this.ctlogControl = ctlogControl;
   }
 
+  public MtcControl mtcControl() {
+    return mtcControl;
+  }
+
+  public void setMtcControl(MtcControl mtcControl) {
+    this.mtcControl = mtcControl;
+  }
+
   public RevokeSuspendedControl revokeSuspendedControl() {
     return revokeSuspendedControl;
   }
@@ -289,6 +303,11 @@ public class CaConfColumn implements JsonEncodable {
     confPairs = ConfPairs.parse(json.getMap("ctlogControl"));
     if (confPairs != null) {
       ret.setCtlogControl(new CtlogControl(confPairs));
+    }
+
+    confPairs = ConfPairs.parse(json.getMap("mtcControl"));
+    if (confPairs != null) {
+      ret.setMtcControl(new MtcControl(confPairs));
     }
 
     confPairs = ConfPairs.parse(json.getMap("revokeSuspendedControl"));
@@ -356,6 +375,7 @@ public class CaConfColumn implements JsonEncodable {
     baseCaInfo.setValidityMode(validityMode == null ? ValidityMode.STRICT : validityMode);
     baseCaInfo.setCrlControl(crlControl);
     baseCaInfo.setCtlogControl(ctlogControl);
+    baseCaInfo.setMtcControl(mtcControl);
     baseCaInfo.setExtraControl(extraControl);
     baseCaInfo.setRevokeSuspendedControl(revokeSuspendedControl);
   }
@@ -384,6 +404,7 @@ public class CaConfColumn implements JsonEncodable {
 
     cc.setPermissions(baseCaInfo.permissions());
     cc.setCtlogControl(baseCaInfo.ctlogControl());
+    cc.setMtcControl(baseCaInfo.mtcControl());
     cc.setCrlControl(baseCaInfo.crlControl());
     cc.setRevokeSuspendedControl(baseCaInfo.revokeSuspendedControl());
     cc.setExtraControl(baseCaInfo.extraControl());
@@ -414,6 +435,7 @@ public class CaConfColumn implements JsonEncodable {
         .put("extraControl",        extraControl)
         .put("crlControl",          crlControl)
         .put("ctlogControl",        ctlogControl)
+        .put("mtcControl",          mtcControl)
         .put("revokeSuspendedControl", revokeSuspendedControl)
         .put("permissions",         permissions.value());
 

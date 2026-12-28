@@ -5,7 +5,6 @@ package org.xipki.ca.server.mgmt;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.ca.api.kpgen.KeypairGenerator;
 import org.xipki.ca.api.kpgen.KeypairGeneratorFactory;
 import org.xipki.ca.api.mgmt.*;
@@ -21,32 +20,30 @@ import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.ctrl.KeypairGenControl;
 import org.xipki.ca.sdk.CaIdentifierRequest;
 import org.xipki.ca.sdk.CertprofileInfoResponse;
-import org.xipki.ca.sdk.NameType;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.*;
 import org.xipki.ca.server.db.DbCaConfStore;
 import org.xipki.ca.server.db.DbCertStore;
+import org.xipki.ca.server.mtc.MtcLog;
+import org.xipki.ca.server.mtc.MtcStore;
 import org.xipki.codec.Hex;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceConf;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceMap;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.cert.CertFormat;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.KeyCertBytesPair;
 import org.xipki.pkix.cert.NameVariant;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
 import org.xipki.pkix.pkcs11.P11CryptServiceFactory;
 import org.xipki.util.audit.AuditLevel;
 import org.xipki.util.audit.AuditStatus;
@@ -138,6 +135,8 @@ public class CaManagerImpl implements CaManager, Closeable {
 
   private static final Logger LOG = LoggerFactory.getLogger(CaManagerImpl.class);
 
+  static final String DBSCHEMA_CERTFORMAT = "CERTFORMAT";
+
   private static final String EVENT_LOCK = "LOCK";
 
   private static final String EVENT_CACHANGE = "CA_CHANGE";
@@ -175,6 +174,8 @@ public class CaManagerImpl implements CaManager, Closeable {
   final Map<String, Integer> caAliases = new ConcurrentHashMap<>();
 
   final Map<String, Ca> cas = new ConcurrentHashMap<>();
+
+  CertFormat certFormat;
 
   RequestorInfo byCaRequestor;
 
@@ -469,6 +470,18 @@ public class CaManagerImpl implements CaManager, Closeable {
       LOG.info("dbSchemaVersion: {}", caConfStore.getDbSchemaVersion());
     }
 
+    certFormat = caServerConf.certFormat();
+    LOG.info("ca.certFormat: {}", certFormat);
+    assertCertFormat(caConfStore.getCertFormat(), "CA configuration");
+    if (caConfStore.needsCertStore()) {
+      try {
+        assertCertFormat(CaUtil.checkCertFormat(certstoreDatasource.getDbSchema(null),
+            "CA database"), "CA database");
+      } catch (DataAccessException ex) {
+        throw new CaMgmtException("error reading DBSCHEMA of the CA database", ex);
+      }
+    }
+
     // 2010-01-01T00:00:00.000 UTC
     final long epochSecond = ZonedDateTime.of(2010, 1, 1, 0, 0, 0, 0,
         ZoneOffset.UTC).toEpochSecond();
@@ -583,7 +596,7 @@ public class CaManagerImpl implements CaManager, Closeable {
    * Returns the base directory, against which relative paths in the configuration are resolved.
    * @return the base directory, may be {@code null}.
    */
-  String basedir() {
+  public String basedir() {
     return basedir;
   }
 
@@ -684,6 +697,73 @@ public class CaManagerImpl implements CaManager, Closeable {
   } // method reset
 
   @Override
+  public String getMtcInfo(String caName) throws CaMgmtException {
+    return getMtcLog(caName).info();
+  }
+
+  @Override
+  public String checkMtcLog(String caName, boolean repair) throws CaMgmtException {
+    if (repair) {
+      assertMasterMode();
+    }
+
+    try {
+      return getMtcLog(caName).check(repair);
+    } catch (DataAccessException ex) {
+      throw new CaMgmtException(ex);
+    }
+  }
+
+  @Override
+  public int startNewMtcLog(String caName) throws CaMgmtException {
+    assertMasterMode();
+    caName = Args.toNonBlankLower(caName, "caName");
+    try {
+      if (cas.containsKey(caName)) {
+        return getMtcLog(caName).startNewLog();
+      }
+
+      // the CA could not be started, e.g. because its log is not consistent with the
+      // latest checkpoint: start the new log in the database and restart the CA.
+      CaInfo caInfo = caInfos.get(caName);
+      MtcControl control = caInfo == null ? null : caInfo.mtcControl();
+      if (control == null) {
+        throw new CaMgmtException("CA " + caName + " is not a Merkle Tree CA");
+      }
+
+      DataSourceWrapper ds = getMtcDataSource(control.datasource());
+      if (ds == null) {
+        throw new CaMgmtException("MTC datasource " + control.datasource() + " is not configured");
+      }
+
+      int logNumber = MtcLog.createNextLog(control.caId(), new MtcStore(ds));
+      ca2Manager.restartCa(caName);
+      return logNumber;
+    } catch (DataAccessException ex) {
+      throw new CaMgmtException(ex);
+    } catch (IllegalStateException ex) {
+      // e.g. the log is written by another CA instance
+      throw new CaMgmtException(ex.getMessage(), ex);
+    }
+  }
+
+  private MtcLog getMtcLog(String caName) throws CaMgmtException {
+    caName = Args.toNonBlankLower(caName, "caName");
+    Ca ca = cas.get(caName);
+    if (ca == null) {
+      throw new CaMgmtException("CA " + caName + " is not active");
+    }
+
+    MtcLog log = ca.mtcLog();
+    if (log == null) {
+      throw new CaMgmtException(ca.caInfo().mtcControl() == null
+          ? "CA " + caName + " is not a Merkle Tree CA"
+          : "the log of the Merkle Tree CA " + caName + " is only available in master mode");
+    }
+    return log;
+  }
+
+  @Override
   public void restartCa(String name) throws CaMgmtException {
     ca2Manager.restartCa(name);
   }
@@ -735,14 +815,19 @@ public class CaManagerImpl implements CaManager, Closeable {
   }
 
   @Override
-  public Map<String, String> getDbSchemas() throws CaMgmtException {
+  public Map<String, String> getDbSchemas(boolean withReserved) throws CaMgmtException {
     Map<String, String> all = caConfStore.getDbSchemas();
+    if (withReserved) {
+      return new HashMap<>(all);
+    }
+
     Map<String, String> noReserved = new HashMap<>(all.size() * 5 / 4);
     for (Entry<String, String> entry : all.entrySet()) {
       switch (entry.getKey()) {
         case "VERSION":
         case "VENDOR":
         case "X500NAME_MAXLEN":
+        case DBSCHEMA_CERTFORMAT:
           break;
         default:
           noReserved.put(entry.getKey(), entry.getValue());
@@ -752,7 +837,8 @@ public class CaManagerImpl implements CaManager, Closeable {
   }
 
   private static void checkModificationOfDbSchema(String name) throws CaMgmtException {
-    if (StringUtil.orEqualsIgnoreCase(name, "VERSION", "VENDOR", "X500NAME_MAXLEN")) {
+    if (StringUtil.orEqualsIgnoreCase(
+        name, "VERSION", "VENDOR", "X500NAME_MAXLEN", DBSCHEMA_CERTFORMAT)) {
       throw new CaMgmtException("modification of reserved DBSCHEMA " + name + " is not allowed");
     }
   }
@@ -986,9 +1072,17 @@ public class CaManagerImpl implements CaManager, Closeable {
     return (caInfo == null) ? null : caInfo.caEntry();
   }
 
+  private void assertCertFormat(CertFormat actual, String source) throws CaMgmtException {
+    if (actual != certFormat) {
+      throw new CaMgmtException("the " + source + " has the certificate format " + actual
+          + " (entry CERTFORMAT of the DBSCHEMA), but the CA server is configured with certFormat "
+          + certFormat);
+    }
+  }
+
   @Override
-  public CertFormat getCertFormat(String caName) throws CaMgmtException {
-    return CertFormat.X509;
+  public CertFormat getCertFormat() throws CaMgmtException {
+    return certFormat;
   }
 
   @Override
@@ -999,11 +1093,9 @@ public class CaManagerImpl implements CaManager, Closeable {
     }
 
     List<CertVariant> ret = new LinkedList<>();
-    ret.add(CertVariant.ofX509(caInfo.cert()));
+    ret.add(caInfo.cert());
     if (caInfo.certchain() != null) {
-      for (X509Cert m : caInfo.certchain()) {
-        ret.add(CertVariant.ofX509(m));
-      }
+      ret.addAll(caInfo.certchain());
     }
     return ret;
   }
@@ -1312,6 +1404,21 @@ public class CaManagerImpl implements CaManager, Closeable {
     return new MyDataSourceMap(allDataSources);
   }
 
+  /**
+   * Returns the datasource of the MTC database of a Merkle Tree CA.
+   * @param name name of the datasource.
+   * @return the datasource, or {@code null} if not configured.
+   */
+  public DataSourceWrapper getMtcDataSource(String name) {
+    if (allDataSources == null || name == null
+        || "ca".equalsIgnoreCase(name) || "caconf".equalsIgnoreCase(name)) {
+      return null;
+    }
+
+    DataSourceWrapper ds = allDataSources.get(name);
+    return ds != null ? ds : allDataSources.get(name.toLowerCase());
+  }
+
   @Override
   public void revokeCertificate(String caName, BigInteger serialNumber,
                                 CrlReason reason, Instant invalidityTime)
@@ -1333,18 +1440,16 @@ public class CaManagerImpl implements CaManager, Closeable {
   public CertVariant generateCertificate(
       String caName, String profileName, byte[] encodedCsr, Instant notBefore, Instant notAfter)
       throws CaMgmtException {
-    X509Cert cert = ca2Manager.generateCertificate(
+    return ca2Manager.generateCertificate(
         caName, profileName, encodedCsr, notBefore, notAfter);
-    return cert == null ? null : CertVariant.ofX509(cert);
   }
 
   @Override
   public CertVariant generateCrossCertificate(
       String caName, String profileName, byte[] encodedCsr,
       byte[] encodedTargetCert, Instant notBefore, Instant notAfter) throws CaMgmtException {
-    X509Cert cert = ca2Manager.generateCrossCertificate(caName, profileName,
+    return ca2Manager.generateCrossCertificate(caName, profileName,
         encodedCsr, encodedTargetCert, notBefore, notAfter);
-    return cert == null ? null : CertVariant.ofX509(cert);
   }
 
   @Override
@@ -1374,11 +1479,10 @@ public class CaManagerImpl implements CaManager, Closeable {
 
   @Override
   public CertVariant generateRootCa(
-      CaEntry caEntry, String profileName, String subject,
+      CaEntry caEntry, String profileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter) throws CaMgmtException {
-    X509Cert cert = ca2Manager.generateRootCa(caEntry, profileName, subject,
+    return ca2Manager.generateRootCa(caEntry, profileName, subject, subjectAltNames,
         serialNumber, notBefore, notAfter, certstore);
-    return cert == null ? null : CertVariant.ofX509(cert);
   }
 
   void assertMasterMode() throws CaMgmtException {
@@ -1417,20 +1521,17 @@ public class CaManagerImpl implements CaManager, Closeable {
 
   @Override
   public CrlVariant generateCrlOnDemand(String caName) throws CaMgmtException {
-    X509Crl crl = ca2Manager.generateCrlOnDemand(caName);
-    return CrlVariant.ofX509(crl);
+    return ca2Manager.generateCrlOnDemand(caName);
   }
 
   @Override
   public CrlVariant getCrl(String caName, long crlNumber) throws CaMgmtException {
-    X509Crl crl = ca2Manager.getCrl(caName, crlNumber);
-    return CrlVariant.ofX509(crl);
+    return ca2Manager.getCrl(caName, crlNumber);
   }
 
   @Override
   public CrlVariant getCurrentCrl(String caName) throws CaMgmtException {
-    X509Crl crl = ca2Manager.getCurrentCrl(caName);
-    return CrlVariant.ofX509(crl);
+    return ca2Manager.getCurrentCrl(caName);
   }
 
   @Override
@@ -1442,16 +1543,15 @@ public class CaManagerImpl implements CaManager, Closeable {
   @Override
   public CertWithRevocationInfo getCert(NameVariant issuer, BigInteger serialNumber)
       throws CaMgmtException {
-    return ca2Manager.getCert(issuer.x509Name(), serialNumber);
+    return ca2Manager.getCert(issuer, serialNumber);
   }
 
   @Override
   public List<CertListInfo> listCertificates(
-      String caName, NameVariant subjectPattern, Instant validFrom,
+      String caName, String subjectPattern, Instant validFrom,
       Instant validTo, CertListOrderBy orderBy, int numEntries) throws CaMgmtException {
     // subjectPattern is optional: null matches all subjects
-    return ca2Manager.listCertificates(caName,
-        subjectPattern == null ? null : subjectPattern.x509Name(),
+    return ca2Manager.listCertificates(caName, subjectPattern,
         validFrom, validTo, orderBy, numEntries);
   }
 
@@ -1479,27 +1579,19 @@ public class CaManagerImpl implements CaManager, Closeable {
   }
 
   public Ca getCa(CaIdentifierRequest req) {
-    NameType issuer = req.issuer();
-    X500Name x500Issuer = null;
-    if (issuer != null) {
-      try {
-        x500Issuer = issuer.toX500Name();
-      } catch (CodecException e) {
-        return null;
-      }
-    }
+    NameVariant issuer = req.issuer() == null ? null : req.issuer().name();
 
     byte[] authorityKeyId = req.authorityKeyIdentifier();
     byte[] issuerCertSha1Fp = req.issuerCertSha1Fp();
 
-    if (x500Issuer == null && authorityKeyId == null && issuerCertSha1Fp == null) {
+    if (issuer == null && authorityKeyId == null && issuerCertSha1Fp == null) {
       return null;
     }
 
     for (Map.Entry<String, Ca> entry : cas.entrySet()) {
       Ca ca = entry.getValue();
-      if (x500Issuer != null) {
-        if (!x500Issuer.equals(ca.caCert().subject())) {
+      if (issuer != null) {
+        if (!issuer.equals(ca.caCert().subject())) {
           continue;
         }
       }

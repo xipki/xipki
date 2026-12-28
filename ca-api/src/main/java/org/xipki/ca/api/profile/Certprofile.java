@@ -3,21 +3,19 @@
 
 package org.xipki.ca.api.profile;
 
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificatePolicies;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.pkix.ca.BadCertTemplateException;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.PublicCaInfo;
 import org.xipki.ca.api.profile.ctrl.*;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.ca.X509PublicCaInfo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.CertificatePoliciesVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.AccessMethodID;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.cert.id.GeneralNameTag;
 import org.xipki.util.conf.Validity;
 
 import java.time.Instant;
@@ -35,6 +33,8 @@ public abstract class Certprofile {
   protected Certprofile() {
   }
 
+  public abstract CertFormat certFormat();
+
   public ValidityMode notAfterMode() {
     return ValidityMode.BY_CA;
   }
@@ -50,14 +50,14 @@ public abstract class Certprofile {
    */
   public abstract SubjectControl subjectControl();
 
-  protected abstract void verifySubjectDnOccurrence(X500Name requestedSubject)
+  protected abstract void verifySubjectDnOccurrence(NameVariant requestedSubject)
       throws BadCertTemplateException;
 
   public AuthorityInfoAccessControl aiaControl() {
     return null;
   }
 
-  public abstract CertificatePolicies certificatePolicies();
+  public abstract CertificatePoliciesVariant certificatePolicies();
 
   public abstract Set<GeneralNameTag> subjectAltNameModes();
 
@@ -65,7 +65,7 @@ public abstract class Certprofile {
     return null;
   }
 
-  public Map<Asn1Oid, Set<GeneralNameTag>> subjectInfoAccessModes() {
+  public Map<AccessMethodID, Set<GeneralNameTag>> subjectInfoAccessModes() {
     return null;
   }
 
@@ -79,7 +79,8 @@ public abstract class Certprofile {
    * @throws CertprofileException
    *         if error during the initialization occurs.
    */
-  public abstract void initialize(String data) throws CertprofileException;
+  public abstract void initialize(CertFormat certFormat, String data)
+      throws CertprofileException;
 
   public abstract CertLevel certLevel();
 
@@ -138,16 +139,11 @@ public abstract class Certprofile {
    * @throws BadCertTemplateException
    *         if the publicKey does not have correct format or is not permitted.
    */
-  public SubjectPublicKeyInfo checkPublicKey(SubjectPublicKeyInfo publicKey)
+  public SubjectPublicKeyInfoVariant checkPublicKey(SubjectPublicKeyInfoVariant publicKey)
       throws BadCertTemplateException {
     Args.notNull(publicKey, "publicKey");
 
-    KeySpec keySpec = null;
-    try {
-      keySpec = KeySpec.ofPublicKey(publicKey);
-    } catch (CodecException e) {
-      throw new BadCertTemplateException("malformed public key", e);
-    }
+    KeySpec keySpec = publicKey.keySpec();
     if (keySpec == null) {
       throw new BadCertTemplateException("unknown type of subject public key");
     }
@@ -168,10 +164,8 @@ public abstract class Certprofile {
    * @return the granted subject
    * @throws BadCertTemplateException
    *         if the subject is not permitted.
-   * @throws CertprofileException
-   *         if error occurs.
    */
-  public SubjectInfo subject(X500Name requestedSubject) throws BadCertTemplateException {
+  public SubjectInfo subject(NameVariant requestedSubject) throws BadCertTemplateException {
     Args.notNull(requestedSubject, "requestedSubject");
     verifySubjectDnOccurrence(requestedSubject);
 
@@ -206,10 +200,10 @@ public abstract class Certprofile {
    *         if error occurs.
    */
   public abstract ExtensionValues getExtensions(
-      List<Asn1Oid> extensionsToProcess,
-      X500Name requestedSubject, X500Name grantedSubject,
-      Map<Asn1Oid, Extension> requestedExtensions,
-      Instant notBefore, Instant notAfter, X509PublicCaInfo caInfo)
+      List<ExtensionID> extensionsToProcess,
+      NameVariant requestedSubject, NameVariant grantedSubject,
+      Map<ExtensionID, ExtensionVariant> requestedExtensions,
+      Instant notBefore, Instant notAfter, PublicCaInfo caInfo)
       throws CertprofileException, BadCertTemplateException;
 
   /**
@@ -222,17 +216,15 @@ public abstract class Certprofile {
     return 0;
   }
 
-  public byte[] subjectKeyIdentifier(SubjectPublicKeyInfo subjectPublicKeyInfo) {
-    SubjectKeyIdentifierControl control = subjectKeyIdentifierControl();
+  public byte[] subjectKeyIdentifier(SubjectPublicKeyInfoVariant subjectPublicKeyInfo) {
+    SubjectKeyIdControl control = subjectKeyIdentifierControl();
     if (control == null) {
-      control = new SubjectKeyIdentifierControl();
+      control = new SubjectKeyIdControl();
     }
-
-    byte[] keyData = subjectPublicKeyInfo.subjectPublicKey();
-    return control.computeKeyIdentifier(keyData);
+    return control.computeKeyIdentifier(subjectPublicKeyInfo);
   }
 
-  protected SubjectKeyIdentifierControl subjectKeyIdentifierControl() {
+  protected SubjectKeyIdControl subjectKeyIdentifierControl() {
     return null;
   }
 

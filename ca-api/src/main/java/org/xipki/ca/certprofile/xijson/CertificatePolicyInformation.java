@@ -3,8 +3,8 @@
 
 package org.xipki.ca.certprofile.xijson;
 
-import org.xipki.ca.api.profile.id.CertificatePolicyID;
 import org.xipki.codec.util.Args;
+import org.xipki.pkix.cert.id.CertificatePolicyID;
 import org.xipki.util.misc.CollectionUtil;
 
 import java.util.List;

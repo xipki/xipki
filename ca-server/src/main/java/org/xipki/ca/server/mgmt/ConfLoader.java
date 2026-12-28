@@ -87,9 +87,18 @@ class ConfLoader {
     // DBSCHEMA
     Set<String> dbSchemaNames = conf.getDbSchemaNames();
     if (dbSchemaNames != null && !dbSchemaNames.isEmpty()) {
-      Map<String, String> currentDbSchemas = manager.getDbSchemas();
+      Map<String, String> currentDbSchemas = manager.getDbSchemas(false);
       for (String dbSchemaName : conf.getDbSchemaNames()) {
         String value = conf.getDbSchema(dbSchemaName);
+        if (CaManagerImpl.DBSCHEMA_CERTFORMAT.equalsIgnoreCase(dbSchemaName)) {
+          // reserved: is not changed, but must be the one of this CA
+          if (!manager.getCertFormat().name().equalsIgnoreCase(value)) {
+            throw new CaMgmtException("the CA configuration has the certificate format " + value
+                + ", but this CA uses " + manager.getCertFormat());
+          }
+          continue;
+        }
+
         if (!value.equals(currentDbSchemas.get(dbSchemaName))) {
           manager.addDbSchema(dbSchemaName, conf.getDbSchema(dbSchemaName));
         }
@@ -246,7 +255,8 @@ class ConfLoader {
         } else {
           if (genSelfIssued != null) {
             manager.generateRootCa(caEntry, genSelfIssued.profile(), genSelfIssued.subject(),
-                genSelfIssued.serialNumber(), genSelfIssued.notBefore(), genSelfIssued.notAfter());
+                genSelfIssued.subjectAltNames(), genSelfIssued.serialNumber(),
+                genSelfIssued.notBefore(), genSelfIssued.notAfter());
             LOG.info("generated root CA {}", caName);
           } else {
             try {
@@ -371,7 +381,10 @@ class ConfLoader {
       zipStream.setLevel(Deflater.BEST_SPEED);
 
       // DBSchema
-      root.setDbSchemas(manager.getDbSchemas());
+      Map<String, String> dbSchemas = manager.getDbSchemas(false);
+      // required if the exported configuration is used as file based CA configuration
+      dbSchemas.put(CaManagerImpl.DBSCHEMA_CERTFORMAT, manager.getCertFormat().name());
+      root.setDbSchemas(dbSchemas);
 
       // cas
       if (CollectionUtil.isNotEmpty(caNames)) {

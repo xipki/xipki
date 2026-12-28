@@ -5,8 +5,8 @@ package org.xipki.ca.api.mgmt.entry;
 
 import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaStatus;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
@@ -36,6 +36,8 @@ public class ChangeCaEntry extends MgmtEntry {
   private String crlControl;
 
   private String ctlogControl;
+
+  private String mtcControl;
 
   private String revokeSuspendedControl;
 
@@ -121,6 +123,14 @@ public class ChangeCaEntry extends MgmtEntry {
 
   public void setCtlogControl(String ctlogControl) {
     this.ctlogControl = ctlogControl;
+  }
+
+  public String mtcControl() {
+    return mtcControl;
+  }
+
+  public void setMtcControl(String mtcControl) {
+    this.mtcControl = mtcControl;
   }
 
   public String revokeSuspendedControl() {
@@ -257,6 +267,7 @@ public class ChangeCaEntry extends MgmtEntry {
         .put("signerConf",    signerConf)
         .put("crlControl",    crlControl)
         .put("ctlogControl",  ctlogControl)
+        .put("mtcControl",    mtcControl)
         .put("revokeSuspendedControl", revokeSuspendedControl)
         .put("crlSignerName", crlSignerName)
         .putStrings("keypairGenNames", keypairGenNames)
@@ -286,6 +297,7 @@ public class ChangeCaEntry extends MgmtEntry {
     ret.setSignerConf(json.getString("signerConf"));
     ret.setCrlControl(json.getString("crlControl"));
     ret.setCtlogControl(json.getString("ctlogControl"));
+    ret.setMtcControl(json.getString("mtcControl"));
     ret.setRevokeSuspendedControl(json.getString("revokeSuspendedControl"));
     ret.setCrlSignerName(json.getString("crlSignerName"));
     ret.setKeypairGenNames(json.getStringList("keypairGenNames"));

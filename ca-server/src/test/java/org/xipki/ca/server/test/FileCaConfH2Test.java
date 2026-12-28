@@ -3,10 +3,10 @@
 
 package org.xipki.ca.server.test;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CaSystemStatus;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
@@ -20,10 +20,10 @@ import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.misc.NameId;
 
 import java.io.InputStream;
@@ -42,7 +42,11 @@ import java.util.zip.ZipInputStream;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class FileCaConfH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -54,9 +58,14 @@ public class FileCaConfH2Test {
 
   private static BigInteger revoked;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv();
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat);
     CaManagerImpl caManager = env.caManager();
     good = issue(caManager, "file-good.example.org");
     revoked = issue(caManager, "file-revoked.example.org");
@@ -71,7 +80,8 @@ public class FileCaConfH2Test {
 
     // shard id 1: another instance on the same certificate store
     Path serverConf = env.workDir().resolve("ca-file.json");
-    Files.writeString(serverConf, "{\"master\": true, \"noLock\": true, \"shardId\": 1,\n"
+    Files.writeString(serverConf, "{\"certFormat\": \"" + certFormat + "\","
+        + " \"master\": true, \"noLock\": true, \"shardId\": 1,\n"
         + "  \"caConfFiles\": [\"" + jsonPath(confDir.resolve("caconf.json")) + "\"],\n"
         + "  \"datasources\": [{\"name\": \"ca\", \"conf\": {\"file\": \""
         + jsonPath(env.caDbConf()) + "\"}}],\n"
@@ -80,7 +90,7 @@ public class FileCaConfH2Test {
     fileCaManager = newManager(serverConf, "file-ca");
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (fileCaManager != null) {
       fileCaManager.close();
@@ -94,7 +104,7 @@ public class FileCaConfH2Test {
   public void caIsStartedFromTheFiles() {
     Assert.assertEquals(CaSystemStatus.STARTED_AS_MASTER, fileCaManager.getCaSystemStatus());
     Assert.assertTrue(fileCaManager.getSuccessfulCaNames().contains(CA));
-    Assert.assertEquals(CertVariant.ofX509(env.caCert()), fileCaManager.getCaCerts(CA).get(0));
+    Assert.assertEquals(env.caCertVariant(), fileCaManager.getCaCerts(CA).get(0));
     Assert.assertTrue(fileCaManager.getCertprofileNames().contains(CaH2TestEnv.PROFILE_TLS));
   }
 
@@ -129,7 +139,8 @@ public class FileCaConfH2Test {
       unzip(zip, confDir);
     }
     Path serverConf = env.workDir().resolve("ca-file-invalid.json");
-    Files.writeString(serverConf, "{\"master\": true, \"noLock\": true, \"shardId\": 2,\n"
+    Files.writeString(serverConf, "{\"certFormat\": \"" + format + "\","
+        + " \"master\": true, \"noLock\": true, \"shardId\": 2,\n"
         + "  \"caConfFiles\": [\"" + jsonPath(confDir.resolve("caconf.json")) + "\"],\n"
         + "  \"datasources\": [{\"name\": \"ca\", \"conf\": {\"file\": \""
         + jsonPath(env.caDbConf()) + "\"}}],\n"
@@ -157,7 +168,7 @@ public class FileCaConfH2Test {
   }
 
   private static BigInteger issue(CaManagerImpl caManager, String commonName) throws Exception {
-    X509Cert cert = X509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
+    CertVariant cert = CertUtil.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
         "CN=" + commonName + ",O=myorg,C=DE", null, null).cert());
     return cert.serialNumber();
   }
@@ -174,7 +185,12 @@ public class FileCaConfH2Test {
       JsonMap ca = (JsonMap) cas.getAt(i);
       ca.put("id", idNameMap.getCa(ca.getString("name")).id());
     }
-    Files.writeString(caconfFile, JsonBuilder.toPrettyJson(root));
+    // the value of CERTFORMAT is case-insensitive
+    String json = JsonBuilder.toPrettyJson(root);
+    String lower = json.replaceFirst("(\"CERTFORMAT\"\\s*:\\s*)\"X509\"", "$1\"x509\"")
+        .replaceFirst("(\"CERTFORMAT\"\\s*:\\s*)\"C509\"", "$1\"c509\"");
+    Assert.assertNotEquals(json, lower);
+    Files.writeString(caconfFile, lower);
   }
 
   private static void unzip(InputStream zipStream, Path dir) throws Exception {

@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.xipki.ca.api.mgmt.RequestorInfo;
 import org.xipki.ca.sdk.CaAuditConstants;
 import org.xipki.codec.util.Args;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
 import org.xipki.util.audit.AuditService;
@@ -32,7 +32,7 @@ public abstract class CaModule {
 
   protected final CaInfo caInfo;
 
-  protected final X509Cert caCert;
+  protected final CertVariant caCert;
 
   protected final List<byte[]> encodedCaCertChain;
 
@@ -43,7 +43,7 @@ public abstract class CaModule {
     this.encodedCaCertChain = new ArrayList<>(2);
     this.encodedCaCertChain.add(caCert.getEncoded());
     if (caInfo.certchain() != null) {
-      for (X509Cert c : caInfo.certchain()) {
+      for (CertVariant c : caInfo.certchain()) {
         this.encodedCaCertChain.add(c.getEncoded());
       }
     }
@@ -76,7 +76,7 @@ public abstract class CaModule {
     event.log(LOG);
   }
 
-  protected boolean verifySignature(X509Cert cert) {
+  protected boolean verifySignature(CertVariant cert) {
     try {
       Args.notNull(cert, "cert").verify(caCert.publicKey());
       return true;

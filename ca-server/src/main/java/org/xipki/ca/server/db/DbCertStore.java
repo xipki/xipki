@@ -5,18 +5,16 @@ package org.xipki.ca.server.db;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.RDN;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
+import org.xipki.ca.api.CertWithDbId;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
 import org.xipki.ca.api.mgmt.CertStatistics;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
-import org.xipki.pkix.ca.CertWithDbId;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.CaConfStore;
@@ -29,22 +27,27 @@ import org.xipki.codec.Hex;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.Pack;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.datasource.QueryExecutor;
 import org.xipki.datasource.ResultRow;
 import org.xipki.datasource.SqlUtil;
-import org.xipki.pkix.ca.X509CertificateInfo;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CrlEntryVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.RevokedCertificates;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.FpIdCalculator;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.LruCache;
 import org.xipki.util.misc.NameId;
@@ -60,6 +63,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
 import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
+import java.security.cert.CRLException;
 import java.security.cert.CertificateException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -95,6 +99,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   private final String sqlCertWithRevInfoBySubjectAndSan;
 
+  private final String sqlCertWithRevInfoBySubjectWithoutSan;
+
   private final String sqlCertIdByCaSn;
 
   private final String sqlCertInfo;
@@ -105,9 +111,14 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   private final String sqlCrlWithNo;
 
-  private final String sqlSelectUnrevokedSn100;
+  private final String sqlCrlWithType;
 
-  private final String sqlSelectUnrevokedSn;
+  private final String sqlCrlWithTypeAndNo;
+
+  private static final String SQL_PREFIX_UNREVOKED_SN =
+      "SN,LUPDATE FROM CERT WHERE CA_ID=? AND REV=0 AND SN";
+
+  private final String sqlSelectUnrevokedSn100;
 
   private final LruCache<Integer, String> cacheSqlExpiredSerials = new LruCache<>(5);
 
@@ -145,7 +156,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   private static final String SQL_MAX_FULL_CRLNO =
       "SELECT MAX(CRL_NO) FROM CRL WHERE CA_ID=? AND DELTACRL = 0";
 
-  private static final String SQL_MAX_THISUPDAATE_CRL =
+  private static final String SQL_MAX_THISUPDATE_CRL =
       "SELECT MAX(THISUPDATE) FROM CRL WHERE CA_ID=? AND DELTACRL=?";
 
   private final String SQL_ADD_CRL;
@@ -155,6 +166,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   private final int caConfDbSchemaVersion;
 
   private final int maxX500nameLen;
+
+  private final CertFormat certFormat;
 
   private final String keypairEncAlg = "AES/GCM/NoPadding";
 
@@ -175,11 +188,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
     this.caConfStore = Args.notNull(caConfStore, "caConfStore");
 
-    String error = CaUtil.checkCertFormat(datasource.getDbSchema(null),
+    this.certFormat = CaUtil.checkCertFormat(datasource.getDbSchema(null),
         "CA database " + datasource.name());
-    if (error != null) {
-      throw new CaMgmtException(error);
-    }
 
     Map<String, String> caConfDbSchemaInfo = caConfStore.getDbSchemas();
     String vendor = caConfStore.getDbSchemas().get("VENDOR");
@@ -196,7 +206,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     this.maxX500nameLen = str == null ? 350 : Integer.parseInt(str);
 
     String addCertSql = "ID,LUPDATE,SN,SUBJECT,FP_S,FP_RS,FP_SAN,NBEFORE,NAFTER,REV," +
-        "PID,CA_ID,RID,EE,TID,SHA1,REQ_SUBJECT,CRL_SCOPE,CERT,PRIVATE_KEY";
+        "RT,RIT,RR,PID,CA_ID,RID,EE,TID,SHA1,REQ_SUBJECT,CRL_SCOPE,CERT,PRIVATE_KEY";
     this.SQL_ADD_CERT = SqlUtil.buildInsertSql("CERT", addCertSql);
 
     this.SQL_ADD_CRL = SqlUtil.buildInsertSql("CRL",
@@ -214,6 +224,10 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     this.sqlCertWithRevInfoBySubjectAndSan = buildSelectFirstSql("NBEFORE DESC",
         "ID,NBEFORE,REV,RR,RT,RIT,PID,CERT FROM CERT WHERE CA_ID=? AND FP_S=? AND FP_SAN=?");
 
+    // FP_SAN is NULL if the certificate has no SubjectAltName: "FP_SAN=?" never matches NULL
+    this.sqlCertWithRevInfoBySubjectWithoutSan = buildSelectFirstSql("NBEFORE DESC",
+        "ID,NBEFORE,REV,RR,RT,RIT,PID,CERT FROM CERT WHERE CA_ID=? AND FP_S=? AND FP_SAN IS NULL");
+
     this.sqlCertIdByCaSn = buildSelectFirstSql("ID FROM CERT WHERE CA_ID=? AND SN=?");
 
     this.sqlCertInfo = buildSelectFirstSql(
@@ -229,12 +243,14 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     this.sqlCrlWithNo = buildSelectFirstSql("THISUPDATE DESC",
         "THISUPDATE,CRL FROM CRL WHERE CA_ID=? AND CRL_NO=?");
 
-    // serial numbers are unique only within one CA
-    this.sqlSelectUnrevokedSn = buildSelectFirstSql(
-        "LUPDATE FROM CERT WHERE CA_ID=? AND REV=0 AND SN=?");
+    this.sqlCrlWithType = buildSelectFirstSql("THISUPDATE DESC,CRL_NO DESC",
+        "THISUPDATE,CRL FROM CRL WHERE CA_ID=? AND DELTACRL=?");
 
-    final String prefix = "SN,LUPDATE FROM CERT WHERE CA_ID=? AND REV=0 AND SN";
-    this.sqlSelectUnrevokedSn100 = buildArraySql(datasource, prefix, 100);
+    this.sqlCrlWithTypeAndNo = buildSelectFirstSql("THISUPDATE DESC",
+        "THISUPDATE,CRL FROM CRL WHERE CA_ID=? AND DELTACRL=? AND CRL_NO=?");
+
+    // serial numbers are unique only within one CA
+    this.sqlSelectUnrevokedSn100 = buildArraySql(datasource, SQL_PREFIX_UNREVOKED_SN, 100);
     this.earliestNotBefore = datasource.getMin(null, "CERT", "NBEFORE");
   } // constructor
 
@@ -299,7 +315,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   } // method addRequestor
 
   @Override
-  public void addCa(NameId ident, X509Cert caCert, CertRevocationInfo caRevInfo)
+  public void addCa(NameId ident, CertVariant caCert, CertRevocationInfo caRevInfo)
       throws CaMgmtException {
     Args.notNull(ident, "ident");
     Args.notNull(caCert, "caCert");
@@ -315,15 +331,32 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
       if (Arrays.equals(existingCert, caCert.getEncoded())) {
         return;
-      } else {
+      }
+
+      // The certificate of a CA can only be changed while the CA has issued no certificates,
+      // and the caconf is the leading database: an interrupted change of the certificate is
+      // completed here.
+      long numCerts;
+      try {
+        numCerts = getCountOfCerts(ident, false);
+      } catch (OperationException ex) {
+        throw new CaMgmtException(ex);
+      }
+
+      if (numCerts > 0) {
         throw new CaMgmtException("an entry in table CA with ID=" +
             ident.id() + " exists, but the certificate differs");
       }
+
+      LOG.warn("the certificate of CA {} in the certstore differs from the one in the caconf, "
+          + "the CA has no certificates: replace it by the one in the caconf", ident);
+      changeCaCert(ident, caCert);
+      return;
     }
 
     int num;
     try {
-      String subjectText = X509Util.cutText(caCert.subjectText(), maxX500nameLen);
+      String subjectText = CertUtil.cutText(caCert.subjectText(), maxX500nameLen);
       String sql = SqlUtil.buildInsertSql("CA", "ID,NAME,REV_INFO,SUBJECT,CERT");
       String caRevInfoStr = (caRevInfo == null) ? null : caRevInfo.encode();
       num = execUpdatePrepStmt0(sql, col2Int(ident.id()),
@@ -335,6 +368,27 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
     if (num == 0) {
       throw new CaMgmtException("could not add CA " + ident);
+    }
+  }
+
+  @Override
+  public void changeCaCert(NameId ident, CertVariant caCert) throws CaMgmtException {
+    Args.notNull(ident, "ident");
+    Args.notNull(caCert, "caCert");
+
+    int num;
+    try {
+      num = execUpdatePrepStmt0("UPDATE CA SET SUBJECT=?,CERT=? WHERE ID=?",
+          col2Str(CertUtil.cutText(caCert.subjectText(), maxX500nameLen)),
+          col2Str(Base64.encodeToString(caCert.getEncoded())), col2Int(ident.id()));
+    } catch (OperationException ex) {
+      throw new CaMgmtException(ex);
+    }
+
+    if (num == 0) {
+      // no entry: the CA is added with the new certificate at its start
+      LOG.info("CA {} is not in the certstore yet, the certificate is stored at its start",
+          ident);
     }
   }
 
@@ -381,7 +435,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   }
 
   @Override
-  public boolean addCert(X509CertificateInfo certInfo, boolean saveKeypair) {
+  public boolean addCert(ExtendedCertInfo certInfo, boolean saveKeypair) {
     if (saveKeypair && certInfo.privateKey() != null) {
       if (keypairEncKey == null) {
         LOG.error("no keypair encryption key is configured");
@@ -398,7 +452,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
       String privateKeyInfo = null;
       CertWithDbId cert = certInfo.cert();
       String tid = certInfo.transactionId();
-      X500Name reqSubject = certInfo.requestedSubject();
+      NameVariant reqSubject = certInfo.requestedSubject();
 
       final long certId = idGenerator.nextId();
       if (saveKeypair && certInfo.privateKey() != null) {
@@ -417,30 +471,36 @@ public class DbCertStore extends QueryExecutor implements CertStore {
             Base64.encodeToString(nonce) + ":" + Base64.encodeToString(encrypted);
       }
 
-      String subjectText = X509Util.cutText(cert.x509Cert().subjectText(), maxX500nameLen);
-      long fpSubject = X509Util.fpCanonicalizedName(cert.x509Cert().subject());
+      String subjectText = CertUtil.cutText(cert.subjectText(), maxX500nameLen);
+      long fpSubject = cert.cert().subject().fpCanonicalizedName();
 
-      Extension extn = cert.x509Cert().getCert().getExtension(ExtensionOIDs.subjectAlternativeName);
-      Long fpSan = extn == null ? null : FpIdCalculator.hash(extn.extnValue());
+      ExtensionVariant extn = cert.cert().getExtension(ExtensionID.subjectAlternativeName);
+      Long fpSan = null;
+      if (extn != null) {
+        fpSan = FpIdCalculator.hash(extn.encodedValue());
+      }
 
       String reqSubjectText = null;
       Long fpReqSubject = null;
       if (reqSubject != null) {
-        fpReqSubject = X509Util.fpCanonicalizedName(reqSubject);
+        fpReqSubject = reqSubject.fpCanonicalizedName();
         if (fpSubject == fpReqSubject) {
           fpReqSubject = null;
         } else {
-          reqSubjectText = X509Util.cutX500Name(CaUtil.sortName(reqSubject), maxX500nameLen);
+          reqSubjectText = CaUtil.sortName(reqSubject).cutNameText(maxX500nameLen);
         }
       }
 
       encodedCert = cert.getEncodedCert();
       String b64FpCert = HashAlgo.SHA1.base64Hash(encodedCert);
 
-      X509Cert cert0 = cert.x509Cert();
+      CertVariant cert0 = cert.cert();
       boolean isEeCert = cert0.basicConstraints() == -1;
 
-      List<SqlColumn2> columns = new ArrayList<>(20);
+      CertRevocationInfo revInfo = certInfo.revocationInfo();
+      Instant invTime = (revInfo == null) ? null : revInfo.invalidityTime();
+
+      List<SqlColumn2> columns = new ArrayList<>(23);
 
       columns.add(col2Long(certId));
       // currentTimeSeconds
@@ -454,7 +514,11 @@ public class DbCertStore extends QueryExecutor implements CertStore {
       columns.add(col2Long(cert0.notBefore().getEpochSecond()));
       // notAfterSeconds
       columns.add(col2Long(cert0.notAfter().getEpochSecond()));
-      columns.add(col2Bool(false));
+      columns.add(col2Bool(revInfo != null));
+      // revTimeSeconds, revInvalidityTimeSeconds, revReason
+      columns.add(col2Long(revInfo == null ? null : revInfo.revocationTime().getEpochSecond()));
+      columns.add(col2Long(invTime == null ? null : invTime.getEpochSecond()));
+      columns.add(col2Int(revInfo == null ? null : revInfo.reason().code()));
 
       columns.add(col2Int(certInfo.profile().id()));
       columns.add(col2Int(certInfo.issuer().id()));
@@ -474,7 +538,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
       cert.setCertId(certId);
     } catch (Exception ex) {
       LOG.error("could not save certificate {}: {}. Message: {}",
-          certInfo.cert().x509Cert().subject(),
+          certInfo.cert().subjectText(),
           encodedCert == null ? "null" : Base64.encodeToString(encodedCert, true), ex.getMessage());
       LOG.debug("error", ex);
       return false;
@@ -502,19 +566,18 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   @Override
   public long getThisUpdateOfCurrentCrl(NameId ca, boolean deltaCrl) throws OperationException {
     Args.notNull(ca, "ca");
-    return execQueryLongPrepStmt(SQL_MAX_THISUPDAATE_CRL,
+    return execQueryLongPrepStmt(SQL_MAX_THISUPDATE_CRL,
         col2Int(ca.id()), col2Int(deltaCrl ? 1 : 0));
   } // method getThisUpdateOfCurrentCrl
 
   @Override
-  public void addCrl(NameId ca, X509Crl crl) throws OperationException {
+  public void addCrl(NameId ca, CrlVariant crl) throws OperationException {
     notNulls(ca, "ca", crl, "crl");
 
-    Extension extn = crl.getExtension(ExtensionOIDs.cRLNumber);
-    Long crlNumber = (extn == null) ? null : extn.cRLNumber().longValueExact();
-
-    extn = crl.getExtension(ExtensionOIDs.deltaCRLIndicator);
-    Long baseCrlNumber = (extn == null) ? null : extn.deltaCRLIndicator().longValueExact();
+    BigInteger bn = crl.crlNumber();
+    Long crlNumber = (bn == null) ? null : bn.longValueExact();
+    bn = crl.baseCrlNumber();
+    Long baseCrlNumber = (bn == null) ? null : bn.longValueExact();
 
     int currentMaxCrlId = (int) getMax("CRL", "ID");
     int crlId = Math.max(cachedCrlId.get(), currentMaxCrlId) + 1;
@@ -751,18 +814,19 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   @Override
   public List<SerialWithId> getExpiredUnrevokedSerialNumbers(
-      NameId ca, long expiredAt, int numEntries) throws OperationException {
+      NameId ca, long startId, long expiredAt, int numEntries) throws OperationException {
     Args.notNull(ca, "ca");
     Args.positive(numEntries, "numEntries");
 
     String sql = cacheSqlExpiredSerials.get(numEntries);
     if (sql == null) {
-      sql = datasource.buildSelectFirstSql(numEntries,
-          "ID,SN FROM CERT WHERE CA_ID=? AND NAFTER<? AND REV=0");
+      sql = datasource.buildSelectFirstSql(numEntries, "ID ASC",
+          "ID,SN FROM CERT WHERE ID>? AND CA_ID=? AND NAFTER<? AND REV=0");
       cacheSqlExpiredSerials.put(numEntries, sql);
     }
 
-    return getSerialNumbers0(sql, numEntries, col2Int(ca.id()), col2Long(expiredAt));
+    return getSerialNumbers0(sql, numEntries, col2Long(startId - 1), col2Int(ca.id()),
+        col2Long(expiredAt));
   } // method getExpiredSerialNumbers
 
   @Override
@@ -814,8 +878,17 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   } // method getEncodedCrl
 
   @Override
-  public byte[] getEncodedCrl(NameId ca, Long crlNumber) throws OperationException {
+  public byte[] getEncodedCrl(NameId ca, Long crlNumber, Boolean deltaCrl)
+      throws OperationException {
     Args.notNull(ca, "ca");
+
+    if (deltaCrl != null) {
+      ResultRow rs = (crlNumber == null)
+          ? execQuery1PrepStmt0(sqlCrlWithType, col2Int(ca.id()), col2Bool(deltaCrl))
+          : execQuery1PrepStmt0(sqlCrlWithTypeAndNo, col2Int(ca.id()), col2Bool(deltaCrl),
+              col2Long(crlNumber));
+      return rs == null ? null : Base64.decodeFast(rs.getString("CRL"));
+    }
 
     if (crlNumber == null) {
       return getEncodedCrl(ca);
@@ -855,8 +928,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   } // method cleanupCrls
 
   @Override
-  public X509CertificateInfo getCertForId(
-      NameId ca, X509Cert caCert, long certId, CaIdNameMap idNameMap) throws OperationException {
+  public ExtendedCertInfo getCertForId(
+      NameId ca, CertVariant caCert, long certId, CaIdNameMap idNameMap) throws OperationException {
     notNulls(ca, "ca", caCert, "caCert", idNameMap, "idNameMap");
 
     ResultRow rs = execQuery1PrepStmt0(sqlCertForId, col2Long(certId));
@@ -864,10 +937,10 @@ public class DbCertStore extends QueryExecutor implements CertStore {
       return null;
     }
 
-    X509Cert cert = parseCert(Base64.decodeFast(rs.getString("CERT")));
+    CertVariant cert = parseCert(Base64.decodeFast(rs.getString("CERT")));
     CertWithDbId certWithMeta = new CertWithDbId(cert);
     certWithMeta.setCertId(certId);
-    X509CertificateInfo certInfo = new X509CertificateInfo(certWithMeta, null,
+    ExtendedCertInfo certInfo = new ExtendedCertInfo(certWithMeta, null,
         ca, caCert, idNameMap.getCertprofile(rs.getInt("PID")),
         idNameMap.getRequestor(rs.getInt("RID")));
     certInfo.setRevocationInfo(buildCertRevInfo(rs));
@@ -900,14 +973,15 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   @Override
   public CertWithRevocationInfo getCertWithRevocationInfoBySubject(
-      int caId, X500Name subject, byte[] san, CaIdNameMap idNameMap) throws OperationException {
+      int caId, NameVariant subject, byte[] san, CaIdNameMap idNameMap) throws OperationException {
     Args.notNull(subject, "subject");
 
-    long fpSubject = X509Util.fpCanonicalizedName(subject);
-    Long fpSan = san == null ? null : FpIdCalculator.hash(san);
-
-    ResultRow rs = execQuery1PrepStmt0(sqlCertWithRevInfoBySubjectAndSan,
-                      col2Int(caId), col2Long(fpSubject), col2Long(fpSan));
+    long fpSubject = subject.fpCanonicalizedName();
+    ResultRow rs = (san == null)
+        ? execQuery1PrepStmt0(sqlCertWithRevInfoBySubjectWithoutSan,
+            col2Int(caId), col2Long(fpSubject))
+        : execQuery1PrepStmt0(sqlCertWithRevInfoBySubjectAndSan,
+            col2Int(caId), col2Long(fpSubject), col2Long(FpIdCalculator.hash(san)));
     if (rs == null) {
       return null;
     }
@@ -917,7 +991,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   private CertWithRevocationInfo buildCertWithRevInfo(
       long certId, ResultRow rs, CaIdNameMap idNameMap) throws OperationException {
-    X509Cert cert = parseCert(Base64.decodeFast(rs.getString("CERT")));
+    CertVariant cert = parseCert(Base64.decodeFast(rs.getString("CERT")));
     CertWithDbId certWithMeta = new CertWithDbId(cert);
     certWithMeta.setCertId(certId);
 
@@ -938,8 +1012,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   }
 
   @Override
-  public X509CertificateInfo getCertInfo(
-      NameId ca, X509Cert caCert, BigInteger serial, CaIdNameMap idNameMap)
+  public ExtendedCertInfo getCertInfo(
+      NameId ca, CertVariant caCert, BigInteger serial, CaIdNameMap idNameMap)
       throws OperationException {
     notNulls(ca, "ca", caCert, "caCert", idNameMap, "idNameMap", serial, "serial");
 
@@ -952,7 +1026,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     byte[] encodedCert = Base64.decodeFast(rs.getString("CERT"));
     CertWithDbId certWithMeta = new CertWithDbId(parseCert(encodedCert));
 
-    X509CertificateInfo certInfo = new X509CertificateInfo(certWithMeta, null,
+    ExtendedCertInfo certInfo = new ExtendedCertInfo(certWithMeta, null,
         ca, caCert, idNameMap.getCertprofile(rs.getInt("PID")),
         idNameMap.getRequestor(rs.getInt("RID")));
 
@@ -970,10 +1044,11 @@ public class DbCertStore extends QueryExecutor implements CertStore {
    *         If error occurs.
    */
   @Override
-  public X509Cert getCert(X500Name subjectName, String transactionId) throws OperationException {
+  public CertVariant getCert(NameVariant subjectName, String transactionId)
+      throws OperationException {
     final String sql = buildSelectFirstSql("CERT FROM CERT WHERE TID=? AND (FP_S=? OR FP_RS=?)");
 
-    long fpSubject = X509Util.fpCanonicalizedName(subjectName);
+    long fpSubject = subjectName.fpCanonicalizedName();
 
     SqlColumn2[] params = new SqlColumn2[3];
     params[0] = col2Str(transactionId);
@@ -987,7 +1062,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
 
   @Override
   public List<CertListInfo> listCerts(
-      NameId ca, X500Name subjectPattern, Instant validFrom, Instant validTo,
+      NameId ca, String subjectPattern, Instant validFrom, Instant validTo,
       CertListOrderBy orderBy, int numEntries) throws OperationException {
     Args.notNull(ca, "ca");
     Args.positive(numEntries, "numEntries");
@@ -1008,23 +1083,19 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     }
 
     if (subjectPattern != null) {
+      NameVariant subjectPattern0 = certFormat == CertFormat.C509
+          ? NameVariant.ofC509(subjectPattern) : NameVariant.ofX509(subjectPattern);
       sb.append(" AND SUBJECT LIKE ?");
 
       StringBuilder buffer = new StringBuilder(100);
       buffer.append("%");
-      List<RDN> rdns = subjectPattern.getRDNs();
-      for (RDN rdn : rdns) {
-        X500Name rdnName = new X500Name(new RDN[]{rdn});
-        String rdnStr = X509Util.x500NameText(rdnName);
-        if (rdnStr.indexOf('%') != -1) {
+      // the texts must have the same form as in the column SUBJECT (NameVariant.nameText)
+      for (String rdnText : subjectPattern0.rdnTexts()) {
+        if (rdnText.indexOf('%') != -1) {
           throw new OperationException(BAD_REQUEST,
               "the character '%' is not allowed in subjectPattern");
         }
-        if (rdnStr.indexOf('*') != -1) {
-          rdnStr = rdnStr.replace('*', '%');
-        }
-        buffer.append(rdnStr);
-        buffer.append("%");
+        buffer.append(rdnText.replace('*', '%')).append("%");
       }
       params.add(col2Str(buffer.toString()));
     }
@@ -1099,71 +1170,64 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     // Get the Base FullCRL
     byte[] encodedCrl = getEncodedCrl(ca, baseCrlNumber);
 
-    CertificateList crl;
-    List<CRLEntry> revokedCertsInCrl;
+    CrlVariant crl;
     try {
-      crl = CertificateList.fromEncoded(encodedCrl);
-      // Get revoked certs in CRL
-      revokedCertsInCrl = crl.getRevokedCertificates();
-    } catch (CodecException e) {
+      crl = CertUtil.parseCrl(encodedCrl);
+    } catch (CRLException e) {
       throw new OperationException(SYSTEM_FAILURE, "could not parse CRL");
     }
+
+    List<RevokedCertificates> revokedCertsInCrlList;
+    try {
+      // Get revoked certs in CRL
+      revokedCertsInCrlList = crl.getRevokedCertificatesList();
+    } catch (CodecException e) {
+      throw new OperationException(SYSTEM_FAILURE,
+          "could not get the list of revoked certificates");
+    }
+
+    if (revokedCertsInCrlList.size() > 1) {
+      throw new OperationException(SYSTEM_FAILURE,
+          "More than one issuer in CRL is not allowed here");
+    }
+    // the list is empty if the base CRL has no revoked certificate
+    RevokedCertificates revokedCertsInCrl = revokedCertsInCrlList.isEmpty() ? null
+        : revokedCertsInCrlList.get(0);
+    Iterable<CrlEntryVariant> crlEntries = revokedCertsInCrl == null
+        ? List.of() : revokedCertsInCrl;
 
     Set<BigInteger> allSnSet = null;
     // serial numbers of certificates with reason certificateHold in the base CRL
     Set<BigInteger> heldSnSet = new HashSet<>();
-
-    boolean supportInSql = datasource.databaseType().supportsInArray();
     List<BigInteger> snList = new LinkedList<>();
-
     List<CertRevInfoWithSerial> ret = new LinkedList<>();
 
     PreparedStatement ps = null;
     try {
-      for (CRLEntry crlEntry : revokedCertsInCrl) {
+      for (CrlEntryVariant crlEntry : crlEntries) {
         if (allSnSet == null) {
-          // guess the size of revoked certificate, very rough
-          int averageSize = encodedCrl.length / crlEntry.getEncoded().length;
+          int averageSize = revokedCertsInCrl == null ? 1 : revokedCertsInCrl.getSize();
           allSnSet = new HashSet<>((int) (1.1 * averageSize));
         }
 
-        BigInteger sn = crlEntry.getUserCertificate().getValue();
+        BigInteger sn = crlEntry.serialNumber();
         snList.add(sn);
         allSnSet.add(sn);
-        if (isOnHold(crlEntry)) {
-          heldSnSet.add(sn);
-        }
+        Integer reason = crlEntry.revocationReason();
 
-        if (!supportInSql) {
-          continue;
+        if (reason != null && reason == CrlReason.CERTIFICATE_HOLD.code()) {
+          heldSnSet.add(sn);
         }
 
         if (snList.size() == 100) {
           // check whether revoked certificates have been unrevoked.
-
-          // due to the memory consumption do not use the
-          // executeQueryPreparedStament0() method.
+          // due to the memory consumption, the rows are read one by one.
           if (ps == null) {
             ps = prepareStatement(sqlSelectUnrevokedSn100);
           }
 
-          ps.setInt(1, ca.id());
-          for (int i = 0; i < 100; i++) {
-            ps.setString(i + 2, snList.get(i).toString(16));
-          }
+          addUnrevokedCerts(ps, ca.id(), snList, ret);
           snList.clear();
-
-          ResultSet rs = ps.executeQuery();
-          try {
-            while (rs.next()) {
-              ret.add(new CertRevInfoWithSerial(0L,
-                  new BigInteger(rs.getString("SN"), 16), CrlReason.REMOVE_FROM_CRL,
-                  //revocationTime, invalidityTime
-                  Instant.ofEpochSecond(rs.getLong("LUPDATE")), null));
-            }
-          } finally {
-            datasource.releaseResources(null, rs);
-          }
         }
       }
     } catch (SQLException ex) {
@@ -1174,26 +1238,14 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     }
 
     if (!snList.isEmpty()) {
-      // check whether revoked certificates have been unrevoked.
-      ps = prepareStatement(sqlSelectUnrevokedSn);
+      // check whether the remaining (less than 100) revoked certificates have been unrevoked.
+      String sql = buildArraySql(datasource, SQL_PREFIX_UNREVOKED_SN, snList.size());
+      ps = prepareStatement(sql);
       try {
-        for (BigInteger sn : snList) {
-          ps.setInt(1, ca.id());
-          ps.setString(2, sn.toString(16));
-          ResultSet rs = ps.executeQuery();
-          try {
-            if (rs.next()) {
-              ret.add(new CertRevInfoWithSerial(0L, sn, CrlReason.REMOVE_FROM_CRL,
-                  //revocationTime, // invalidityTime
-                  Instant.ofEpochSecond(rs.getLong("LUPDATE")), null));
-            }
-          } finally {
-            datasource.releaseResources(null, rs);
-          }
-        }
+        addUnrevokedCerts(ps, ca.id(), snList, ret);
       } catch (SQLException ex) {
         throw new OperationException(DATABASE_FAILURE,
-                datasource.translate(sqlSelectUnrevokedSn, ex).getMessage());
+            datasource.translate(sql, ex).getMessage());
       } finally {
         datasource.releaseResources(ps, null);
       }
@@ -1208,7 +1260,8 @@ public class DbCertStore extends QueryExecutor implements CertStore {
         "AND REV=1 AND NAFTER>? AND LUPDATE>?";
     String sql = datasource.buildSelectFirstSql(numEntries, "ID ASC", coreSql);
     ps = prepareStatement(sql);
-    long startId = 1;
+    // ID of the last read row, the next page starts after it
+    long lastId = 0;
 
     // -1: so that no entry is ignored: consider all revoked certificates with
     // Database.lastUpdate >= CRL.thisUpdate
@@ -1217,7 +1270,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     try {
       ResultSet rs;
       while (true) {
-        ps.setLong(1, startId - 1);
+        ps.setLong(1, lastId);
         ps.setInt(2, ca.id());
         ps.setLong(3, notExpiredAt.getEpochSecond() + 1);
         ps.setLong(4, updatedSince);
@@ -1228,9 +1281,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
           while (rs.next()) {
             num++;
             long id = rs.getLong("ID");
-            if (id > startId) {
-              startId = id;
-            }
+            lastId = id;
 
             BigInteger sn = new BigInteger(rs.getString("SN"), 16);
             if (allSnSet != null && allSnSet.contains(sn)) {
@@ -1271,8 +1322,9 @@ public class DbCertStore extends QueryExecutor implements CertStore {
   } // method getCertsForDeltaCrl
 
   @Override
-  public CertStatus getCertStatusForSubject(NameId ca, X500Name subject) throws OperationException {
-    long subjectFp = X509Util.fpCanonicalizedName(subject);
+  public CertStatus getCertStatusForSubject(NameId ca, NameVariant subject)
+      throws OperationException {
+    long subjectFp = subject.fpCanonicalizedName();
     ResultRow rs = execQuery1PrepStmt0(sqlCertStatusForSubjectFp,
         col2Long(subjectFp), col2Int(ca.id()));
 
@@ -1496,12 +1548,12 @@ public class DbCertStore extends QueryExecutor implements CertStore {
           months.add(new CertStatistics.ByMonth(m, numCerts));
         }
 
-        int totoal = 0;
+        int total = 0;
         for (CertStatistics.ByMonth month : months) {
-          totoal += month.getTotal();
+          total += month.getTotal();
         }
 
-        byYears.add(new CertStatistics.ByYear(year, totoal, months));
+        byYears.add(new CertStatistics.ByYear(year, total, months));
       }
 
       return byYears;
@@ -1666,7 +1718,7 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     }
   } // method borrowPrepStatement
 
-  private static boolean isOnHold(CRLEntry crlEntry) {
+  private static boolean isX509OnHold(CRLEntry crlEntry) {
     Extensions extensions = crlEntry.getExtensions();
     Extension extn = (extensions == null) ? null
         : extensions.getExtension(ExtensionOIDs.reasonCode);
@@ -1674,14 +1726,40 @@ public class DbCertStore extends QueryExecutor implements CertStore {
         && extn.getReasonCode().getValue() == CrlReason.CERTIFICATE_HOLD.code();
   }
 
+  /**
+   * Queries the certificates with the given serial numbers that are no longer revoked, and adds
+   * a REMOVE_FROM_CRL entry for each of them to {@code ret}. The statement must have been
+   * prepared with {@link #buildArraySql} for exactly {@code snList.size()} serial numbers.
+   */
+  private void addUnrevokedCerts(PreparedStatement ps, int caId, List<BigInteger> snList,
+                                 List<CertRevInfoWithSerial> ret) throws SQLException {
+    ps.setInt(1, caId);
+    int idx = 2;
+    for (BigInteger sn : snList) {
+      ps.setString(idx++, sn.toString(16));
+    }
+
+    ResultSet rs = ps.executeQuery();
+    try {
+      while (rs.next()) {
+        ret.add(new CertRevInfoWithSerial(0L,
+            new BigInteger(rs.getString("SN"), 16), CrlReason.REMOVE_FROM_CRL,
+            //revocationTime, invalidityTime
+            Instant.ofEpochSecond(rs.getLong("LUPDATE")), null));
+      }
+    } finally {
+      datasource.releaseResources(null, rs);
+    }
+  }
+
   private static String buildArraySql(DataSourceWrapper datasource, String prefix, int num) {
     String sql = prefix + " IN (?" + ",?".repeat(Math.max(0, num - 1)) + ")";
     return datasource.buildSelectFirstSql(num, sql);
   }
 
-  private static X509Cert parseCert(byte[] encodedCert) throws OperationException {
+  private static CertVariant parseCert(byte[] encodedCert) throws OperationException {
     try {
-      return X509Util.parseCert(encodedCert);
+      return CertUtil.parseCert(encodedCert);
     } catch (CertificateException ex) {
       throw new OperationException(ErrorCode.SYSTEM_FAILURE, ex);
     }

@@ -79,7 +79,7 @@ public class CertprofileFactoryRegister {
   public void registFactory(CertprofileFactory factory) {
     //might be null if dependency is optional
     if (factory == null) {
-      LOG.info("registFactroy invoked with null.");
+      LOG.info("registFactory invoked with null.");
       return;
     }
 

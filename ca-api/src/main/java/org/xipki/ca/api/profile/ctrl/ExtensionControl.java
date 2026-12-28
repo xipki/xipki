@@ -3,9 +3,9 @@
 
 package org.xipki.ca.api.profile.ctrl;
 
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
+import org.xipki.pkix.cert.id.ExtensionID;
 
 /**
  * Extension Control settings.
@@ -20,9 +20,9 @@ public class ExtensionControl {
 
   private final TripleState inRequest;
 
-  private final Asn1Oid type;
+  private final ExtensionID type;
 
-  public ExtensionControl(Asn1Oid type, boolean critical,
+  public ExtensionControl(ExtensionID type, boolean critical,
                           boolean required, TripleState inRequest) {
     this.type = Args.notNull(type, "type");
     this.critical = critical;
@@ -30,7 +30,7 @@ public class ExtensionControl {
     this.inRequest = inRequest == null ? TripleState.forbidden : inRequest;
   }
 
-  public Asn1Oid type() {
+  public ExtensionID type() {
     return type;
   }
 

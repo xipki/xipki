@@ -8,11 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.xipki.asn1.rpki.ASIdentifiers;
 import org.xipki.asn1.rpki.IPAddrBlocks;
 import org.xipki.asn1.stir.TNAuthorizationList;
-import org.xipki.asn1.x500.RDN;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.CertificatePolicies;
-import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.GeneralNames;
 import org.xipki.asn1.x509.PrivateKeyUsagePeriod;
 import org.xipki.asn1.x509.SubjectDirectoryAttributes;
@@ -23,20 +19,19 @@ import org.xipki.asn1.x509.qualified.MonetaryValue;
 import org.xipki.asn1.x509.qualified.QCStatement;
 import org.xipki.asn1.x509.qualified.QCStatements;
 import org.xipki.asn1.x509.qualified.TypeOfBiometricData;
-import org.xipki.pkix.ca.BadCertTemplateException;
-import org.xipki.pkix.ca.CertDomain;
-import org.xipki.pkix.ca.CertLevel;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.c509.attr.C509Attribute;
+import org.xipki.c509.attr.C509Attributes;
+import org.xipki.c509.ext.C509ASIdentifiers;
+import org.xipki.c509.ext.C509IPAddrBlocks;
+import org.xipki.c509.ext.C509SubjectDirectoryAttributes;
+import org.xipki.ca.api.PublicCaInfo;
+import org.xipki.ca.api.profile.BadCertTemplateException;
 import org.xipki.ca.api.profile.Certprofile;
 import org.xipki.ca.api.profile.CertprofileException;
-import org.xipki.ca.api.profile.ExtensionValue;
+import org.xipki.ca.api.profile.ExtensionValueBundle;
 import org.xipki.ca.api.profile.ExtensionValues;
 import org.xipki.ca.api.profile.ProfileUtil;
-import org.xipki.ca.api.profile.SubjectKeyIdentifierControl;
 import org.xipki.ca.api.profile.ctrl.*;
-import org.xipki.ca.api.profile.id.ExtensionID;
-import org.xipki.ca.api.profile.id.QCStatementID;
-import org.xipki.ca.certprofile.xijson.conf.ExtensionType;
 import org.xipki.ca.certprofile.xijson.conf.ExtensionValueConf;
 import org.xipki.ca.certprofile.xijson.conf.RdnType;
 import org.xipki.ca.certprofile.xijson.conf.XijsonCertprofileType;
@@ -44,19 +39,29 @@ import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1IA5String;
 import org.xipki.codec.asn1.Asn1Null;
 import org.xipki.codec.asn1.Asn1OctetString;
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.util.TripleState;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.OIDs;
+import org.xipki.asn1.x509.id.QCStatementOIDs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.ca.X509PublicCaInfo;
+import org.xipki.pkix.cert.AltNameVariant;
+import org.xipki.pkix.cert.AttributeVariant;
+import org.xipki.pkix.cert.CertificatePoliciesVariant;
+import org.xipki.pkix.cert.ExtensionValueVariant;
+import org.xipki.pkix.cert.ExtensionVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.AccessMethodID;
+import org.xipki.pkix.cert.id.AttributeType;
+import org.xipki.pkix.cert.id.ExtensionID;
+import org.xipki.pkix.cert.id.GeneralNameTag;
+import org.xipki.pkix.cert.id.QCStatementID;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
@@ -65,7 +70,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -81,6 +85,8 @@ import java.util.Set;
 public class XijsonCertprofile extends Certprofile {
 
   private static final Logger LOG = LoggerFactory.getLogger(XijsonCertprofile.class);
+
+  private CertFormat certFormat;
 
   private CertDomain certDomain;
 
@@ -119,13 +125,14 @@ public class XijsonCertprofile extends Certprofile {
     hasNoWellDefinedExpirationDate = false;
     notAfterMode = null;
     extensions = null;
-    extraReset();
   } // method reset
 
   public XijsonCertprofile() {
   }
 
-  protected void extraReset() {
+  @Override
+  public CertFormat certFormat() {
+    return certFormat == null ? CertFormat.X509 : certFormat;
   }
 
   @Override
@@ -139,7 +146,8 @@ public class XijsonCertprofile extends Certprofile {
   }
 
   @Override
-  public void initialize(String data) throws CertprofileException {
+  public void initialize(CertFormat certFormat, String data) throws CertprofileException {
+    this.certFormat = Args.notNull(certFormat, "certFormat");
     byte[] bytes = StringUtil.toUtf8Bytes(Args.notBlank(data, "data"));
 
     XijsonCertprofileType conf;
@@ -205,9 +213,9 @@ public class XijsonCertprofile extends Certprofile {
     Long offsetSeconds = null;
     ZoneId midnightTimeZone = null;
     if (str.startsWith("midnight")) {
-      int seperatorIdx = str.indexOf(':');
-      String timezoneId = (seperatorIdx == -1) ? "GMT+0"
-          : str.substring(seperatorIdx + 1).toUpperCase();
+      int separatorIdx = str.indexOf(':');
+      String timezoneId = (separatorIdx == -1) ? "GMT+0"
+          : str.substring(separatorIdx + 1).toUpperCase();
       final List<String> validIds = new ArrayList<>();
       for (int i = 0; i <= 12; i++) {
         validIds.add("GMT+" + i);
@@ -288,37 +296,35 @@ public class XijsonCertprofile extends Certprofile {
   }
 
   @Override
-  protected void verifySubjectDnOccurrence(X500Name requestedSubject)
+  protected void verifySubjectDnOccurrence(NameVariant requestedSubject)
       throws BadCertTemplateException {
     Args.notNull(requestedSubject, "requestedSubject");
-    Set<Asn1Oid> types = requestedSubject.getAttributeTypes();
+    Set<RDNAttributeType> types = requestedSubject.attributeTypes();
 
-    for (Asn1Oid type : types) {
+    for (RDNAttributeType type : types) {
       RdnControl control = subjectControl.getControl(type);
       if (control == null) {
         throw new BadCertTemplateException(String.format(
-            "subject DN of type %s is not allowed", OIDs.oidToDisplayName(type)));
+            "subject DN of type %s is not allowed", type));
       }
 
       if (control.value() != null) {
         throw new BadCertTemplateException(String.format(
-            "subject DN of type %s is not allowed in the request", OIDs.oidToDisplayName(type)));
+            "subject DN of type %s is not allowed in the request", type));
       }
 
-      List<RDN> rdns = requestedSubject.getRDNs(type);
-      int numRdns = (rdns == null) ? 0 : rdns.size();
+      int numRdns = requestedSubject.attributeCount(type);
 
       if (control.toSAN() == null) {
         if (numRdns > control.maxOccurs() || numRdns < control.minOccurs()) {
           throw new BadCertTemplateException(String.format(
-              "occurrence of subject DN of type %s not within the allowed range. " +
-              "%d is not within [%d, %d]",
-              OIDs.oidToDisplayName(type), numRdns, control.minOccurs(), control.maxOccurs()));
+              "occurrence of subject DN of type %s not within the allowed range. %d is not " +
+              "within [%d, %d]", type,numRdns, control.minOccurs(), control.maxOccurs()));
         }
       }
     }
 
-    for (Asn1Oid m : subjectControl.types()) {
+    for (RDNAttributeType m : subjectControl.types()) {
       RdnControl occurrence = subjectControl.getControl(m);
       if (occurrence.value() != null) {
         continue;
@@ -329,7 +335,7 @@ public class XijsonCertprofile extends Certprofile {
       }
 
       boolean present = false;
-      for (Asn1Oid type : types) {
+      for (RDNAttributeType type : types) {
         if (occurrence.type().equals(type)) {
           present = true;
           break;
@@ -338,30 +344,29 @@ public class XijsonCertprofile extends Certprofile {
 
       if (!present) {
         throw new BadCertTemplateException(String.format(
-            "required subject DN of type %s is not present",
-            OIDs.oidToDisplayName(occurrence.type())));
+            "required subject DN of type %s is not present", occurrence.type()));
       }
     }
   } // method verifySubjectDnOccurrence
 
-  private boolean isCritical(Asn1Oid type) {
+  private boolean isCritical(ExtensionID type) {
     ExtensionControl control = extensionsControl().getControl(type);
     return control != null && control.isCritical();
   }
 
   @Override
   public ExtensionValues getExtensions(
-      List<Asn1Oid> extensionsToProcess,
-      X500Name requestedSubject, X500Name grantedSubject,
-      Map<Asn1Oid, Extension> requestedExtensions,
-      Instant notBefore, Instant notAfter, X509PublicCaInfo caInfo)
+      List<ExtensionID> extensionsToProcess,
+      NameVariant requestedSubject, NameVariant grantedSubject,
+      Map<ExtensionID, ExtensionVariant> requestedExtensions,
+      Instant notBefore, Instant notAfter, PublicCaInfo caInfo)
       throws CertprofileException, BadCertTemplateException {
     ExtensionValues values = new ExtensionValues();
     if (CollectionUtil.isEmpty(extensionsToProcess)) {
       return values;
     }
 
-    List<Asn1Oid> tmpExtnTypes = new ArrayList<>(extensionsToProcess);
+    List<ExtensionID> tmpExtnTypes = new ArrayList<>(extensionsToProcess);
     Args.notNull(requestedSubject, "requestedSubject");
     Args.notNull(notBefore, "notBefore");
     Args.notNull(notAfter, "notAfter");
@@ -379,8 +384,8 @@ public class XijsonCertprofile extends Certprofile {
     // processed by the CA
 
     // Policy Mappings
-    Asn1Oid type = ExtensionOIDs.policyMappings;
-    ExtensionValue policyMappings = extensions.policyMappings();
+    ExtensionID type = ExtensionID.policyMappings;
+    ExtensionValueBundle policyMappings = extensions.policyMappings();
     if (policyMappings != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, policyMappings);
@@ -388,19 +393,22 @@ public class XijsonCertprofile extends Certprofile {
     }
 
     // SubjectAltName
-    type = ExtensionOIDs.subjectAlternativeName;
+    type = ExtensionID.subjectAlternativeName;
     if (tmpExtnTypes.contains(type)) {
-      Extension extn = requestedExtensions.get(ExtensionOIDs.subjectAlternativeName);
-      GeneralNames sanExtnValue = (extn == null) ? null : extn.getSubjectAlternativeName();
+      ExtensionVariant extn = requestedExtensions.get(ExtensionID.subjectAlternativeName);
+      AltNameVariant sanExtnValue = null;
+      if (extn != null) {
+        sanExtnValue = extn.subjectAltName();
+      }
 
-      GeneralNames genNames =
+      AltNameVariant genNames =
           XijsonExtensions.createRequestedSubjectAltNames(
               requestedSubject, sanExtnValue, subjectAltNameModes(),
-              extensions.subjectToSubjectAltNameModes(),
-              extensions.subjectAltNameOtherNameTypes());
+              extensions.subjectToSubjectAltNameModes());
 
       if (genNames != null) {
-        ExtensionValue value = ExtensionValue.build(isCritical(type), genNames);
+        ExtensionValueBundle value =
+            ExtensionValueBundle.build(isCritical(type), genNames.toExtensionValue());
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
@@ -413,8 +421,8 @@ public class XijsonCertprofile extends Certprofile {
     // processed by the CA
 
     // Name Constraints
-    type = ExtensionOIDs.nameConstraints;
-    ExtensionValue nameConstraints = extensions.nameConstraints();
+    type = ExtensionID.nameConstraints;
+    ExtensionValueBundle nameConstraints = extensions.nameConstraints();
     if (nameConstraints != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, nameConstraints);
@@ -422,8 +430,8 @@ public class XijsonCertprofile extends Certprofile {
     }
 
     // PolicyConstrains
-    type = ExtensionOIDs.policyConstraints;
-    ExtensionValue policyConstraints = extensions.policyConstraints();
+    type = ExtensionID.policyConstraints;
+    ExtensionValueBundle policyConstraints = extensions.policyConstraints();
     if (policyConstraints != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, policyConstraints);
@@ -437,8 +445,8 @@ public class XijsonCertprofile extends Certprofile {
     // processed by the CA
 
     // Inhibit anyPolicy
-    type = ExtensionOIDs.inhibitAnyPolicy;
-    ExtensionValue inhibitAnyPolicy = extensions.inhibitAnyPolicy();
+    type = ExtensionID.inhibitAnyPolicy;
+    ExtensionValueBundle inhibitAnyPolicy = extensions.inhibitAnyPolicy();
     if (inhibitAnyPolicy != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, inhibitAnyPolicy);
@@ -457,8 +465,8 @@ public class XijsonCertprofile extends Certprofile {
     // OCSP NoCheck
     // processed by the CA
 
-    // PrivateKeyUsagePeriod
-    type = ExtensionOIDs.privateKeyUsagePeriod;
+    // PrivateKeyUsagePeriod, X509 only
+    type = ExtensionID.privateKeyUsagePeriod;
     if (tmpExtnTypes.contains(type)) {
       Instant tmpNotAfter;
       Validity privateKeyUsagePeriod = extensions.privateKeyUsagePeriod();
@@ -472,24 +480,24 @@ public class XijsonCertprofile extends Certprofile {
       }
 
       PrivateKeyUsagePeriod asn1 = new PrivateKeyUsagePeriod(notBefore, tmpNotAfter);
-      ExtensionValue extValue = new ExtensionValue(isCritical(type), asn1.toAsn1Primitive());
+      ExtensionValueBundle extValue = new ExtensionValueBundle(isCritical(type),
+          ExtensionValueVariant.ofX509(asn1.toAsn1Primitive()));
 
       values.addExtension(type, extValue);
       tmpExtnTypes.remove(type);
     }
 
     // SubjectDirectoryAttributes
-    type = ExtensionOIDs.subjectDirectoryAttributes;
+    type = ExtensionID.subjectDirectoryAttributes;
     if (tmpExtnTypes.contains(type)) {
-      SubjectDirectoryAttributes extnValue =
-          validateSubjectDirectoryAttributes(requestedExtensions);
-      values.addExtension(type, new ExtensionValue(isCritical(type), extnValue.toAsn1Primitive()));
+      ExtensionValueVariant extnValue = validateSubjectDirectoryAttributes(requestedExtensions);
+      values.addExtension(type, new ExtensionValueBundle(isCritical(type), extnValue));
       tmpExtnTypes.remove(type);
     }
 
-    // QCStatements
-    type = ExtensionOIDs.qCStatements;
-    ExtensionValue qcStatements = extensions.qcStatements();
+    // QCStatements, X509 only
+    type = ExtensionID.qcStatements;
+    ExtensionValueBundle qcStatements = extensions.qcStatements();
     List<QcStatementOption> qcStatementsOption = extensions.qcStatementsOption();
     if (tmpExtnTypes.contains(type) && (qcStatements != null || qcStatementsOption != null)) {
       if (qcStatements != null) {
@@ -497,18 +505,19 @@ public class XijsonCertprofile extends Certprofile {
         tmpExtnTypes.remove(type);
       } else if (requestedExtensions != null) {
         // extract the data from request
-        Extension extension = requestedExtensions.get(type);
+        ExtensionVariant extension = requestedExtensions.get(type);
         if (extension == null) {
           throw new BadCertTemplateException("No QCStatement extension is in the request");
         }
 
-        QCStatements statements = extension.getQCStatements();
+        QCStatements statements = extension.x509().getQCStatements();
 
         Map<String, int[]> qcEuLimits = new HashMap<>();
         final int n = statements.size();
         for (int i = 0; i < n; i++) {
           QCStatement stmt = statements.get(i);
-          if (!QCStatementID.etsi_qcs_QcLimitValue.oid().equals(stmt.getStatementId())) {
+          if (!QCStatementID.etsi_qcs_QcLimitValue.id().nonNullOid()
+                .equals(stmt.getStatementId())) {
             continue;
           }
 
@@ -527,6 +536,34 @@ public class XijsonCertprofile extends Certprofile {
         for (QcStatementOption m : qcStatementsOption) {
           if (m.statement() != null) {
             vec.add(m.statement());
+            continue;
+          }
+
+          if (m.isFromRequest()) {
+            QCStatement reqStmt = null;
+            for (int i = 0; i < n; i++) {
+              QCStatement stmt = statements.get(i);
+              if (m.statementId().equals(stmt.getStatementId())) {
+                if (reqStmt != null) {
+                  throw new BadCertTemplateException("duplicated QCStatement "
+                      + m.statementId().getId() + " in the request");
+                }
+                reqStmt = stmt;
+              }
+            }
+
+            if (reqStmt == null) {
+              throw new BadCertTemplateException("no QCStatement " + m.statementId().getId()
+                  + " is in the request");
+            }
+
+            Asn1Encodable statementInfo = reqStmt.getStatementInfo();
+            if (QCStatementOIDs.id_etsi_qcs_QcPSB.equals(m.statementId())) {
+              // validate the QcPSB in the request
+              statementInfo = ProfileUtil.checkQcPsb(statementInfo);
+            }
+
+            vec.add(QCStatement.createNoParse(m.statementId(), statementInfo));
             continue;
           }
 
@@ -557,20 +594,21 @@ public class XijsonCertprofile extends Certprofile {
           vec.add(QCStatement.ofQcLimitValue(monetaryVale));
         }
 
-        ExtensionValue extValue = new ExtensionValue(isCritical(type),
-            new QCStatements(vec).toAsn1Primitive());
+        ExtensionValueBundle extValue = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(new QCStatements(vec).toAsn1Primitive()));
 
         values.addExtension(type, extValue);
         tmpExtnTypes.remove(type);
       }
     }
 
-    // BiometricData
-    type = ExtensionOIDs.biometricInfo;
-    Extension extension = (requestedExtensions == null) ? null : requestedExtensions.get(type);
+    // BiometricData, X.509 only
+    type = ExtensionID.biometricInfo;
+    ExtensionVariant extension = (requestedExtensions == null)
+        ? null : requestedExtensions.get(type);
     ExtensionValueConf.BiometricInfo biometricInfo = extensions.biometricInfo();
     if (tmpExtnTypes.contains(type) && biometricInfo != null && extension != null) {
-      BiometricSyntax seq = extension.getBiometricInfo();
+      BiometricSyntax seq = extension.x509().getBiometricInfo();
       final int n = seq.size();
       if (n < 1) {
         throw new BadCertTemplateException(
@@ -631,156 +669,166 @@ public class XijsonCertprofile extends Certprofile {
         vec.add(newBiometricData);
       }
 
-      ExtensionValue extValue = new ExtensionValue(isCritical(type),
-          new BiometricSyntax(vec).toAsn1Primitive());
+      ExtensionValueBundle extValue = new ExtensionValueBundle(isCritical(type),
+          ExtensionValueVariant.ofX509(new BiometricSyntax(vec).toAsn1Primitive()));
 
       values.addExtension(type, extValue);
       tmpExtnTypes.remove(type);
     }
 
     // TlsFeature
-    type = ExtensionOIDs.id_pe_tlsfeature;
-    ExtensionValue tlsFeature = extensions.tlsFeature();
+    type = ExtensionID.tlsFeature;
+    ExtensionValueBundle tlsFeature = extensions.tlsFeature();
     if (tlsFeature != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, tlsFeature);
       }
     }
 
-    // SMIME
-    type = ExtensionOIDs.id_smimeCapabilities;
-    ExtensionValue smimeCapabilities = extensions.smimeCapabilities();
+    // SMIME, X509 Only
+    type = ExtensionID.smimeCapabilities;
+    ExtensionValueBundle smimeCapabilities = extensions.smimeCapabilities();
     if (smimeCapabilities != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, smimeCapabilities);
       }
     }
 
-    // CCC
+    // CCC, X509 Only
     type = extensions.cccExtensionSchemaType();
     if (type != null && tmpExtnTypes.remove(type)) {
       if (extensions.cccSimpleExtensionSchemaValue() != null) {
         values.addExtension(type, extensions.cccSimpleExtensionSchemaValue());
-      } else if (type.equals(ExtensionOIDs.id_ccc_E_Instance_CA_Cert)
-          || type.equals(ExtensionOIDs.id_ccc_H_Endpoint_Cert)
-          || type.equals(ExtensionOIDs.id_ccc_T_SBxDKis_Endpoint_Cert)){
+      } else if (type.equals(ExtensionID.CCC_E_Instance_CACert)
+          || type.equals(ExtensionID.CCC_H_EndpointCert)
+          || type.equals(ExtensionID.CCC_T_SBxDKisEndpointCert)){
         if (requestedExtensions != null) {
           extension = requestedExtensions.get(type);
         }
 
         Asn1Encodable ccc = null;
         if (extension != null) {
-          if (type.equals(ExtensionOIDs.id_ccc_E_Instance_CA_Cert)) {
-            ccc = extension.getCCC_E_Instance_CACert();
-          } else if (type.equals(ExtensionOIDs.id_ccc_H_Endpoint_Cert)) {
-            ccc = extension.getCCC_H_EndpointCert();
+          if (type.equals(ExtensionID.CCC_E_Instance_CACert)) {
+            ccc = extension.x509().getCCC_E_Instance_CACert();
+          } else if (type.equals(ExtensionID.CCC_H_EndpointCert)) {
+            ccc = extension.x509().getCCC_H_EndpointCert();
           } else {
-            ccc = extension.getCCC_T_SBxDKisEndpointCert();
+            ccc = extension.x509().getCCC_T_SBxDKisEndpointCert();
           }
         }
 
         if (ccc == null) {
           throw new BadCertTemplateException("no extension value is provided in the request for "
-              + type.getId());
+              + type);
         }
 
-        values.addExtension(type, ExtensionValue.build(true, ccc));
+        values.addExtension(type, ExtensionValueBundle.build(true,
+            ExtensionValueVariant.ofX509(ccc.toAsn1Primitive())));
       }
     }
 
-    // Microsoft Certificate Template Name
-    type = ExtensionOIDs.id_microsoft_CertificateTemplateName;
-    ExtensionValue msTemplateName = extensions.microsoftCertTemplateName();
+    // Microsoft Certificate Template Name, X509 Only
+    type = ExtensionID.microsoft_CertificateTemplateName;
+    ExtensionValueBundle msTemplateName = extensions.microsoftCertTemplateName();
     if (msTemplateName != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, msTemplateName);
       }
     }
 
-    // Microsoft Certificate Template Information
-    type = ExtensionOIDs.id_microsoft_CertificateTemplateInformation;
-    ExtensionValue msTemplateInformation = extensions.microsoftCertTemplateInformation();
+    // Microsoft Certificate Template Information, X509 Only
+    type = ExtensionID.microsoft_CertificateTemplateInformation;
+    ExtensionValueBundle msTemplateInformation = extensions.microsoftCertTemplateInformation();
     if (msTemplateInformation != null) {
       if (tmpExtnTypes.remove(type)) {
         values.addExtension(type, msTemplateInformation);
       }
     }
 
-    // Microsoft Security Identifier
-    type = ExtensionOIDs.id_microsoft_SecurityIdentifier;
+    // Microsoft Security Identifier, X509 Only
+    type = ExtensionID.microsoft_SID;
     ExtensionValueConf.MicrosoftSID microsoftSID = extensions.microsoftSID();
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        GeneralNames sid = extn.getMicrosoftSecurityIdentifier();
+        GeneralNames sid = extn.x509().getMicrosoftSecurityIdentifier();
         GeneralNames extnValue = microsoftSID.checkExtensionValue(sid);
 
-        ExtensionValue value = new ExtensionValue(isCritical(type), extnValue.toAsn1Primitive());
+        ExtensionValueBundle value = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(extnValue.toAsn1Primitive()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
-    // SPDM Cert OIDs
-    type = ExtensionOIDs.id_dmtf_spdm_extension;
+    // SPDM Cert OIDs, X509 Only
+    type = ExtensionID.SPDM_Extension;
     if (tmpExtnTypes.contains(type)) {
-      ExtensionValue spdm = extensions.spdmCertOids();
+      ExtensionValueBundle spdm = extensions.spdmCertOids();
       if (spdm != null) {
         values.addExtension(type, spdm);
         tmpExtnTypes.remove(type);
       }
     }
 
-    // STIR
-    type = ExtensionOIDs.id_pe_JWTClaimConstraints;
+    // STIR, X509 Only
+    type = ExtensionID.STIR_JWTClaimConstraints;
     if (tmpExtnTypes.contains(type)) {
-      ExtensionValue stir = extensions.stirJWTClaimPermittedValues();
+      ExtensionValueBundle stir = extensions.stirJWTClaimPermittedValues();
       if (stir != null) {
         values.addExtension(type, stir);
         tmpExtnTypes.remove(type);
       }
     }
 
-    type = ExtensionOIDs.id_pe_TNAuthList;
+    // STIR TNAuthList, X509 Only
+    type = ExtensionID.STIR_TNAuthList;
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        TNAuthorizationList tnList = extn.getTNAuthList();
-        ExtensionValue value = ExtensionValue.build(isCritical(type), tnList);
+        TNAuthorizationList tnList = extn.x509().getTNAuthList();
+        ExtensionValueBundle value = ExtensionValueBundle.build(isCritical(type),
+            ExtensionValueVariant.ofX509(tnList.toAsn1Primitive()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
     // RPKI
-    for (Asn1Oid extnType : new Asn1Oid[]{
-        ExtensionOIDs.ASIdentifiers, ExtensionOIDs.ASIdentifiersV2}) {
+    for (ExtensionID extnType : new ExtensionID[]{
+        ExtensionID.ASIdentifiers, ExtensionID.ASIdentifiersV2}) {
       type = extnType;
       if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-        Extension extn = requestedExtensions.get(type);
+        ExtensionVariant extn = requestedExtensions.get(type);
         if (extn != null) {
-          ASIdentifiers asIds =  ExtensionOIDs.ASIdentifiers.equals(extnType)
-              ? extn.getASIdentifiers() : extn.getASIdentifiersV2();
-          ExtensionValue value = ExtensionValue.build(isCritical(type), asIds);
+          ExtensionValueVariant extnValue;
+          if (certFormat() == CertFormat.C509) {
+            C509ASIdentifiers asIds = (C509ASIdentifiers) extn.c509().value();
+            extnValue = ExtensionValueVariant.ofC509(asIds);
+          } else {
+            ASIdentifiers asIds =  ExtensionID.ASIdentifiers.equals(extnType)
+                ? extn.x509().getASIdentifiers() : extn.x509().getASIdentifiersV2();
+            extnValue = ExtensionValueVariant.ofX509(asIds.toAsn1Primitive());
+          }
 
-          values.addExtension(type, value);
+          values.addExtension(type, new ExtensionValueBundle(isCritical(type), extnValue));
           tmpExtnTypes.remove(type);
         }
       }
     }
 
-    // BRSKI (RFC8995)
-    type = ExtensionID.masaUrl.oid();
+    // BRSKI (RFC8995), X509 only
+    type = ExtensionID.masaUrl;
     if (tmpExtnTypes.remove(type)) {
-      ExtensionValue extnValue;
+      ExtensionValueBundle extnValue;
       if (extensions.masaUrl() != null) {
         extnValue = extensions.masaUrl();
       } else {
         String url = null;
         if (requestedExtensions != null) {
-          Extension extn = requestedExtensions.get(type);
+          ExtensionVariant extn = requestedExtensions.get(type);
           if (extn != null) {
-            url = extn.masaUrl();
+            url = extn.x509().masaUrl();
           }
         }
 
@@ -788,121 +836,123 @@ public class XijsonCertprofile extends Certprofile {
           throw new BadCertTemplateException("no masa url is specified in the requested extension");
         }
 
-        extnValue = new ExtensionValue(isCritical(type), new Asn1IA5String(url));
+        extnValue = new ExtensionValueBundle(isCritical(type),
+                      ExtensionValueVariant.ofX509(new Asn1IA5String(url)));
       }
 
       values.addExtension(type, extnValue);
     }
 
-    // ICAO MRTD
-    type = ExtensionID.MRTD_NameChange.oid();
+    // ICAO MRTD, X509 only
+    type = ExtensionID.MRTD_NameChange;
     if (tmpExtnTypes.remove(type)) {
-      values.addExtension(type, new ExtensionValue(isCritical(type), Asn1Null.INSTANCE));
+      values.addExtension(type, new ExtensionValueBundle(isCritical(type),
+          ExtensionValueVariant.ofX509(Asn1Null.INSTANCE)));
     }
 
-    type = ExtensionID.MRTD_DocumentTypeList.oid();
+    // MRTD DocumentTypeList, X509 only
+    type = ExtensionID.MRTD_DocumentTypeList;
     if (tmpExtnTypes.remove(type)) {
       values.addExtension(type, extensions.mrtdDocumentTypes());
     }
 
     // RPKI
-    for (Asn1Oid extnType : new Asn1Oid[]{
-        ExtensionOIDs.IPAddrBlocks, ExtensionOIDs.IPAddrBlocksV2}) {
+    for (ExtensionID extnType : new ExtensionID[]{
+        ExtensionID.IPAddrBlocks, ExtensionID.IPAddrBlocksV2}) {
       type = extnType;
       if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-        Extension extn = requestedExtensions.get(type);
+        ExtensionVariant extn = requestedExtensions.get(type);
         if (extn != null) {
-          IPAddrBlocks asIds = ExtensionOIDs.IPAddrBlocks.equals(extnType)
-              ? extn.getIPAddrBlocks() : extn.getIPAddrBlocksV2();
-          ExtensionValue value = ExtensionValue.build(isCritical(type), asIds);
+          ExtensionValueVariant extnValue;
+          if (certFormat() == CertFormat.C509) {
+            C509IPAddrBlocks asIds = (C509IPAddrBlocks) extn.c509().value();
+            extnValue = ExtensionValueVariant.ofC509(asIds);
+          } else {
+            IPAddrBlocks asIds = ExtensionID.IPAddrBlocks.equals(extnType)
+                ? extn.x509().getIPAddrBlocks() : extn.x509().getIPAddrBlocksV2();
+            extnValue = ExtensionValueVariant.ofX509(asIds.toAsn1Primitive());
+          }
+
+          ExtensionValueBundle value = ExtensionValueBundle.build(isCritical(type), extnValue);
           values.addExtension(type, value);
           tmpExtnTypes.remove(type);
         }
       }
     }
 
-    // TCG DICE
-    type = ExtensionID.dice_ueid.oid();
+    // TCG DICE, X509 only
+    type = ExtensionID.dice_ueid;
     if (tmpExtnTypes.remove(type)) {
-      Extension extn = requestedExtensions == null ? null : requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions == null ? null : requestedExtensions.get(type);
       if (extn == null) {
-        throw new BadCertTemplateException(OIDs.oidToDisplayName(type) +
-            ": request extension is not a present");
+        throw new BadCertTemplateException(type + ": request extension is not a present");
       }
 
       values.addExtension(type,
-          new ExtensionValue(isCritical(type), extn.getTcgDiceUeid().toAsn1Primitive()));
+          new ExtensionValueBundle(isCritical(type),
+              ExtensionValueVariant.ofX509(extn.x509().getTcgDiceUeid().toAsn1Primitive())));
     }
 
-    // GM/T 0015 extensions
-    type =  ExtensionOIDs.id_cn_residentIdCardNumber;
+    // GM/T 0015 extensions, X509 only
+    type = ExtensionID.CN_residentIdCardNumber;
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        ExtensionValue value = new ExtensionValue(isCritical(type),
-            extn.getCN_ResidentIdCardNumber());
+        ExtensionValueBundle value = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(extn.x509().getCN_ResidentIdCardNumber()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
-    type =  ExtensionOIDs.id_cn_passportNumber;
+    // GM/T 0015, X509 only
+    type = ExtensionID.CN_passportNumber;
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        ExtensionValue value = new ExtensionValue(isCritical(type), extn.getCN_PassportNumber());
+        ExtensionValueBundle value = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(extn.x509().getCN_PassportNumber()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
-    type =  ExtensionOIDs.id_cn_socialInsuranceNumber;
+    // GM/T 0015, X509 only
+    type = ExtensionID.CN_socialInsuranceNumber;
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        ExtensionValue value = new ExtensionValue(isCritical(type),
-            extn.getCN_SocialInsuranceNumber());
+        ExtensionValueBundle value = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(extn.x509().getCN_SocialInsuranceNumber()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
-    type =  ExtensionOIDs.id_cn_unifiedSocialCreditCode;
+    // GM/T 0015, X509 only
+    type = ExtensionID.CN_UnifiedSocialCreditCode;
     if (tmpExtnTypes.contains(type) && requestedExtensions != null) {
-      Extension extn = requestedExtensions.get(type);
+      ExtensionVariant extn = requestedExtensions.get(type);
       if (extn != null) {
-        ExtensionValue value = new ExtensionValue(isCritical(type),
-            extn.getCN_UnifiedSocialCreditCode());
+        ExtensionValueBundle value = new ExtensionValueBundle(isCritical(type),
+            ExtensionValueVariant.ofX509(extn.x509().getCN_UnifiedSocialCreditCode()));
         values.addExtension(type, value);
         tmpExtnTypes.remove(type);
       }
     }
 
     // constant extensions
-    Map<Asn1Oid, ExtensionValue> constantExtensions = extensions.constantExtensions();
+    Map<ExtensionID, ExtensionValueBundle> constantExtensions = extensions.constantExtensions();
     if (constantExtensions != null) {
-      for (Entry<Asn1Oid, ExtensionValue> entry : constantExtensions.entrySet()) {
-        Asn1Oid m = entry.getKey();
+      for (Entry<ExtensionID, ExtensionValueBundle> entry : constantExtensions.entrySet()) {
+        ExtensionID m = entry.getKey();
         if (!tmpExtnTypes.remove(m)) {
           continue;
         }
 
-        ExtensionValue extensionValue = entry.getValue();
+        ExtensionValueBundle extensionValue = entry.getValue();
         if (extensionValue != null) {
           values.addExtension(m, extensionValue);
-        }
-      }
-    }
-
-    // extensions processed by a subclass
-    if (!tmpExtnTypes.isEmpty()) {
-      ExtensionValues extraValues = getExtraExtensions(Collections.unmodifiableList(tmpExtnTypes),
-          requestedSubject, grantedSubject, requestedExtensions, notBefore, notAfter, caInfo);
-      if (extraValues != null) {
-        for (Asn1Oid m : extraValues.getExtensionTypes()) {
-          if (tmpExtnTypes.contains(m)) {
-            values.addExtension(m, extraValues.getExtensionValue(m));
-          }
         }
       }
     }
@@ -910,41 +960,7 @@ public class XijsonCertprofile extends Certprofile {
     return values;
   } // method getExtensions
 
-  /**
-   * Initializes an extension which this profile cannot process itself. Subclasses override this
-   * method to support their own extensions, and return the values in
-   * {@link #getExtraExtensions}.
-   *
-   * @param extn the configuration of the extension.
-   * @return whether the extension is processed by this profile.
-   * @throws CertprofileException if the configuration is invalid.
-   */
-  protected boolean initExtraExtension(ExtensionType extn) throws CertprofileException {
-    return false;
-  }
-
-  /**
-   * Returns the values of the extensions initialized by {@link #initExtraExtension}.
-   *
-   * @param extensionsToProcess types of the extensions not processed yet, not modifiable.
-   * @param requestedSubject requested subject.
-   * @param grantedSubject granted subject.
-   * @param requestedExtensions requested extensions, may be {@code null}.
-   * @param notBefore notBefore of the certificate.
-   * @param notAfter notAfter of the certificate.
-   * @param caInfo information of the CA.
-   * @return the extension values, may be {@code null}.
-   * @throws CertprofileException if error occurs.
-   * @throws BadCertTemplateException if the request is not permitted.
-   */
-  protected ExtensionValues getExtraExtensions(
-      List<Asn1Oid> extensionsToProcess, X500Name requestedSubject, X500Name grantedSubject,
-      Map<Asn1Oid, Extension> requestedExtensions, Instant notBefore, Instant notAfter,
-      X509PublicCaInfo caInfo) throws CertprofileException, BadCertTemplateException {
-    return null;
-  }
-
-  public Map<Asn1Oid, ExtensionValue> constantExtensions() {
+  public Map<ExtensionID, ExtensionValueBundle> constantExtensions() {
     return extensions.constantExtensions();
   }
 
@@ -1003,7 +1019,7 @@ public class XijsonCertprofile extends Certprofile {
   }
 
   @Override
-  public Map<Asn1Oid, Set<GeneralNameTag>> subjectInfoAccessModes() {
+  public Map<AccessMethodID, Set<GeneralNameTag>> subjectInfoAccessModes() {
     return extensions.subjectInfoAccessModes();
   }
 
@@ -1026,62 +1042,84 @@ public class XijsonCertprofile extends Certprofile {
   }
 
   @Override
-  public SubjectKeyIdentifierControl subjectKeyIdentifierControl() {
+  public SubjectKeyIdControl subjectKeyIdentifierControl() {
     return extensions.subjectKeyIdentifier();
   }
 
   @Override
-  public CertificatePolicies certificatePolicies() {
+  public CertificatePoliciesVariant certificatePolicies() {
     return extensions.certificatePolicies();
   }
 
-  private SubjectDirectoryAttributes validateSubjectDirectoryAttributes(
-      Map<Asn1Oid, Extension> requestedExtensions) throws BadCertTemplateException {
+  private ExtensionValueVariant validateSubjectDirectoryAttributes(
+      Map<ExtensionID, ExtensionVariant> requestedExtensions) throws BadCertTemplateException {
     // attrTypes is either null or non-empty
-    List<Asn1Oid> attrTypes = extensions.subjectDirectoryAttributes();
+    List<AttributeType> attrTypes = extensions.subjectDirectoryAttributes();
     // extract the data from request
-    Extension extension = requestedExtensions.get(ExtensionID.subjectDirectoryAttributes.oid());
+    ExtensionVariant extension = requestedExtensions.get(ExtensionID.subjectDirectoryAttributes);
     if (extension == null) {
       throw new BadCertTemplateException(
           "No SubjectDirectoryAttributes extension is in the request");
     }
 
-    SubjectDirectoryAttributes reqAttrs = extension.getSubjectDirectoryAttributes();
+    List<AttributeType> reqAttrTypes = new ArrayList<>(2);
+    Map<AttributeType, AttributeVariant> reqAttrsMap = new HashMap<>(2);
 
-    int size = reqAttrs.size();
-    List<Asn1Oid> reqAttrTypes = new ArrayList<>(size);
-    Map<Asn1Oid, Attribute> reqAttrsMap = new HashMap<>(size);
-    for (Attribute attr : reqAttrs) {
-      Asn1Oid attrType = attr.getAttrType();
-      reqAttrTypes.add(attrType);
-      reqAttrsMap.put(attrType, attr);
+    if (certFormat() == CertFormat.C509) {
+      C509Attributes reqAttrs =
+          ((C509SubjectDirectoryAttributes) extension.c509().value()).attributes();
+      int size = reqAttrs.size();
+      for (int i = 0; i < size; i++) {
+        C509Attribute attr = reqAttrs.asList().get(i);
+        AttributeType attrType = AttributeType.ofId(attr.type());
+        reqAttrTypes.add(attrType);
+        reqAttrsMap.put(attrType, AttributeVariant.ofC509(attr));
+      }
+    } else {
+      SubjectDirectoryAttributes reqAttrs = extension.x509().getSubjectDirectoryAttributes();
+      for (Attribute attr : reqAttrs) {
+        AttributeType attrType = AttributeType.ofOid(attr.getAttrType());
+        reqAttrTypes.add(attrType);
+        reqAttrsMap.put(attrType, AttributeVariant.ofX509(attr));
+      }
     }
 
     if (attrTypes != null) {
-      for (Asn1Oid reqAttrType : reqAttrTypes) {
+      for (AttributeType reqAttrType : reqAttrTypes) {
         if (!attrTypes.contains(reqAttrType)) {
           throw new BadCertTemplateException("SubjectDirectoryAttributes: " +
-              reqAttrType.getId() + " is requested but not permitted");
+              reqAttrType + " is requested but not permitted");
         }
       }
 
-      for (Asn1Oid attrType : attrTypes) {
+      for (AttributeType attrType : attrTypes) {
         if (!reqAttrTypes.contains(attrType)) {
           throw new BadCertTemplateException("SubjectDirectoryAttributes: " +
-              attrType.getId() + " is required but not in the request");
+              attrType + " is required but not in the request");
         }
       }
     } else {
       attrTypes = reqAttrTypes;
     }
 
-    List<Attribute> attrsRes = new ArrayList<>(attrTypes.size());
     try {
-      for (Asn1Oid attrType : attrTypes) {
-        Attribute reqAttr = reqAttrsMap.get(attrType);
-        attrsRes.add(ProfileUtil.canonicalizeSubjectDirectoryAttribute(reqAttr));
+      if (certFormat() == CertFormat.C509) {
+        List<C509Attribute> attrsRes = new ArrayList<>(attrTypes.size());
+        for (AttributeType attrType : attrTypes) {
+          AttributeVariant reqAttr = reqAttrsMap.get(attrType);
+          attrsRes.add(ProfileUtil.canonicalizeSubjectDirectoryAttribute(reqAttr).c509());
+        }
+        return ExtensionValueVariant.ofC509(
+            new C509SubjectDirectoryAttributes(new C509Attributes(attrsRes)));
+      } else {
+        List<Attribute> attrsRes = new ArrayList<>(attrTypes.size());
+        for (AttributeType attrType : attrTypes) {
+          AttributeVariant reqAttr = reqAttrsMap.get(attrType);
+          attrsRes.add(ProfileUtil.canonicalizeSubjectDirectoryAttribute(reqAttr).x509());
+        }
+        return ExtensionValueVariant.ofX509(
+            new SubjectDirectoryAttributes(attrsRes).toAsn1Primitive());
       }
-      return new SubjectDirectoryAttributes(attrsRes);
     } catch (RuntimeException e) {
       throw new BadCertTemplateException("request not correctly encoded", e);
     }

@@ -3,7 +3,7 @@
 
 package org.xipki.ca.api.mgmt;
 
-import org.xipki.pkix.ca.CertWithDbId;
+import org.xipki.ca.api.CertWithDbId;
 import org.xipki.pkix.cert.CertRevocationInfo;
 
 /**

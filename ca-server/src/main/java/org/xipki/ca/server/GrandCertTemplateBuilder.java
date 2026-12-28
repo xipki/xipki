@@ -5,31 +5,31 @@ package org.xipki.ca.server;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.pkix.ca.BadCertTemplateException;
 import org.xipki.ca.api.kpgen.KeypairGenerator;
-import org.xipki.pkix.ca.ValidityMode;
+import org.xipki.ca.api.profile.BadCertTemplateException;
+import org.xipki.ca.api.profile.SubjectInfo;
 import org.xipki.ca.api.profile.ctrl.KeypairGenControl;
-import org.xipki.ca.api.profile.ctrl.SubjectInfo;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.codec.asn1.Asn1BitString;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.RSAPublicKey;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.KeyInfoPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.LogUtil;
-import org.xipki.util.misc.NameId;
 
 import java.math.BigInteger;
+import java.security.spec.InvalidKeySpecException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -71,12 +71,12 @@ class GrandCertTemplateBuilder {
           "unknown cert profile " + certTemplate.certprofileName());
     }
 
+    boolean c509 = certprofile.certprofile().certFormat() == CertFormat.C509;
+
     ConcurrentSigner signer = Optional.ofNullable(
             caInfo.getSigner(certprofile.signatureAlgorithms()))
         .orElseThrow(() -> new OperationException(ErrorCode.SYSTEM_FAILURE,
             "CA does not support any signature algorithm restricted by the cert profile"));
-
-    final NameId certprofileIdent = certprofile.ident();
 
     switch (certprofile.certLevel()) {
       case RootCA:
@@ -97,8 +97,8 @@ class GrandCertTemplateBuilder {
     }
 
     boolean forCrossCert = certTemplate.isForCrossCert();
-    X500Name requestedSubject = forCrossCert ? certTemplate.subject()
-        : CaUtil.removeEmptyRdns(certTemplate.subject());
+    NameVariant requestedSubject = forCrossCert ? certTemplate.subject()
+        : certTemplate.subject().removeEmptyRdns();
 
     Instant reqNotBefore = certTemplate.notBefore();
 
@@ -120,23 +120,18 @@ class GrandCertTemplateBuilder {
       grantedNotBefore = caInfo.notBefore();
     }
 
-    SubjectPublicKeyInfo grantedPublicKeyInfo = certTemplate.publicKeyInfo();
+    SubjectPublicKeyInfoVariant grantedPublicKeyInfo = certTemplate.publicKeyInfo();
     PrivateKeyInfo privateKey = null;
 
     if (grantedPublicKeyInfo != null) {
-      grantedPublicKeyInfo = X509Util.toRfc3279Style(grantedPublicKeyInfo);
+      grantedPublicKeyInfo = grantedPublicKeyInfo.toRfc3279Style();
 
-      BigInteger rsaModulus = null;
-      if (grantedPublicKeyInfo.getAlgorithm().getAlgorithm()
-          .equals(AlgorithmOIDs.id_rsaEncryption)) {
-        try {
-          RSAPublicKey rsaPublicKey = RSAPublicKey.fromEncoded(
-              grantedPublicKeyInfo.subjectPublicKey());
-          rsaModulus = rsaPublicKey.modulus();
-        } catch (CodecException ex) {
-          throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
-              "invalid format of RSA public key", ex);
-        }
+      BigInteger rsaModulus;
+      try {
+        rsaModulus = grantedPublicKeyInfo.rsaModulus();
+      } catch (CodecException ex) {
+        throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
+            "invalid format of RSA public key", ex);
       }
 
       if (rsaModulus != null && RSABrokenKey.isAffected(rsaModulus)) {
@@ -150,6 +145,14 @@ class GrandCertTemplateBuilder {
       }
 
       KeySpec keyspec = kg.isInheritCA() ? keyspecByImplicitCA : kg.keySpec();
+
+      Integer reqKeyAlg = certTemplate.keypairAlgorithm();
+      // the C509 algorithm RSA does not contain the size of the key
+      if (reqKeyAlg != null && !(reqKeyAlg == ConstPublicKeyAlgorithm.rsaEncryption
+          ? keyspec.isRSA() : reqKeyAlg.equals(keyspec.c509AlgId()))) {
+        throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE, "cannot generate keypair of "
+            + ConstPublicKeyAlgorithm.describe(reqKeyAlg) + ", only " + keyspec + " is allowed");
+      }
 
       KeypairGenerator keypairGenerator = null;
 
@@ -170,32 +173,36 @@ class GrandCertTemplateBuilder {
       String name = keypairGenerator.name();
 
       try {
-        KeyInfoPair.X509 keyInfoPair = keypairGenerator.generateKeypair(keyspec);
+        KeyInfoPair keyInfoPair = keypairGenerator.generateKeypair(
+            keyspec, certprofile.certprofile().certFormat());
         privateKey = keyInfoPair.getPrivate();
-        grantedPublicKeyInfo = keyInfoPair.getPublic();
+        grantedPublicKeyInfo = SubjectPublicKeyInfoVariant.of(
+            certprofile.certprofile().certFormat(), keyInfoPair.getPublic());
 
         LOG.info("generated keypair {} with generator {}", keyspec, name);
-      } catch (XiSecurityException ex) {
+      } catch (XiSecurityException | InvalidKeySpecException ex) {
         String msg = "error generating keypair " + keyspec + " using generator " + name;
         LogUtil.error(LOG, ex, msg);
         throw new OperationException(ErrorCode.SYSTEM_FAILURE, msg);
       }
 
       // adapt the algorithm identifier in private key and public key
-      AlgorithmIdentifier keyAlgId = keyspec.algorithmIdentifier();
-      if (!privateKey.getPrivateKeyAlgorithm().equals(keyAlgId)) {
-        Asn1BitString asn1PublicKeyData = privateKey.getPublicKey();
-        privateKey = new PrivateKeyInfo(keyAlgId,
-            privateKey.getPrivateKey(), privateKey.getAttributes(),
-            asn1PublicKeyData == null ? null : asn1PublicKeyData.getOctets());
-      }
+      if (!c509) {
+        AlgorithmIdentifier keyAlgId = keyspec.algorithmIdentifier();
+        if (!privateKey.getPrivateKeyAlgorithm().equals(keyAlgId)) {
+          Asn1BitString asn1PublicKeyData = privateKey.getPublicKey();
+          privateKey = new PrivateKeyInfo(keyAlgId,
+              privateKey.getPrivateKey(), privateKey.getAttributes(),
+              asn1PublicKeyData == null ? null : asn1PublicKeyData.getOctets());
+        }
 
-      if (!grantedPublicKeyInfo.getAlgorithm().equals(keyAlgId)) {
-        try {
-          grantedPublicKeyInfo = new SubjectPublicKeyInfo(keyAlgId,
-              grantedPublicKeyInfo.subjectPublicKey());
-        } catch (Exception e) {
-          throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE, e);
+        if (!grantedPublicKeyInfo.x509().getAlgorithm().equals(keyAlgId)) {
+          try {
+            grantedPublicKeyInfo = SubjectPublicKeyInfoVariant.ofX509(
+                new SubjectPublicKeyInfo(keyAlgId, grantedPublicKeyInfo.x509().subjectPublicKey()));
+          } catch (Exception e) {
+            throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE, e);
+          }
         }
       }
     } else {
@@ -220,7 +227,7 @@ class GrandCertTemplateBuilder {
     }
 
     // subject
-    X500Name grantedSubject;
+    NameVariant grantedSubject;
     if (forCrossCert) {
       // For cross certificate, the original requested certificate must be used.
       grantedSubject = requestedSubject;
@@ -233,7 +240,7 @@ class GrandCertTemplateBuilder {
     }
 
     // make sure that the grantedSubject does not equal the CA's subject
-    if (X509Util.canonicalizeName(grantedSubject).equals(caInfo.publicCaInfo().c14nSubject())) {
+    if (grantedSubject.canonicalizedName().equals(caInfo.publicCaInfo().c14nSubject())) {
       throw new OperationException(ErrorCode.ALREADY_ISSUED,
           "certificate with the same subject as CA is not allowed");
     }
@@ -251,7 +258,7 @@ class GrandCertTemplateBuilder {
         validity = caInfo.maxValidity();
       }
 
-      Instant maxNotAfter = validity.add(grantedNotBefore);
+      Instant maxNotAfter = validity.notAfter(grantedNotBefore);
       // maxNotAfter not after 99991231-235959.000
       if (maxNotAfter.isAfter(MAX_CERT_TIME)) {
         maxNotAfter = MAX_CERT_TIME;

@@ -12,7 +12,6 @@ import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.LogUtil;
 
 import java.io.File;

@@ -5,12 +5,9 @@ package org.xipki.ca.api.profile.ctrl;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.MatterOIDs;
-import org.xipki.codec.x509.id.OIDs;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.util.conf.Range;
 
 import java.io.BufferedReader;
@@ -75,58 +72,21 @@ public class SubjectDnSpec {
 
   private static final Range RANGE_16_16 = new Range(16, 16);
 
-  private static final Map<Asn1Oid, Range> RANGES = new HashMap<>();
+  private static final Map<RDNAttributeType, Range> RANGES = new HashMap<>();
 
-  private static final Map<Asn1Oid, TextValidator> PATTERNS = new HashMap<>();
+  private static final Map<RDNAttributeType, TextValidator> PATTERNS = new HashMap<>();
 
-  private static final Map<Asn1Oid, StringControl> STRING_CONTROLS = new HashMap<>();
+  private static final Map<RDNAttributeType, StringControl> STRING_CONTROLS = new HashMap<>();
 
-  private static final List<Asn1Oid> FORWARD_DNS;
+  private static final List<RDNAttributeType> FORWARD_DNS;
 
   private static final Set<String> COUNTRY_AREA_CODES = new HashSet<>();
 
   static {
-    // ----- RDN order -----
-    BufferedReader reader = getReader("org.xipki.ca.rdnorder.cfg", "/conf/rdnorder.cfg");
-    List<Asn1Oid> tmpForwardDNs = new ArrayList<>(25);
-    String line;
-    try {
-      while ((line = reader.readLine()) != null) {
-        line = line.trim();
-        if (line.isEmpty() || line.startsWith("#")) {
-          continue;
-        }
-
-        tmpForwardDNs.add(new Asn1Oid(line));
-      }
-    } catch (Exception ex) {
-      throw new ExceptionInInitializerError(new Exception(
-          "could not load RDN order: " + ex.getMessage(), ex));
-    } finally {
-      try {
-        reader.close();
-      } catch (IOException ex) {
-      }
-    }
-
-    FORWARD_DNS = Collections.unmodifiableList(tmpForwardDNs);
-    if (LOG.isInfoEnabled()) {
-      StringBuilder sb = new StringBuilder(500);
-      sb.append("forward RDNs: ");
-      for (Asn1Oid oid : FORWARD_DNS) {
-        sb.append(OIDs.oidToDisplayName(oid)).append(", ");
-      }
-
-      if (!FORWARD_DNS.isEmpty()) {
-        sb.delete(sb.length() - 2, sb.length());
-      }
-
-      LOG.info(sb.toString());
-    }
-
     // ----- country/area code -----
-    reader = getReader("org.xipki.ca.areacode.cfg", "/conf/areacode.cfg");
+    BufferedReader reader = getReader("org.xipki.ca.areacode.cfg", "/conf/areacode.cfg");
     try {
+      String line;
       while ((line = reader.readLine()) != null) {
         line = line.trim();
         if (line.isEmpty() || line.startsWith("#")) {
@@ -165,144 +125,171 @@ public class SubjectDnSpec {
       }
     }
 
+    // ----- RDN order -----
+    reader = getReader("org.xipki.ca.rdnorder.cfg", "/conf/rdnorder.cfg");
+    List<RDNAttributeType> tmpForwardDNs = new ArrayList<>(25);
+    String line;
+    try {
+      while ((line = reader.readLine()) != null) {
+        line = line.trim();
+        if (line.isEmpty() || line.startsWith("#")) {
+          continue;
+        }
+
+        RDNAttributeType type = RDNAttributeType.ofText(line);
+        if (type == null) {
+          throw new IllegalArgumentException("invalid RDN attribute type " + line);
+        }
+        tmpForwardDNs.add(type);
+      }
+    } catch (Exception ex) {
+      throw new ExceptionInInitializerError(new Exception(
+          "could not load RDN order: " + ex.getMessage(), ex));
+    } finally {
+      try {
+        reader.close();
+      } catch (IOException ex) {
+      }
+    }
+
+    FORWARD_DNS = Collections.unmodifiableList(tmpForwardDNs);
+    if (LOG.isInfoEnabled()) {
+      StringBuilder sb = new StringBuilder(500);
+      sb.append("forward RDNs: ");
+      for (RDNAttributeType type : FORWARD_DNS) {
+        sb.append(type).append(", ");
+      }
+
+      if (!FORWARD_DNS.isEmpty()) {
+        sb.delete(sb.length() - 2, sb.length());
+      }
+
+      LOG.info(sb.toString());
+    }
+
     // ----- Type, Length -----
-    Set<Asn1Oid> ids = new HashSet<>();
+    Set<RDNAttributeType> ids = new HashSet<>();
 
     // businessCategory
-    conf(ids, AttributeOIDs.businessCategory, RANGE_1_128, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.businessCategory, RANGE_1_128, StringControl.PrintableOrUtf8);
 
-    // countryName, countryOfCitizenship, countryOfResidence,
-    // jurisdictionOfIncorporationCountryName
-    Asn1Oid[] idList = new Asn1Oid[] {
-        AttributeOIDs.country, AttributeOIDs.countryOfCitizenship,
-        AttributeOIDs.countryOfResidence, AttributeOIDs.jurIncorporationCountry};
-    for (Asn1Oid m : idList) {
+    RDNAttributeType[] idList = new RDNAttributeType[] {
+        RDNAttributeType.country, RDNAttributeType.jurIncorporationCountry};
+    for (RDNAttributeType m : idList) {
       conf(ids, m, RANGE_COUNTRY_NAME, StringControl.Printable);
     }
 
     // commonName
-    conf(ids, AttributeOIDs.commonName, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.commonName, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // emailAddress
-    conf(ids, AttributeOIDs.emailAddress, RANGE_1_255, StringControl.IA5);
-
-    // DATE_OF_BIRTH
-    conf(ids, AttributeOIDs.dateOfBirth, RANGE_DATE_OF_BIRTH, null);
-    PATTERNS.put(AttributeOIDs.dateOfBirth, TextValidator.DATE_OF_BIRTH);
+    conf(ids, RDNAttributeType.emailAddress, RANGE_1_255, StringControl.IA5);
 
     // domainComponent
-    conf(ids, AttributeOIDs.domainComponent, null, StringControl.IA5);
+    conf(ids, RDNAttributeType.domainComponent, null, StringControl.IA5);
 
     // RFC 2256 dmdName
-    conf(ids, AttributeOIDs.dmdName, null, StringControl.PrintableOrUtf8);
-
-    // gender
-    conf(ids, AttributeOIDs.gender, RANGE_GENDER, StringControl.Printable);
-    PATTERNS.put(AttributeOIDs.gender, TextValidator.GENDER);
+    conf(ids, RDNAttributeType.dmdName, null, StringControl.PrintableOrUtf8);
 
     // generation qualifier
-    conf(ids, AttributeOIDs.generationQualifier, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.generationQualifier, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // givenName
-    conf(ids, AttributeOIDs.givenName, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.givenName, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // initials
-    conf(ids, AttributeOIDs.initials, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.initials, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // LDAP user ID
-    conf(ids, AttributeOIDs.userid, null, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.userid, null, StringControl.PrintableOrUtf8);
 
     // localityName, jurisdictionOfIncorporationLocalityName
-    idList = new Asn1Oid[] {AttributeOIDs.locality, AttributeOIDs.jurIncorporationLocality};
-    for (Asn1Oid m : idList) {
+    idList = new RDNAttributeType[] {RDNAttributeType.locality,
+                RDNAttributeType.jurIncorporationLocality};
+    for (RDNAttributeType m : idList) {
       conf(ids, m, RANGE_1_128, StringControl.PrintableOrUtf8);
     }
 
     // name
-    conf(ids, AttributeOIDs.name, RANGE_NAME, StringControl.PrintableOrUtf8);
-
-    // nameOfBirth
-    conf(ids, AttributeOIDs.nameAtBirth, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.name, RANGE_NAME, StringControl.PrintableOrUtf8);
 
     // organizationName
-    conf(ids, AttributeOIDs.organization, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.organization, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // organizationIdentifier
-    conf(ids, AttributeOIDs.organizationIdentifier, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.organizationIdentifier, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // organizationalUnitName
-    conf(ids, AttributeOIDs.organizationalUnit, RANGE_1_64, StringControl.PrintableOrUtf8);
-
-    // placeOfBirth
-    conf(ids, AttributeOIDs.placeOfBirth, RANGE_1_128, StringControl.PrintableOrUtf8);
-
-    // postalAddress
-    conf(ids, AttributeOIDs.postalAddress, RANGE_POSTAL_ADDRESS, null);
+    conf(ids, RDNAttributeType.organizationalUnit, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // postalCode
-    conf(ids, AttributeOIDs.postalCode, RANGE_POSTAL_CODE, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.postalCode, RANGE_POSTAL_CODE, StringControl.PrintableOrUtf8);
 
     // pseudonym
-    conf(ids, AttributeOIDs.pseudonym, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.pseudonym, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // distinguishedNameQualifier
-    conf(ids, AttributeOIDs.dnQualifier, RANGE_1_64, StringControl.Printable);
+    conf(ids, RDNAttributeType.dnQualifier, RANGE_1_64, StringControl.Printable);
 
     // serialNumber
-    conf(ids, AttributeOIDs.serialNumber, RANGE_1_64, StringControl.Printable);
+    conf(ids, RDNAttributeType.serialNumber, RANGE_1_64, StringControl.Printable);
 
     // stateOrProvinceName, jurisdictionOfIncorporationStateOrProvinceName
-    idList = new Asn1Oid[] {AttributeOIDs.state, AttributeOIDs.jurIncorporationState};
-    for (Asn1Oid m : idList) {
+    idList = new RDNAttributeType[] {RDNAttributeType.state,
+                RDNAttributeType.jurIncorporationState};
+    for (RDNAttributeType m : idList) {
       conf(ids, m, RANGE_1_128, StringControl.PrintableOrUtf8);
     }
 
     // streetAddress
-    conf(ids, AttributeOIDs.street, RANGE_1_128, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.street, RANGE_1_128, StringControl.PrintableOrUtf8);
 
     // surName
-    conf(ids, AttributeOIDs.surname, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.surname, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // title
-    conf(ids, AttributeOIDs.title, RANGE_1_64, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.title, RANGE_1_64, StringControl.PrintableOrUtf8);
 
     // telefonNumber
-    conf(ids, AttributeOIDs.telephoneNumber, null, StringControl.PrintableOrUtf8);
+    conf(ids, RDNAttributeType.telephone, null, StringControl.PrintableOrUtf8);
 
-    // unstructedAddress
-    conf(ids, AttributeOIDs.unstructuredAddress, null, StringControl.PrintableOrUtf8);
+    // unstructuredAddress
+    conf(ids, RDNAttributeType.unstructuredAddress, null, StringControl.PrintableOrUtf8);
 
-    // unstructedName
-    conf(ids, AttributeOIDs.unstructuredName, null, StringControl.PrintableOrUtf8);
+    // trustAnchorID
+    conf(ids, RDNAttributeType.trustAnchorID, null, null);
+
+    // unstructuredName
+    conf(ids, RDNAttributeType.unstructuredName, null, StringControl.PrintableOrUtf8);
 
     // CSA Matter specification
-    Asn1Oid[] oids = new Asn1Oid[] {
-        MatterOIDs.matter_node_id,
-        MatterOIDs.matter_firmware_signing_id,
-        MatterOIDs.matter_icac_id,
-        MatterOIDs.matter_rcac_id,
-        MatterOIDs.matter_fabric_id,
-        MatterOIDs.matter_vvs_id };
-    for (Asn1Oid oid : oids) {
+    RDNAttributeType[] oids = new RDNAttributeType[] {
+        RDNAttributeType.matter_node_id,
+        RDNAttributeType.matter_firmware_signing_id,
+        RDNAttributeType.matter_icac_id,
+        RDNAttributeType.matter_rcac_id,
+        RDNAttributeType.matter_fabric_id,
+        RDNAttributeType.matter_vvs_id };
+    for (RDNAttributeType oid : oids) {
       conf(ids, oid, RANGE_16_16, StringControl.Utf8);
       PATTERNS.put(oid, TextValidator.UPPER_HEX);
     }
 
-    conf(ids, MatterOIDs.matter_noc_cat, RANGE_8_8, StringControl.Utf8);
-    PATTERNS.put(MatterOIDs.matter_noc_cat, TextValidator.UPPER_HEX);
+    conf(ids, RDNAttributeType.matter_noc_cat, RANGE_8_8, StringControl.Utf8);
+    PATTERNS.put(RDNAttributeType.matter_noc_cat, TextValidator.UPPER_HEX);
 
-    conf(ids, MatterOIDs.matter_oid_vid, RANGE_4_4, StringControl.PrintableOrUtf8);
-    PATTERNS.put(MatterOIDs.matter_oid_vid, TextValidator.UPPER_HEX);
+    conf(ids, RDNAttributeType.matter_oid_vid, RANGE_4_4, StringControl.PrintableOrUtf8);
+    PATTERNS.put(RDNAttributeType.matter_oid_vid, TextValidator.UPPER_HEX);
 
-    conf(ids, MatterOIDs.matter_oid_pid, RANGE_4_4, StringControl.PrintableOrUtf8);
-    PATTERNS.put(MatterOIDs.matter_oid_pid, TextValidator.UPPER_HEX);
+    conf(ids, RDNAttributeType.matter_oid_pid, RANGE_4_4, StringControl.PrintableOrUtf8);
+    PATTERNS.put(RDNAttributeType.matter_oid_pid, TextValidator.UPPER_HEX);
   }
 
   private SubjectDnSpec() {
   }
 
   private static void conf(
-      Set<Asn1Oid> types, Asn1Oid type,
+      Set<RDNAttributeType> types, RDNAttributeType type,
       Range range, StringControl stringControl) {
     types.add(type);
     if (range != null) {
@@ -315,7 +302,7 @@ public class SubjectDnSpec {
   }
 
   public static void fixRdnControl(RdnControl control) {
-    Asn1Oid type = Args.notNull(control, "control").type();
+    RDNAttributeType type = Args.notNull(control, "control").type();
 
     // pattern
     if (control.pattern() == null && PATTERNS.containsKey(type)) {
@@ -358,7 +345,7 @@ public class SubjectDnSpec {
     }
   } // method fixRdnControl
 
-  public static List<Asn1Oid> getForwardDNs() {
+  public static List<RDNAttributeType> getForwardDNs() {
     return FORWARD_DNS;
   }
 
@@ -367,7 +354,8 @@ public class SubjectDnSpec {
     return COUNTRY_AREA_CODES.isEmpty() || COUNTRY_AREA_CODES.contains(code.toUpperCase());
   }
 
-  private static BufferedReader getReader(String propKey, String fallbackResource) {
+  static BufferedReader getReader(
+      String propKey, String fallbackResourcePath) {
     String confFile = System.getProperty(propKey);
     if (StringUtil.isNotBlank(confFile)) {
       LOG.info("read from file {}", confFile);
@@ -378,10 +366,10 @@ public class SubjectDnSpec {
       }
     } else {
       InputStream confStream = Optional.ofNullable(
-          SubjectDnSpec.class.getResourceAsStream(fallbackResource))
+          SubjectDnSpec.class.getResourceAsStream(fallbackResourcePath))
           .orElseThrow(() -> new IllegalStateException(
-              "could not access non-existing resource " + fallbackResource));
-      LOG.info("read from resource {}", fallbackResource);
+              "could not access non-existing resource " + fallbackResourcePath));
+      LOG.info("read from resource {}", fallbackResourcePath);
       return new BufferedReader(new InputStreamReader(confStream, StandardCharsets.UTF_8));
     }
   } // method getReader

@@ -37,7 +37,7 @@ public class KeypairGenEntryWrapper {
   }
 
   public void init(SecurityFactory securityFactory, P11CryptServiceFactory p11CryptServiceFactory,
-                  Set<KeypairGeneratorFactory> factories, int shardId, DataSourceMap dataSourceMap)
+                   Set<KeypairGeneratorFactory> factories, int shardId, DataSourceMap dataSourceMap)
       throws GenerationException {
     Args.notNull(securityFactory, "securityFactory");
     dbEntry.faulty(true);

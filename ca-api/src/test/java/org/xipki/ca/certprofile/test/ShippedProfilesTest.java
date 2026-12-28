@@ -9,7 +9,7 @@ import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.xipki.ca.api.profile.CertprofileValidator;
 import org.xipki.ca.certprofile.xijson.XijsonCertprofile;
-import org.xipki.ca.certprofile.xijson.conf.XijsonCertprofileType;
+import org.xipki.crypto.core.CertFormat;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,13 +29,23 @@ import java.util.stream.Stream;
 public class ShippedProfilesTest {
 
   private static final String[] DIRS = {
-      "../assemblies/xipki-setup/src/assembly/unfiltered/xipki-mgmt-cli/xipki/ca-setup/certprofile",
-      "../assemblies/xipki-qa/src/assembly/unfiltered/xipki-qa-cli/qa/certprofile",
-      "../assemblies/xipki-qa/src/assembly/unfiltered/xipki-qa-cli/qa/cab/certprofile"};
+      "../assemblies/xipki-setup/src/assembly/unfiltered/c509/" +
+          "xipki-mgmt-cli/xipki/ca-setup/certprofile",
+      "../assemblies/xipki-qa/src/assembly/unfiltered/c509/" +
+          "xipki-qa-cli/qa/certprofile",
+      "../assemblies/xipki-setup/src/assembly/unfiltered/x509/" +
+          "xipki-mgmt-cli/xipki/ca-setup/certprofile",
+      "../assemblies/xipki-qa/src/assembly/unfiltered/x509/" +
+          "xipki-qa-cli/qa/certprofile",
+      "../assemblies/xipki-qa/src/assembly/unfiltered/x509/" +
+          "xipki-qa-cli/qa/cab/certprofile"};
+
+  private final CertFormat certFormat;
 
   private final Path file;
 
-  public ShippedProfilesTest(String name, Path file) {
+  public ShippedProfilesTest(String name, CertFormat certFormat, Path file) {
+    this.certFormat = certFormat;
     this.file = file;
   }
 
@@ -44,26 +54,23 @@ public class ShippedProfilesTest {
     List<Object[]> ret = new ArrayList<>();
     for (String dir : DIRS) {
       Path path = Paths.get(dir);
+      CertFormat format = dir.contains("/c509/") ? CertFormat.C509 : CertFormat.X509;
       Assert.assertTrue("directory " + path.toAbsolutePath() + " exists", Files.isDirectory(path));
       try (Stream<Path> files = Files.list(path)) {
         files.filter(f -> f.getFileName().toString().matches("certprofile-.*\\.json"))
             .sorted()
             .forEach(f -> ret.add(new Object[]{
-                path.getParent().getFileName() + "/" + f.getFileName(), f}));
+                format + "/" + path.getParent().getFileName() + "/" + f.getFileName(),
+                format, f}));
       }
     }
     return ret;
   }
 
-  /** Profile with an own extension, loaded with {@link ExtendedCertprofile}. */
-  private static final String EXTENDED = "certprofile-extended.json";
-
   @Test
   public void profileIsValid() throws Exception {
-    XijsonCertprofileType conf = XijsonCertprofileType.parse(file.toFile());
-    XijsonCertprofile profile = EXTENDED.equals(file.getFileName().toString())
-        ? new ExtendedCertprofile() : new XijsonCertprofile();
-    profile.initialize(conf);
+    XijsonCertprofile profile = new XijsonCertprofile();
+    profile.initialize(certFormat, Files.readString(file));
     CertprofileValidator.validate(profile);
   }
 

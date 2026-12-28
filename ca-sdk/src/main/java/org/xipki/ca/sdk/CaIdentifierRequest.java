@@ -3,12 +3,11 @@
 
 package org.xipki.ca.sdk;
 
+import org.xipki.codec.Hex;
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
-import org.xipki.pkix.util.X509Util;
 
 /**
  * CA Identifier Request payload.
@@ -50,13 +49,7 @@ public class CaIdentifierRequest extends SdkRequest{
     sb.append("(");
     if (issuer != null) {
       // issuer of certificate is the subject of CA
-      sb.append("subject=");
-      try {
-        sb.append(X509Util.x500NameText(issuer.toX500Name()));
-      } catch (CodecException ex) {
-        sb.append("<ERROR>");
-      }
-      sb.append(",");
+      sb.append("subject=").append(issuer.name().toString()).append(",");
     }
 
     if (issuerCertSha1Fp != null) {
