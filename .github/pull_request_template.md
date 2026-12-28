@@ -18,7 +18,6 @@ Describe what changed and why.
 ## Validation
 
 - [ ] `mvn -B -ntp -DskipTests compile`
-- [ ] `sh tools/check-java-indent.sh`
 - [ ] Relevant tests added/updated
 
 ## Security Checklist

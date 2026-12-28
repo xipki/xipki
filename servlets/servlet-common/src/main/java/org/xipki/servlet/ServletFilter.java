@@ -6,6 +6,7 @@ package org.xipki.servlet;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.FilterConfig;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
@@ -23,7 +24,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.security.cert.X509Certificate;
+import java.security.cert.Certificate;
 import java.util.List;
 import java.util.function.Function;
 
@@ -84,8 +85,20 @@ public abstract class ServletFilter implements Filter {
   }
 
   private static String getBasedir(FilterConfig filterConfig) throws ServletException {
-    return resolveBasedir(filterConfig.getServletContext().getInitParameter(PARAM_BASEDIR),
-        System::getProperty);
+    return getBasedir(filterConfig.getServletContext());
+  }
+
+  /**
+   * Returns the base directory configured by the context parameter {@link #PARAM_BASEDIR} of
+   * the web application, see {@link #resolveBasedir(String, Function)}. Web applications that
+   * do not use this filter call it from their {@code ServletContextListener}.
+   *
+   * @param servletContext the servlet context.
+   * @return the canonical path of the base directory.
+   * @throws ServletException if the base directory is invalid.
+   */
+  public static String getBasedir(ServletContext servletContext) throws ServletException {
+    return resolveBasedir(servletContext.getInitParameter(PARAM_BASEDIR), System::getProperty);
   }
 
   /**
@@ -181,7 +194,7 @@ public abstract class ServletFilter implements Filter {
    * Xi Http Request Impl.
    * @author Lijun Liao (xipki)
    */
-  private static class XiHttpRequestImpl implements XiHttpRequest {
+  public static class XiHttpRequestImpl implements XiHttpRequest {
 
     private final HttpServletRequest req;
 
@@ -225,8 +238,8 @@ public abstract class ServletFilter implements Filter {
     }
 
     @Override
-    public X509Certificate[] getCertificateChain() {
-      return (X509Certificate[]) req.getAttribute("jakarta.servlet.request.X509Certificate");
+    public Certificate[] getCertificateChain() {
+      return (Certificate[]) req.getAttribute("jakarta.servlet.request.X509Certificate");
     }
 
     @Override

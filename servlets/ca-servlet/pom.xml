@@ -21,14 +21,14 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>${project.groupId}</groupId>
       <artifactId>servlet-common</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.xipki.crypto</groupId>
       <artifactId>xihsm</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${xicrypto.version}</version>
       <scope>runtime</scope>
     </dependency>
     <dependency>

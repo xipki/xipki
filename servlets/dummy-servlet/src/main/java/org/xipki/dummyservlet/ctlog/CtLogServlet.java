@@ -12,7 +12,7 @@ import org.xipki.asn1.cert.CtLog.DigitallySigned;
 import org.xipki.asn1.cert.CtLog.HashAlgorithm;
 import org.xipki.asn1.cert.CtLog.SignatureAlgorithm;
 import org.xipki.asn1.cert.CtLog.SignatureAndHashAlgorithm;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
@@ -20,7 +20,7 @@ import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.util.http.HttpResponse;
@@ -172,8 +172,8 @@ public class CtLogServlet {
         return new HttpResponse(HttpStatusCode.SC_BAD_REQUEST);
       }
 
-      Certificate cert = Certificate.fromEncoded(chain.get(0));
-      Certificate caCert = Certificate.fromEncoded(chain.get(1));
+      X509Certificate cert = X509Certificate.fromEncoded(chain.get(0));
+      X509Certificate caCert = X509Certificate.fromEncoded(chain.get(1));
       byte[] issuerKeyHash = HashAlgo.SHA256.hash(caCert.getSubjectPublicKeyInfo().getEncoded());
       byte[] preCertTbsCert = CtLog.getPreCertTbsCert(cert.getTBSCertificate());
 

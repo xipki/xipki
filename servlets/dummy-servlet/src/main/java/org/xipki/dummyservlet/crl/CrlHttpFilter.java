@@ -26,7 +26,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
 /**
- * Crl Http Filter.
+ * Crl Http Filter. Serves the X.509 or C509 CRLs, depending on the entry CERTFORMAT of the
+ * table DBSCHEMA in the CA database.
  *
  * @author Lijun Liao (xipki)
  */
@@ -34,7 +35,9 @@ public class CrlHttpFilter implements XiHttpFilter {
 
   private static final Logger LOG = LoggerFactory.getLogger(CrlHttpFilter.class);
 
-  private static final String RESP_CONTENT_TYPE = "application/pkix-crl";
+  private static final String CT_PKIX_CRL = "application/pkix-crl";
+
+  private static final String CT_C509_CRL = "application/c509-crl+cbor";
 
   private static final String DFLT_CA_DB_CFG = "etc/ca/database/ca-db.properties";
 
@@ -42,14 +45,29 @@ public class CrlHttpFilter implements XiHttpFilter {
 
   private final boolean hasSha1Column;
 
+  private final String crlContentType;
+
   public CrlHttpFilter(String basedir) throws Exception {
     try {
       this.dataSource = new DataSourceFactory().createDataSourceForFile(
           "ca", DFLT_CA_DB_CFG, basedir);
       this.hasSha1Column = dataSource.tableHasColumn(null, "CRL", "SHA1");
+      this.crlContentType = crlContentType(dataSource.getDbSchema(null).get("CERTFORMAT"));
     } catch (InvalidConfException | IOException | DataAccessException ex) {
       LOG.error("error initializing datasource", ex);
       throw ex;
+    }
+  }
+
+  private static String crlContentType(String certFormat) throws InvalidConfException {
+    // absent: X.509
+    if (certFormat == null || "X509".equalsIgnoreCase(certFormat)) {
+      return CT_PKIX_CRL;
+    } else if ("C509".equalsIgnoreCase(certFormat)) {
+      return CT_C509_CRL;
+    } else {
+      throw new InvalidConfException(
+          "invalid CERTFORMAT '" + certFormat + "' in table DBSCHEMA of the CA database");
     }
   }
 
@@ -148,7 +166,7 @@ public class CrlHttpFilter implements XiHttpFilter {
         respContent = dbContent;
       }
 
-      String contentType = hashalgo == null ? RESP_CONTENT_TYPE : "application/octet-stream";
+      String contentType = hashalgo == null ? crlContentType : "application/octet-stream";
       new HttpResponse(HttpStatusCode.SC_OK, contentType, null, respContent).fillResponse(resp);
     } catch (Throwable th) {
       LogUtil.error(LOG, th);

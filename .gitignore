@@ -97,3 +97,14 @@ hs_err*.log
 
 # ACME nonces saved by NonceManager
 .nonces
+.nonces-c509
+
+# pki-admin-ui build (servlets/pki-admin-servlet): npm packages, build output and tool caches
+servlets/pki-admin-servlet/pki-admin-ui/node_modules/
+servlets/pki-admin-servlet/pki-admin-ui/dist/
+servlets/pki-admin-servlet/pki-admin-ui/.vite/
+servlets/pki-admin-servlet/pki-admin-ui/coverage/
+servlets/pki-admin-servlet/pki-admin-ui/*.tsbuildinfo
+servlets/pki-admin-servlet/pki-admin-ui/.eslintcache
+servlets/pki-admin-servlet/pki-admin-ui/.env.local
+servlets/pki-admin-servlet/pki-admin-ui/.env.*.local

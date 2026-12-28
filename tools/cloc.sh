@@ -9,4 +9,6 @@ echo "working dir: ${DIR}"
 
 cd ${DIR}/..
 
-cloc --exclude-dir=example,test,target,qa .
+cloc --exclude-dir=example,sample,test,target,qa \
+  --fullpath --not-match-d='pki-admin-ui/(dist|node_modules|coverage|\.vite)' \
+  --not-match-f='pki-admin-ui/(package-lock\.json|[^/]*\.tsbuildinfo|\.eslintcache)$' .

@@ -17,14 +17,21 @@
     <log4j.dir>../shared/filtered</log4j.dir>
   </properties>
   <modules>
+    <module>servlet-common</module>
     <!-- CA -->
     <module>ca-servlet</module>
     <!-- OCSP -->
     <module>ocsp-servlet</module>
+    <!-- Issuance logs of the Merkle Tree CAs -->
+    <module>mtclog-servlet</module>
     <!-- Gateway -->
     <module>gateway-servlet</module>
     <!-- Dummy servlet for CRL download and CtLog -->
     <module>dummy-servlet</module>
+    <!-- Dummy servlet for MTC: tlog witnesses -->
+    <module>mtc-servlet</module>
+    <!-- PKI Admin: the war contains pki-admin-ui (sub folder), built with Node.js -->
+    <module>pki-admin-servlet</module>
   </modules>
   <build>
     <plugins>

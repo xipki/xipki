@@ -38,10 +38,9 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <skipDeploy>false</skipDeploy>
     <xicrypto.version>7.0.0-SNAPSHOT</xicrypto.version>
-    <xipki-common.version>7.0.0-SNAPSHOT</xipki-common.version>
     <hikaricp.version>7.1.0</hikaricp.version>
     <jakarta.servlet.version>5.0.0</jakarta.servlet.version>
-    <jline.version>4.7.0</jline.version>
+    <jline.version>4.7.1</jline.version>
     <picocli.version>4.7.7</picocli.version>
     <slf4j.version>2.0.20</slf4j.version>
 
@@ -50,7 +49,7 @@
     <jdbc.mariadb.version>3.5.11</jdbc.mariadb.version>
 
     <!-- Only for test purpose -->
-    <bcprov.version>2.73.13</bcprov.version>
+    <bcprov.version>2.73.14</bcprov.version>
     <junit.version>4.13.2</junit.version>
 
     <!-- plugin versions -->
@@ -69,22 +68,31 @@
     <maven.source-plugin.version>3.4.0</maven.source-plugin.version>
     <maven.surefire-plugin.version>3.5.6</maven.surefire-plugin.version>
     <maven.war-plugin.version>3.5.1</maven.war-plugin.version>
-    <central-publishing-maven-plugin.version>0.11.0</central-publishing-maven-plugin.version>
+    <central-publishing-maven-plugin.version>0.12.0</central-publishing-maven-plugin.version>
   </properties>
   <modules>
+    <module>util</module>
+    <module>datasource</module>
+    <module>pkix-asn1</module>
+    <module>pkix-cbor</module>
+    <module>pkix</module>
     <module>pkix-protocol</module>
+
     <!-- PKI SDK/Client -->
     <module>pki-client</module>
+    <module>ca-sdk</module>
     <!-- PKI -->
+    <module>ca-mgmt</module>
+    <module>ca-dbtool</module>
+
     <module>ocsp-api</module>
     <module>ocsp-server</module>
-    <module>gateway</module>
-
     <module>ca-api</module>
     <module>ca-server</module>
-    <module>ca-mgmt-test</module>
-    <module>shells</module>
+    <module>gateway</module>
     <module>qa</module>
+
+    <module>shells</module>
     <module>servlets</module>
     <module>assemblies</module>
   </modules>
@@ -163,6 +171,7 @@
         <extensions>true</extensions>
         <configuration>
           <publishingServerId>sonatype-central</publishingServerId>
+          <skipPublishing>${skipDeploy}</skipPublishing>
         </configuration>
       </plugin>
     </plugins>
@@ -180,13 +189,13 @@
           <artifactId>maven-dependency-plugin</artifactId>
           <version>${maven.dependency-plugin.version}</version>
         </plugin>
-        <plugin>
+        <!--plugin>
           <artifactId>maven-deploy-plugin</artifactId>
           <version>${maven.deploy-plugin.version}</version>
           <configuration>
             <skip>${skipDeploy}</skip>
           </configuration>
-        </plugin>
+        </plugin-->
         <plugin>
           <artifactId>maven-install-plugin</artifactId>
           <version>${maven.install-plugin.version}</version>
