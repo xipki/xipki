@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026 xipki. All rights reserved.
+ * License Apache License 2.0
+ * Author: palos.chen@trustasia.com
+ */
+
+.pki-admin-layout {
+  min-height: 100vh;
+}
+
+.pki-admin-desktop-nav.ant-layout-sider {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.pki-admin-nav-brand {
+  padding: 20px 16px 12px;
+}
+
+.pki-admin-nav-brand .ant-typography {
+  color: #fff;
+  margin: 0;
+  font-size: 17px;
+}
+
+.pki-admin-nav-format {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
+}
+
+.pki-admin-drawer-format {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: normal;
+}
+
+.pki-admin-desktop-nav .ant-menu-item-group-title,
+.pki-admin-mobile-drawer .ant-menu-item-group-title {
+  padding-top: 22px;
+  padding-bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-transform: uppercase;
+  cursor: default;
+  user-select: none;
+}
+
+.pki-admin-content.ant-layout-content {
+  margin: 20px;
+  padding: 24px;
+  min-width: 0;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.pki-admin-menu-trigger.ant-btn {
+  display: none;
+}
+
+@media (max-width: 991px) {
+  .pki-admin-desktop-nav.ant-layout-sider {
+    display: none;
+  }
+
+  .pki-admin-menu-trigger.ant-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+  }
+
+  .pki-admin-content.ant-layout-content {
+    margin: 16px;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .pki-admin-content.ant-layout-content {
+    margin: 12px;
+    padding: 14px;
+  }
+}
