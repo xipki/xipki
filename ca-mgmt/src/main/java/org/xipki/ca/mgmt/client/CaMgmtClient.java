@@ -21,7 +21,7 @@ import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.pkix.cert.CertFormat;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
@@ -79,6 +79,10 @@ public class CaMgmtClient implements CaManager {
 
   private boolean initialized;
 
+  private int connectTimeoutMs;
+
+  private int readTimeoutMs;
+
   private CaMgmtException initException;
 
   static {
@@ -119,6 +123,16 @@ public class CaMgmtClient implements CaManager {
       initialized = true;
     }
   } // method initIfNotDone
+
+  /**
+   * Sets the timeouts of each request.
+   * @param connectTimeoutMs connect timeout in milliseconds, 0 for no timeout.
+   * @param readTimeoutMs read timeout in milliseconds, 0 for no timeout.
+   */
+  public void setTimeouts(int connectTimeoutMs, int readTimeoutMs) {
+    this.connectTimeoutMs = Args.notNegative(connectTimeoutMs, "connectTimeoutMs");
+    this.readTimeoutMs = Args.notNegative(readTimeoutMs, "readTimeoutMs");
+  }
 
   public void setServerUrl(String serverUrl) throws MalformedURLException {
     Args.notBlank(serverUrl, "serverUrl");
@@ -167,8 +181,9 @@ public class CaMgmtClient implements CaManager {
   }
 
   @Override
-  public Map<String, String> getDbSchemas() throws CaMgmtException {
-    JsonMap respJson = transmitJson(MgmtAction.getDbSchemas, null);
+  public Map<String, String> getDbSchemas(boolean withReserved) throws CaMgmtException {
+    JsonMap respJson = transmitJson(MgmtAction.getDbSchemas,
+        new MgmtRequest.GetDbSchemas(withReserved));
     try {
       return MgmtResponse.GetDbSchemas.parse(respJson).result();
     } catch (CodecException e) {
@@ -215,6 +230,37 @@ public class CaMgmtClient implements CaManager {
     try {
       return MgmtResponse.StringSet.parse(respJson).result();
     } catch (CodecException e) {
+      throw new CaMgmtException(e);
+    }
+  }
+
+  @Override
+  public String getMtcInfo(String caName) throws CaMgmtException {
+    JsonMap respJson = transmitJson(MgmtAction.getMtcInfo, new MgmtRequest.Name(caName));
+    try {
+      return MgmtResponse.StringResponse.parse(respJson).result();
+    } catch (CodecException e) {
+      throw new CaMgmtException(e);
+    }
+  }
+
+  @Override
+  public String checkMtcLog(String caName, boolean repair) throws CaMgmtException {
+    JsonMap respJson = transmitJson(MgmtAction.checkMtcLog,
+        new MgmtRequest.CheckMtcLog(caName, repair));
+    try {
+      return MgmtResponse.StringResponse.parse(respJson).result();
+    } catch (CodecException e) {
+      throw new CaMgmtException(e);
+    }
+  }
+
+  @Override
+  public int startNewMtcLog(String caName) throws CaMgmtException {
+    JsonMap respJson = transmitJson(MgmtAction.startNewMtcLog, new MgmtRequest.Name(caName));
+    try {
+      return Integer.parseInt(MgmtResponse.StringResponse.parse(respJson).result());
+    } catch (CodecException | NumberFormatException e) {
       throw new CaMgmtException(e);
     }
   }
@@ -300,7 +346,7 @@ public class CaMgmtClient implements CaManager {
     try {
       String str = MgmtResponse.StringResponse.parse(respJson).result();
       return CertUtil.parseCerts(str.getBytes(StandardCharsets.UTF_8));
-    } catch (IOException | CodecException | CertificateException ex) {
+    } catch (CodecException | CertificateException ex) {
       throw new CaMgmtException(ex);
     }
   }
@@ -316,8 +362,8 @@ public class CaMgmtClient implements CaManager {
   }
 
   @Override
-  public CertFormat getCertFormat(String caName) throws CaMgmtException {
-    JsonMap respJson = transmitJson(MgmtAction.getCertFormat, new MgmtRequest.Name(caName));
+  public CertFormat getCertFormat() throws CaMgmtException {
+    JsonMap respJson = transmitJson(MgmtAction.getCertFormat, null);
     try {
       String str = MgmtResponse.StringResponse.parse(respJson).result();
       return CertFormat.valueOf(str.toUpperCase(Locale.ROOT).replace(".", ""));
@@ -639,10 +685,11 @@ public class CaMgmtClient implements CaManager {
 
   @Override
   public CertVariant generateRootCa(
-      CaEntry caEntry, String certprofileName, String subject,
+      CaEntry caEntry, String certprofileName, String subject, List<String> subjectAltNames,
       String serialNumber, Instant notBefore, Instant notAfter) throws CaMgmtException {
     MgmtRequest.GenerateRootCa req = new MgmtRequest.GenerateRootCa(
         caEntry, certprofileName, subject);
+    req.setSubjectAltNames(subjectAltNames);
     req.setSerialNumber(serialNumber);
     req.setNotBefore(notBefore);
     req.setNotAfter(notAfter);
@@ -724,11 +771,11 @@ public class CaMgmtClient implements CaManager {
 
   @Override
   public List<CertListInfo> listCertificates(
-      String caName, NameVariant subjectPattern, Instant validFrom,
+      String caName, String subjectPattern, Instant validFrom,
       Instant validTo, CertListOrderBy orderBy, int numEntries) throws CaMgmtException {
     MgmtRequest.ListCertificates req = new MgmtRequest.ListCertificates(caName);
     if (subjectPattern != null) {
-      req.setEncodedSubjectDnPattern(subjectPattern.getEncoded());
+      req.setSubjectDnPattern(subjectPattern);
     }
 
     req.setValidFrom(validFrom);
@@ -866,6 +913,10 @@ public class CaMgmtClient implements CaManager {
 
       httpUrlConnection.setDoOutput(true);
       httpUrlConnection.setUseCaches(false);
+      // a redirect could replay a management request or send it to another endpoint
+      httpUrlConnection.setInstanceFollowRedirects(false);
+      httpUrlConnection.setConnectTimeout(connectTimeoutMs);
+      httpUrlConnection.setReadTimeout(readTimeoutMs);
 
       httpUrlConnection.setRequestMethod("POST");
       httpUrlConnection.setRequestProperty("Content-Type", REQUEST_CT);
