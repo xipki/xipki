@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app>
+    <display-name>XiPKI MTC Dummy Server (tlog witnesses and mirror)</display-name>
+    <!-- Base directory, against which relative paths in the configuration are resolved.
+         A relative value is resolved against the base directory of the servlet container:
+         CATALINA_BASE (Tomcat), JETTY_BASE (Jetty), jboss.server.base.dir (WildFly) or the
+         domain directory (GlassFish, Payara). Override it in the container, e.g. in Tomcat's
+         conf/context.xml:
+         <Parameter name="xipki.basedir" value="/path/to/xipki" override="false"/> -->
+    <context-param>
+        <param-name>xipki.basedir</param-name>
+        <param-value>xipki</param-value>
+    </context-param>
+    <session-config>
+        <session-timeout>120</session-timeout>
+    </session-config>
+    <filter>
+        <filter-name>witness-filter</filter-name>
+        <filter-class>org.xipki.mtcservlet.witness.WitnessServletFilter</filter-class>
+    </filter>
+    <filter>
+        <filter-name>mirror-filter</filter-name>
+        <filter-class>org.xipki.mtcservlet.mirror.MirrorServletFilter</filter-class>
+    </filter>
+    <filter-mapping>
+        <filter-name>witness-filter</filter-name>
+        <url-pattern>/witness/*</url-pattern>
+    </filter-mapping>
+    <filter-mapping>
+        <filter-name>mirror-filter</filter-name>
+        <url-pattern>/mirror/*</url-pattern>
+    </filter-mapping>
+</web-app>

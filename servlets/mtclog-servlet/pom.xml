@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.xipki.pki.servlet</groupId>
+    <artifactId>servlets</artifactId>
+    <version>7.0.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>mtclog-servlet</artifactId>
+  <packaging>war</packaging>
+  <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <logfile>mtclog</logfile>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.xipki.pki</groupId>
+      <artifactId>pkix</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.xipki.pki</groupId>
+      <artifactId>datasource</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-jdk14</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>servlet-common</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.servlet</groupId>
+      <artifactId>jakarta.servlet-api</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- crypto backend of the tests, in the servlet container from its lib -->
+      <groupId>org.xipki.crypto</groupId>
+      <artifactId>crypto-be-bc</artifactId>
+      <version>${xicrypto.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- in-memory database for the tests -->
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
