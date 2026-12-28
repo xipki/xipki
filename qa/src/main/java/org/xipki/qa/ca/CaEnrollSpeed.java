@@ -83,7 +83,7 @@ public class CaEnrollSpeed extends SpeedExecutor {
   private final boolean caGenKeyPair;
 
   public CaEnrollSpeed(String caName, CaEnrollBenchEntry speedEntry,
-                          int maxRequests, int num, String description)
+                       int maxRequests, int num, String description)
       throws Exception {
     super(description);
     this.caName = caName;
@@ -118,7 +118,7 @@ public class CaEnrollSpeed extends SpeedExecutor {
     for (int i = 0; i < num; i++) {
       long thisIndex = index.getAndIncrement();
       EnrollCertsRequest.Entry entry = new EnrollCertsRequest.Entry();
-      entry.setSubject(new NameType(speedEntry.getX500Name(thisIndex).getEncoded()));
+      entry.setSubject(new NameType(speedEntry.getName(thisIndex).getEncoded()));
       if (!caGenKeyPair) {
         entry.setSubjectPublicKey(speedEntry.getSubjectPublicKeyInfo().getEncoded());
       }

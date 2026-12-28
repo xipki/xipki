@@ -3,27 +3,29 @@
 
 package org.xipki.shell.qa;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.mgmt.shell.CaMgmtRuntime;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.servlet.CaMgmtTestServer;
 import org.xipki.ca.server.test.CaH2TestEnv;
 import org.xipki.codec.Base64;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.shell.security.SecurityShellMain;
 import org.xipki.util.conf.ConfigurableProperties;
@@ -36,6 +38,7 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,7 +61,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class QaShellH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -80,18 +87,23 @@ public class QaShellH2Test {
 
   private static Path caCertFile;
 
-  @BeforeClass
-  public static void init() throws Exception {
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
     Path home = Files.createTempDirectory("xipki-qa-shell");
     work = Files.createDirectories(home.resolve("work"));
 
-    env = new CaH2TestEnv("ocsp", "keypool");
+    env = new CaH2TestEnv(certFormat, "ocsp", "keypool");
     server = env.caManager();
-    X509Cert mgmtCert = certOf(newKeystore());
+    CertVariant mgmtCert = certOf(newKeystore());
     httpServer = new CaMgmtTestServer(server, mgmtCert, mgmtCert);
 
     caCertFile = file("ca.der");
-    Files.write(caCertFile, env.caCert().getEncoded());
+    Files.write(caCertFile, env.caCertVariant().getEncoded());
 
     Path etc = Files.createDirectories(home.resolve("xipki/etc"));
     Files.writeString(etc.resolve("ca-mgmt-client.json"),
@@ -105,14 +117,17 @@ public class QaShellH2Test {
     Files.writeString(tlsProfile, server.getCertprofile(PROFILE).conf());
     qaConf = Files.createDirectories(home.resolve("xipki/ca-qa"))
         .resolve("qa-certcheck-conf.json");
-    Files.writeString(qaConf, qaConfJson(rootcaProfile, tlsProfile));
+    Files.writeString(qaConf, qaConfJson(certFormat, rootcaProfile, tlsProfile));
 
     System.setProperty("org.xipki.shell.home", home.toString());
   }
 
-  private static String qaConfJson(Path rootcaProfile, Path tlsProfile) throws Exception {
+  private static String qaConfJson(CertFormat certFormat, Path rootcaProfile, Path tlsProfile)
+      throws Exception {
     CaUris uris = server.getCa(CA).base().caUris();
-    return "{\"issuers\": [{\"name\": \"rootca\", \"cert\": {\"file\": \"" + path(caCertFile)
+    return
+        "{\"certFormat\": \"" + certFormat +
+            "\", \"issuers\": [{\"name\": \"rootca\", \"cert\": {\"file\": \"" + path(caCertFile)
         + "\"}, \"validityMode\": \"cutoff\", \"caIssuerUrls\": " + jsonList(uris.cacertUris())
         + ", \"ocspUrls\": " + jsonList(uris.ocspUris())
         + ", \"crlUrls\": " + jsonList(uris.crlUris())
@@ -121,15 +136,24 @@ public class QaShellH2Test {
         + "\"}, {\"name\": \"" + PROFILE + "\", \"file\": \"" + path(tlsProfile) + "\"}]}";
   }
 
-  @AfterClass
-  public static void shutdown() {
+  @Parameterized.AfterParam
+  public static void shutdown() throws Exception {
     System.clearProperty("org.xipki.shell.home");
+    // client and QA manager are cached per JVM: new ones for the next certificate format
+    resetCache(CaMgmtRuntime.class, "cachedClient");
+    resetCache(QaRuntime.class, "caQaManager");
     if (httpServer != null) {
       httpServer.close();
     }
     if (env != null) {
       env.close();
     }
+  }
+
+  private static void resetCache(Class<?> clazz, String fieldName) throws Exception {
+    Field field = clazz.getDeclaredField(fieldName);
+    field.setAccessible(true);
+    field.set(null, null);
   }
 
   // ----- certificate check -----
@@ -141,8 +165,12 @@ public class QaShellH2Test {
     Path p12 = newKeystore();
     Path csr = file("qa.csr");
     String subject = "CN=qa" + COUNTER.incrementAndGet() + ".example.org,O=myorg,C=DE";
-    Result r = run(new SecurityShellMain.RootCommand(), "csr-p12", "--p12", p12.toString(),
-        "--password", PWD, "--subject", subject, "--out", csr.toString());
+    List<String> args = new ArrayList<>(List.of("csr-p12", "--p12", p12.toString(),
+        "--password", PWD, "--subject", subject, "--out", csr.toString()));
+    if (format == CertFormat.C509) {
+      args.add("--c509");
+    }
+    Result r = run(new SecurityShellMain.RootCommand(), args.toArray(new String[0]));
     Assert.assertEquals(r.err, 0, r.exitCode);
     Path cert = file("qa.der");
     Files.write(cert, server.generateCertificate(CA, PROFILE, Files.readAllBytes(csr), null, null)
@@ -218,10 +246,10 @@ public class QaShellH2Test {
 
     // a CA with URIs: only the given URIs are checked
     String name = "qa-uris-" + COUNTER.incrementAndGet();
-    CaEntry entry = CaH2TestEnv.newCaEntry(name);
+    CaEntry entry = CaH2TestEnv.newCaEntry(name, format);
     entry.base().setCaUris(new CaUris(null, List.of("http://ocsp.example.org"),
         List.of("http://crl.example.org"), null));
-    server.generateRootCa(entry, "rootca", "CN=" + name + ",O=myorg,C=DE", "1", null, null);
+    server.generateRootCa(entry, "rootca", "CN=" + name + ",O=myorg,C=DE", null, "1", null, null);
 
     ok("ca-check", "--name", name, "--ocsp-uri", "http://ocsp.example.org");
     ok("ca-check", "--name", name, "--permission", "all");
@@ -262,7 +290,7 @@ public class QaShellH2Test {
   @Test
   public void requestorAndCareqCheck() throws Exception {
     String name = "qa-requestor-" + COUNTER.incrementAndGet();
-    X509Cert cert = certOf(newKeystore());
+    CertVariant cert = certOf(newKeystore());
     Path certFile = file("requestor.der");
     Files.write(certFile, cert.getEncoded());
     server.addRequestor(new RequestorEntry(new NameId(null, name), RequestorEntry.TYPE_CERT,
@@ -405,10 +433,10 @@ public class QaShellH2Test {
     return p12;
   }
 
-  private static X509Cert certOf(Path p12) throws Exception {
+  private static CertVariant certOf(Path p12) throws Exception {
     try (InputStream in = Files.newInputStream(p12)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
-          PWD.toCharArray(), (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
+              PWD.toCharArray(), (CertVariant) null).certChain()[0];
     }
   }
 

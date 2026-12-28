@@ -3,10 +3,10 @@
 
 package org.xipki.qa.ca.test;
 
-import org.junit.AfterClass;
 import org.junit.Assert;
-import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
 import org.xipki.ca.api.mgmt.entry.KeypairGenEntry;
@@ -14,12 +14,13 @@ import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
 import org.xipki.codec.Base64;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.KeyCertBytesPair;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.qa.ca.FillKeypool;
 import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.util.misc.NameId;
@@ -39,7 +40,11 @@ import java.util.List;
  *
  * @author Lijun Liao (xipki)
  */
+@RunWith(Parameterized.class)
 public class KeypoolH2Test {
+
+  @Parameterized.Parameter
+  public CertFormat format;
 
   private static final String CA = CaH2TestEnv.CA_NAME;
 
@@ -53,9 +58,14 @@ public class KeypoolH2Test {
 
   private static Path keypoolDbConf;
 
-  @BeforeClass
-  public static void init() throws Exception {
-    env = new CaH2TestEnv("keypool");
+  @Parameterized.Parameters(name = "{0}")
+  public static CertFormat[] formats() {
+    return CertFormat.values();
+  }
+
+  @Parameterized.BeforeParam
+  public static void init(CertFormat certFormat) throws Exception {
+    env = new CaH2TestEnv(certFormat, "keypool");
     caManager = env.caManager();
     keypoolDbConf = env.extraDbConf("keypool");
 
@@ -74,7 +84,7 @@ public class KeypoolH2Test {
     caManager.changeCa(change);
   }
 
-  @AfterClass
+  @Parameterized.AfterParam
   public static void shutdown() {
     if (env != null) {
       env.close();
@@ -98,9 +108,9 @@ public class KeypoolH2Test {
   public void keysAreTakenFromThePool() throws Exception {
     Assert.assertEquals(NUM_KEYS, keysInPool());
 
-    X509Cert cert1 = generate("keypool1.example.org");
+    CertVariant cert1 = generate("keypool1.example.org");
     Assert.assertEquals(NUM_KEYS - 1, keysInPool());
-    X509Cert cert2 = generate("keypool2.example.org");
+    CertVariant cert2 = generate("keypool2.example.org");
     Assert.assertEquals(NUM_KEYS - 2, keysInPool());
     Assert.assertNotEquals("different keys", cert1.publicKey(), cert2.publicKey());
 
@@ -108,11 +118,11 @@ public class KeypoolH2Test {
     Assert.assertThrows(CaMgmtException.class, () -> generate("keypool3.example.org"));
   }
 
-  private static X509Cert generate(String commonName) throws Exception {
+  private static CertVariant generate(String commonName) throws Exception {
     KeyCertBytesPair keyCert = caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
         "CN=" + commonName + ",O=myorg,C=DE", null, null);
     Assert.assertNotNull("private key", keyCert.key());
-    return X509Util.parseCert(keyCert.cert());
+    return CertUtil.parseCert(keyCert.cert());
   }
 
   private static int keysInPool() throws Exception {

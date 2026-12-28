@@ -8,6 +8,7 @@ import org.xipki.datasource.DataSourceFactory;
 import org.xipki.qa.ca.FillKeypool;
 import org.xipki.shell.Completion;
 import org.xipki.shell.PicocliShell;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.security.SecurityCompleters;
 import org.xipki.shell.security.XiShellBaseCommand;
@@ -40,6 +41,8 @@ public class QaShellMain {
       QaSecurityCommands.SpeedSignP12Command.class,
 
       QaCaCommands.InitCaQaCommand.class,
+      QaMtcCommands.MtcVerifyCommand.class,
+      QaMtcCommands.MtcLogVerifyCommand.class,
       QaCaCommands.CheckCertCommand.class,
       QaCaCommands.CaAliasCheckCommand.class,
       QaCaCommands.CaCheckCommand.class,
@@ -129,6 +132,7 @@ public class QaShellMain {
       private String encAlg = "AES128/GCM";
 
       @Option(names = "--password", description = "password to encrypt the generated keypair")
+      @Sensitive
       private String passwordHint;
 
       @Option(names = "--keyspec",

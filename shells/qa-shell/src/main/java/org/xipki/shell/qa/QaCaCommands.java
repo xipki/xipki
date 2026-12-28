@@ -3,18 +3,11 @@
 
 package org.xipki.shell.qa;
 
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.pkcs10.CertificationRequestInfo;
-import org.xipki.asn1.x509.Extensions;
 import org.xipki.ca.api.mgmt.CaManager;
 import org.xipki.ca.api.mgmt.CaProfileEntry;
 import org.xipki.ca.api.mgmt.CaStatus;
 import org.xipki.ca.api.mgmt.CrlControl;
 import org.xipki.ca.api.mgmt.Permissions;
-import org.xipki.ca.mgmt.shell.CaCompleters;
-import org.xipki.ca.mgmt.shell.CaMgmtRuntime;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.ca.ValidityMode;
 import org.xipki.ca.api.mgmt.entry.CaEntry;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
@@ -22,14 +15,21 @@ import org.xipki.ca.api.mgmt.entry.ChangeCaEntry;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.api.mgmt.entry.SignerEntry;
+import org.xipki.ca.api.profile.ctrl.CaUris;
+import org.xipki.ca.api.profile.ctrl.ValidityMode;
 import org.xipki.ca.mgmt.client.CaMgmtClient;
+import org.xipki.ca.mgmt.shell.CaCompleters;
+import org.xipki.ca.mgmt.shell.CaMgmtRuntime;
 import org.xipki.codec.Base64;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CsrVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.qa.ValidationIssue;
 import org.xipki.qa.ValidationResult;
 import org.xipki.qa.ca.CaEnrollBenchEntry;
@@ -131,17 +131,18 @@ class QaCaCommands {
         }
 
         IssuerInfo issuerInfo = qaManager.getIssuer(effectiveIssuer);
-        CertprofileQa qa = Optional.ofNullable(qaManager.getCertprofile(profileName))
-            .orElseThrow(() -> new IllegalArgumentException(
-                "found no certificate profile named '" + profileName + "'"));
+        boolean c509 = issuerInfo.getCert().hasC509();
 
-        CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
-        CertificationRequestInfo reqInfo = csr.getCertificationRequestInfo();
-        Extensions extensions = csr.getExtensionRequest();
+        CertprofileQa qa = Optional.ofNullable(qaManager.getCertprofile(profileName))
+              .orElseThrow(() -> new IllegalArgumentException(
+                  "found no certificate profile named '" + profileName + "'"));
+
+        CsrVariant csr = CertUtil.parseCsr(new File(csrFile));
+        ExtensionsVariant extensions = csr.extensionRequest();
 
         byte[] certBytes = IoUtil.read(certFile);
         ValidationResult result = qa.checkCert(certBytes, issuerInfo,
-            reqInfo.getSubject(), reqInfo.getSubjectPKInfo(), extensions);
+            csr.subject(), csr.subjectPKInfo(), extensions);
 
         StringBuilder sb = new StringBuilder();
         sb.append(certFile).append(" (certprofile ").append(profileName).append(")\n");
@@ -395,7 +396,7 @@ class QaCaCommands {
             list.clear();
             break;
           }
-          list.add(X509Util.parseCert(new File(file)).getEncoded());
+          list.add(CertUtil.parseCert(new File(file)).getEncoded());
         }
         entry.setEncodedCertchain(list);
       }
@@ -761,6 +762,12 @@ class QaCaCommands {
           if (pairs.value(algoName) != null) {
             pairs.putPair(algoName, pairs.value(algoName).toUpperCase(Locale.ROOT));
           }
+          // the CA replaces the keystore file by its content
+          String keystore = pairs.value("keystore");
+          if (keystore != null && keystore.startsWith("file:")) {
+            pairs.putPair("keystore", "base64:" + Base64.encodeToString(
+                IoUtil.read(keystore.substring("file:".length()))));
+          }
           signerConf = pairs.getEncoded();
           assertEquals("conf", signerConf, actual.conf());
         }
@@ -773,7 +780,7 @@ class QaCaCommands {
     }
   }
 
-  abstract static class AbstractSpeedEnrollCommand extends XiShellBaseCommand {
+  abstract static class AbstractSpeedEnrollCommand extends QaCommand {
 
     @Option(names = "--ca", required = true, description = "CA name")
     @Completion(CaCompleters.CaNameCompleter.class)
@@ -835,7 +842,8 @@ class QaCaCommands {
             "\nprofile: ", certprofile, "\nmaxRequests: ", maxRequests);
 
         CaEnrollBenchEntry speedEntry = new CaEnrollBenchEntry(
-            certprofile, null, subjectTemplate, randomDn());
+            qaManager().getCertFormat() == CertFormat.C509, certprofile, null,
+            subjectTemplate, randomDn());
         CaEnrollSpeed speed = new CaEnrollSpeed(
             caName, speedEntry, maxRequests, num, description);
         speed.setDuration(duration).setThreads(numThreads).execute();
@@ -866,10 +874,12 @@ class QaCaCommands {
             "subjectTemplate: ", subjectTemplate, "\nprofile: ", certprofile,
             "\nkeySpec: ", keyspec, "\nmaxRequests: ", maxRequests);
 
+        CertFormat certFormat = qaManager().getCertFormat();
+        boolean c509 = certFormat == CertFormat.C509;
         KeySpec ks = KeySpec.ofKeySpec(keyspec);
-        CaEnrollBenchKeyEntry keyEntry = new CaEnrollBenchKeyEntry(ks, !newKey);
+        CaEnrollBenchKeyEntry keyEntry = new CaEnrollBenchKeyEntry(c509, ks, !newKey);
         CaEnrollBenchEntry speedEntry = new CaEnrollBenchEntry(
-            certprofile, keyEntry, subjectTemplate, randomDn());
+            c509, certprofile, keyEntry, subjectTemplate, randomDn());
         CaEnrollSpeed speed = new CaEnrollSpeed(
             caName, speedEntry, maxRequests, num, description);
         speed.setDuration(duration).setThreads(numThreads).execute();
@@ -902,8 +912,8 @@ class QaCaCommands {
       return true;
     } else if (certBytes1 != null && certBytes2 != null) {
       try {
-        return Arrays.equals(X509Util.parseCert(certBytes1).getEncoded(),
-            X509Util.parseCert(certBytes2).getEncoded());
+        return Arrays.equals(CertUtil.parseCert(certBytes1).getEncoded(),
+            CertUtil.parseCert(certBytes2).getEncoded());
       } catch (Exception ex) {
         return false;
       }

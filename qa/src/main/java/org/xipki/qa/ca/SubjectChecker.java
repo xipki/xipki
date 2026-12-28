@@ -6,7 +6,8 @@ package org.xipki.qa.ca;
 import org.xipki.asn1.x500.AttributeTypeAndValue;
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.pkix.ca.BadCertTemplateException;
+import org.xipki.c509.registry.ConstRDNAttributeType;
+import org.xipki.ca.api.profile.BadCertTemplateException;
 import org.xipki.ca.api.profile.ctrl.RdnControl;
 import org.xipki.ca.api.profile.ctrl.StringType;
 import org.xipki.ca.api.profile.ctrl.SubjectControl;
@@ -19,19 +20,21 @@ import org.xipki.codec.asn1.Asn1PrintableString;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.OIDs;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.codec.x509.OIDs;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.qa.ValidationIssue;
-import org.xipki.util.misc.CollectionUtil;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 
 /**
- * X509 Subject Checker.
+ * Subject Checker.
  *
  * @author Lijun Liao (xipki)
  */
@@ -43,18 +46,18 @@ public class SubjectChecker {
     this.subjectControl = Args.notNull(subjectControl, "subjectControl");
   }
 
-  public List<ValidationIssue> checkSubject(X500Name subject, X500Name requestedSubject) {
+  public List<ValidationIssue> checkSubject(NameVariant subject, NameVariant requestedSubject) {
     Args.notNull(subject, "subject");
     Args.notNull(requestedSubject, "requestedSubject");
 
     // collect subject attribute types to check
-    Set<Asn1Oid> oids = new HashSet<>(subjectControl.types());
-    oids.addAll(subject.getAttributeTypes());
+    Set<RDNAttributeType> types = new HashSet<>(subjectControl.types());
+    types.addAll(subject.attributeTypes());
 
     List<ValidationIssue> result = new LinkedList<>();
 
-    for (Asn1Oid type : oids) {
-      ValidationIssue valIssue = createSubjectIssue(type);
+    for (RDNAttributeType type : types) {
+      ValidationIssue valIssue = createSubjectIssue(type, subject.hasC509());
 
       try {
         checkSubjectAttribute(valIssue, type, subject, requestedSubject);
@@ -68,38 +71,22 @@ public class SubjectChecker {
   } // method checkSubject
 
   private void checkSubjectAttribute(
-      ValidationIssue issue, Asn1Oid type, X500Name subject,
-      X500Name requestedSubject) throws BadCertTemplateException {
+      ValidationIssue issue, RDNAttributeType type, NameVariant subject,
+      NameVariant requestedSubject) throws BadCertTemplateException {
     // control
     RdnControl rdnControl = subjectControl.getControl(type);
     int minOccurs = (rdnControl == null) ? 0 : rdnControl.minOccurs();
     int maxOccurs = (rdnControl == null) ? 0 : rdnControl.maxOccurs();
 
-    List<RDN> rdns = subject.getRDNs(type);
-    int rdnsSize = (rdns == null) ? 0 : rdns.size();
-
+    int rdnsSize = subject.attributeCount(type);
     if (rdnsSize < minOccurs || rdnsSize > maxOccurs) {
       issue.setFailureMessage("number of RDNs '" + rdnsSize
           + "' is not within [" + minOccurs + ", " + maxOccurs + "]");
       return;
     }
 
-    List<String> requestedCoreAtvTextValues = new LinkedList<>();
-
-    List<RDN> requestedRdns = requestedSubject.getRDNs(type);
-    if (rdnControl == null || rdnControl.value() == null) {
-      if (requestedRdns != null && !requestedRdns.isEmpty()) {
-        for (RDN requestedRdn : requestedRdns) {
-          AttributeTypeAndValue firstAtv = requestedRdn.getFirst();
-          String textValue = getRdnTextValue(firstAtv.getType(), firstAtv.getValue());
-          requestedCoreAtvTextValues.add(textValue);
-        }
-      } else if (rdnControl != null && rdnControl.value() != null) {
-        requestedCoreAtvTextValues.add(rdnControl.value());
-      }
-    } else {
-      requestedCoreAtvTextValues.add(rdnControl.value());
-    }
+    List<String> requestedCoreAtvTextValues = (rdnControl == null || rdnControl.value() == null)
+        ? requestedTexts(type, requestedSubject) : List.of(rdnControl.value());
 
     if (rdnsSize == 0) {
       // check optional attribute but is present in requestedSubject
@@ -112,24 +99,13 @@ public class SubjectChecker {
     StringBuilder failureMsg = new StringBuilder();
 
     // check the encoding
-    StringType stringType = rdnControl.stringType();
-
-    for (int i = 0; i < rdns.size(); i++) {
-      RDN rdn = rdns.get(i);
-      if (rdn.size() > 1) {
-        failureMsg.append("size of RDN[").append(i).append("] is '")
-            .append(rdn.size()).append("' but expected '1'");
-        failureMsg.append("; ");
-        continue;
+    List<String> texts = texts(type, subject, rdnControl.stringType(), failureMsg);
+    for (int i = 0; i < texts.size(); i++) {
+      String atvTextValue = texts.get(i);
+      if (atvTextValue != null) {
+        checkAttributeTypeAndValue("RDN[" + i + "]", type, atvTextValue,
+            rdnControl, requestedCoreAtvTextValues, i, failureMsg);
       }
-
-      String atvTextValue = getAtvValueString("RDN[" + i + "]", rdn.get(0), stringType, failureMsg);
-      if (atvTextValue == null) {
-        continue;
-      }
-
-      checkAttributeTypeAndValue("RDN[" + i + "]", type, atvTextValue,
-          rdnControl, requestedCoreAtvTextValues, i, failureMsg);
     }
 
     int len = failureMsg.length();
@@ -137,56 +113,89 @@ public class SubjectChecker {
       failureMsg.delete(len - 2, len);
       issue.setFailureMessage(failureMsg.toString());
     }
-  } // method checkSubjectAttributeNotMultiValued
+  } // method checkSubjectAttribute
 
-  private void checkAttributeTypeAndValue(
-      String name, Asn1Oid type, String atvTextValue,
+  private static List<String> requestedTexts(RDNAttributeType type, NameVariant requestedSubject)
+      throws BadCertTemplateException {
+    if (requestedSubject.hasC509() || !type.id().hasOid()) {
+      return requestedSubject.attributeTexts(type);
+    }
+
+    List<String> texts = new ArrayList<>(1);
+    for (RDN rdn : requestedSubject.x509().getRDNs(type.id().nonNullOid())) {
+      AttributeTypeAndValue firstAtv = rdn.getFirst();
+      texts.add(getRdnTextValue(firstAtv.getType(), firstAtv.getValue()));
+    }
+    return texts;
+  }
+
+  /** Returns the text of each RDN, or null for the RDN which is added to the failureMsg. */
+  private static List<String> texts(
+      RDNAttributeType type, NameVariant subject, StringType stringType, StringBuilder failureMsg)
+      throws BadCertTemplateException {
+    if (subject.hasC509()) {
+      return subject.attributeTexts(type);
+    }
+
+    X500Name name = subject.x509();
+    List<RDN> rdns = name.getRDNs(type.id().nonNullOid());
+    List<String> texts = new ArrayList<>(rdns.size());
+    for (int i = 0; i < rdns.size(); i++) {
+      RDN rdn = rdns.get(i);
+      String text = null;
+      if (rdn.size() > 1) {
+        failureMsg.append("size of RDN[").append(i).append("] is '")
+            .append(rdn.size()).append("' but expected '1'; ");
+      } else if (stringType != null && !matchStringType(rdn.get(0).getValue(), stringType)) {
+        failureMsg.append("RDN[").append(i).append("] is not of type ")
+            .append(stringType.name()).append("; ");
+      } else {
+        text = getRdnTextValue(rdn.get(0).getType(), rdn.get(0).getValue());
+      }
+      texts.add(text);
+    }
+    return texts;
+  }
+
+  private static void checkAttributeTypeAndValue(
+      String name, RDNAttributeType type, String atvTextValue,
       RdnControl rdnControl, List<String> requestedCoreAtvTextValues,
       int index, StringBuilder failureMsg) {
-    Args.notNull(atvTextValue, "atvTextValue");
-    if (AttributeOIDs.emailAddress.equals(type)) {
+    boolean emailAddress = RDNAttributeType.emailAddress.equals(type);
+    if (emailAddress) {
       atvTextValue = atvTextValue.toLowerCase();
     }
 
-    if (rdnControl != null) {
-      TextValidator pattern = rdnControl.pattern();
-      if (pattern != null) {
-        boolean matches = pattern.isValid(atvTextValue);
-        if (!matches) {
-          failureMsg.append(name).append(" '").append(atvTextValue)
-            .append("' is not valid against regex '")
-            .append(pattern.pattern()).append("'; ");
-          return;
-        }
-      }
+    TextValidator pattern = rdnControl.pattern();
+    if (pattern != null && !pattern.isValid(atvTextValue)) {
+      failureMsg.append(name).append(" '").append(atvTextValue)
+          .append("' is not valid against regex '")
+          .append(pattern.pattern()).append("'; ");
+      return;
     }
 
-    if (CollectionUtil.isEmpty(requestedCoreAtvTextValues)) {
-      if (!type.equals(AttributeOIDs.serialNumber)) {
+    boolean serialNumber = RDNAttributeType.serialNumber.equals(type);
+    if (index >= requestedCoreAtvTextValues.size()) {
+      if (!serialNumber) {
         failureMsg.append("is present but not contained in the request; ");
       }
-    } else {
-      String requestedCoreAtvTextValue = requestedCoreAtvTextValues.get(index);
-      if (!type.equals(AttributeOIDs.serialNumber)) {
-        if (requestedCoreAtvTextValue != null
-            && type.equals(AttributeOIDs.emailAddress)) {
-          requestedCoreAtvTextValue = requestedCoreAtvTextValue.toLowerCase();
-        }
+      return;
+    }
 
-        if (!atvTextValue.equals(requestedCoreAtvTextValue)) {
-          failureMsg.append("content '").append(atvTextValue)
+    String requestedCoreAtvTextValue = requestedCoreAtvTextValues.get(index);
+    if (!serialNumber) {
+      if (requestedCoreAtvTextValue != null && emailAddress) {
+        requestedCoreAtvTextValue = requestedCoreAtvTextValue.toLowerCase();
+      }
+
+      if (!atvTextValue.equals(requestedCoreAtvTextValue)) {
+        failureMsg.append("content '").append(atvTextValue)
             .append("' but expected '").append(requestedCoreAtvTextValue).append("'; ");
-        }
       }
     }
   } // method checkAttributeTypeAndValue
 
   private static boolean matchStringType(Asn1Primitive atvValue, StringType stringType) {
-    if (stringType == null) {
-      // both PrintableString and UTF8String are allowed.
-      return (atvValue instanceof Asn1PrintableString || atvValue instanceof Asn1Utf8String);
-    }
-
     boolean correctStringType;
     switch (stringType) {
       case printableString:
@@ -231,25 +240,17 @@ public class SubjectChecker {
     }
   } // method getRdnTextValue
 
-  private static ValidationIssue createSubjectIssue(Asn1Oid subjectAttrType) {
-    String attrName = OIDs.getName(subjectAttrType);
-    return new ValidationIssue("X509.SUBJECT." + attrName,
-          "attribute " + attrName + " (" + subjectAttrType.getId() + ")");
-  } // method createSubjectIssue
-
-  private static String getAtvValueString(
-      String name, AttributeTypeAndValue atv, StringType stringType, StringBuilder failureMsg)
-      throws BadCertTemplateException {
-    Asn1Primitive atvValue = atv.getValue();
-
-    if (stringType != null) {
-      if (!matchStringType(atvValue, stringType)) {
-        failureMsg.append(name).append(" is not of type ").append(stringType.name()).append("; ");
-        return null;
-      }
+  private static ValidationIssue createSubjectIssue(RDNAttributeType type, boolean c509) {
+    if (c509) {
+      String attrName = ConstRDNAttributeType.name(type.id().nonNullLongId());
+      return new ValidationIssue("C509.SUBJECT." + attrName,
+          "attribute " + attrName + " (" + type + ")");
     }
 
-    return getRdnTextValue(atv.getType(), atvValue);
-  } // method getAtvValueString
+    Asn1Oid oid = type.id().nonNullOid();
+    String attrName = OIDs.getName(oid);
+    return new ValidationIssue("X509.SUBJECT." + attrName,
+        "attribute " + attrName + " (" + oid.getId() + ")");
+  } // method createSubjectIssue
 
 }

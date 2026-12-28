@@ -10,6 +10,9 @@
   </parent>
   <artifactId>qa-shell</artifactId>
   <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <skipDeploy>true</skipDeploy>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.xipki.pki</groupId>
@@ -17,14 +20,14 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki</groupId>
       <artifactId>pkix</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki.shell</groupId>
       <artifactId>ca-mgmt-shell</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>${project.groupId}</groupId>
@@ -46,13 +49,20 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- OCSP server for the tests -->
+      <groupId>org.xipki.pki</groupId>
+      <artifactId>ocsp-server</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.xipki.crypto</groupId>
-      <artifactId>crypto-be-jdk</artifactId>
+      <artifactId>crypto-be-bc</artifactId>
       <version>${xicrypto.version}</version>
       <scope>test</scope>
     </dependency>
@@ -69,14 +79,6 @@
   </dependencies>
   <build>
     <plugins>
-      <plugin>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <configuration>
-          <!-- crypto-be-jdk: ML-DSA with context string, and the expanded ML-DSA / ML-KEM private keys
-               from the seed, use the internals of the JDK -->
-          <argLine>--add-exports java.base/sun.security.provider=ALL-UNNAMED --add-exports java.base/com.sun.crypto.provider=ALL-UNNAMED</argLine>
-        </configuration>
-      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>

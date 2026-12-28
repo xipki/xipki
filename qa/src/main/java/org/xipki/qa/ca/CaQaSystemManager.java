@@ -10,6 +10,9 @@ import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.pkix.cert.AltNameVariant;
+import org.xipki.util.exception.PkixException;
 import org.xipki.util.misc.LogUtil;
 
 import java.io.Closeable;
@@ -38,6 +41,8 @@ public class CaQaSystemManager implements Closeable {
   private final Map<String, IssuerInfo> issuerInfoMap = new HashMap<>();
 
   private final AtomicBoolean initialized = new AtomicBoolean(false);
+
+  private CertFormat certFormat = CertFormat.X509;
 
   public CaQaSystemManager() {
   }
@@ -69,6 +74,8 @@ public class CaQaSystemManager implements Closeable {
       return false;
     }
 
+    certFormat = qaConf.getCertFormat();
+
     for (QaconfType.Issuer issuer : qaConf.getIssuers()) {
       byte[] certBytes;
       try {
@@ -90,28 +97,38 @@ public class CaQaSystemManager implements Closeable {
         return false;
       }
 
+      AltNameVariant subjectAltName = null;
+      if (!issuer.getSubjectAltNames().isEmpty()) {
+        try {
+          subjectAltName = AltNameVariant.of(certFormat, issuer.getSubjectAltNames());
+        } catch (PkixException | RuntimeException ex) {
+          LogUtil.error(LOG, ex, "invalid subjectAltNames of issuer " + issuer.getName());
+          return false;
+        }
+      }
+
       IssuerInfo issuerInfo;
       try {
         issuerInfo = new IssuerInfo(issuer.getCaIssuerUrls(),
             issuer.getOcspUrls(), issuer.getCrlUrls(),
-            issuer.getDeltaCrlUrls(), certBytes, cutoffNotAfter);
+            issuer.getDeltaCrlUrls(), certBytes, cutoffNotAfter, subjectAltName);
       } catch (CertificateException ex) {
         LogUtil.error(LOG, ex, "could not parse certificate of issuer " + issuer.getName());
         continue;
       }
 
       issuerInfoMap.put(issuer.getName(), issuerInfo);
-      LOG.info("configured X509 issuer {}", issuer.getName());
+      LOG.info("configured {} issuer {}", certFormat, issuer.getName());
     }
 
     for (QaconfType.Certprofile type : qaConf.getCertprofiles()) {
       String name = type.getName();
       try {
         String content = type.readContent();
-        CertprofileQa certprofileQa = new CertprofileQa(content);
+        CertprofileQa certprofileQa = new CertprofileQa(certFormat, content);
 
         profileMap.put(name, certprofileQa);
-        LOG.info("configured X509 certificate profile {}", name);
+        LOG.info("configured {} certificate profile {}", certFormat, name);
       } catch (IOException | CertprofileException ex) {
         LogUtil.error(LOG, ex, "could not parse QA certificate profile " + name);
       }
@@ -125,6 +142,10 @@ public class CaQaSystemManager implements Closeable {
 
   @Override
   public void close() {
+  }
+
+  public CertFormat getCertFormat() {
+    return certFormat;
   }
 
   public Set<String> getIssuerNames() {

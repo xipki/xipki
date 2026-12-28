@@ -6,7 +6,7 @@ package org.xipki.qa.ocsp;
 import org.xipki.codec.util.TripleState;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 
 /**
  * OCSP Response Option options.
@@ -15,7 +15,7 @@ import org.xipki.pkix.cert.X509Cert;
  */
 public class OcspResponseOption {
 
-  private X509Cert respIssuer;
+  private CertVariant respIssuer;
 
   private TripleState nonceOccurrence;
 
@@ -30,11 +30,11 @@ public class OcspResponseOption {
   public OcspResponseOption() {
   }
 
-  public X509Cert getRespIssuer() {
+  public CertVariant getRespIssuer() {
     return respIssuer;
   }
 
-  public void setRespIssuer(X509Cert respIssuer) {
+  public void setRespIssuer(CertVariant respIssuer) {
     this.respIssuer = respIssuer;
   }
 

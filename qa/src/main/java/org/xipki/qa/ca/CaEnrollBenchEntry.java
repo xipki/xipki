@@ -5,12 +5,14 @@ package org.xipki.qa.ca;
 
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.c509.name.C509Name;
+import org.xipki.c509.name.C509RdnAttribute;
+import org.xipki.c509.name.SpecialText;
 import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.OIDs;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.id.RDNAttributeType;
 import org.xipki.pkix.util.X509Util;
 
 import java.util.List;
@@ -49,68 +51,96 @@ public class CaEnrollBenchEntry {
 
   private static class IncreasableSubject {
 
-    private final X500Name subjectTemplate;
+    private final NameVariant subjectTemplate;
 
-    private final Asn1Oid subjectRdnForIncrement;
+    private final RDNAttributeType subjectRdnForIncrement;
 
-    private IncreasableSubject(String subjectTemplate, RandomDn randomDn) {
+    private final boolean c509;
+
+    private IncreasableSubject(boolean c509, String subjectTemplate, RandomDn randomDn) {
       Args.notNull(randomDn, "randomDn");
-
-      this.subjectTemplate = new X500Name(Args.notBlank(subjectTemplate, "subjectTemplate"));
+      Args.notBlank(subjectTemplate, "subjectTemplate");
+      this.c509 = c509;
+      this.subjectTemplate = c509 ? NameVariant.ofC509(new C509Name(subjectTemplate))
+          : NameVariant.ofX509(new X500Name(subjectTemplate));
 
       switch (randomDn) {
         case GIVENNAME:
-          this.subjectRdnForIncrement = AttributeOIDs.givenName;
+          this.subjectRdnForIncrement = RDNAttributeType.givenName;
           break;
         case SURNAME:
-          this.subjectRdnForIncrement = AttributeOIDs.surname;
+          this.subjectRdnForIncrement = RDNAttributeType.surname;
           break;
         case STREET:
-          this.subjectRdnForIncrement = AttributeOIDs.street;
+          this.subjectRdnForIncrement = RDNAttributeType.street;
           break;
         case POSTALCODE:
-          this.subjectRdnForIncrement = AttributeOIDs.postalCode;
+          this.subjectRdnForIncrement = RDNAttributeType.postalCode;
           break;
         case O:
-          this.subjectRdnForIncrement = AttributeOIDs.organization;
+          this.subjectRdnForIncrement = RDNAttributeType.organization;
           break;
         case OU:
-          this.subjectRdnForIncrement = AttributeOIDs.organizationalUnit;
+          this.subjectRdnForIncrement = RDNAttributeType.organizationalUnit;
           break;
         case CN:
-          this.subjectRdnForIncrement = AttributeOIDs.commonName;
+          this.subjectRdnForIncrement = RDNAttributeType.commonName;
           break;
         default:
           throw new IllegalStateException("should not reach here, unknown randomDn " + randomDn);
       }
 
-      if (this.subjectTemplate.getRDNs(this.subjectRdnForIncrement).isEmpty()) {
+      if (!this.subjectTemplate.hasAttribute(this.subjectRdnForIncrement)) {
         throw new IllegalArgumentException("subjectTemplate does not contain DN field " +
-            OIDs.oidToDisplayName(this.subjectRdnForIncrement));
+            this.subjectRdnForIncrement);
       }
     } // constructor
 
-    private X500Name getX500Name(long index) {
-      List<RDN> baseRdns = subjectTemplate.getRDNs();
+    private NameVariant getName(long index) {
+      if (c509) {
+        C509RdnAttribute[] baseRdns = subjectTemplate.c509().getAttributes();
 
-      final int n = baseRdns.size();
-      RDN[] newRdns = new RDN[n];
+        final int n = baseRdns.length;
+        C509RdnAttribute[] newRdns = new C509RdnAttribute[n];
 
-      boolean incremented = false;
-      for (int i = 0; i < n; i++) {
-        RDN rdn = baseRdns.get(i);
-        if (!incremented) {
-          if (rdn.getFirst().getType().equals(subjectRdnForIncrement)) {
-            String text = X509Util.rdnValueToString(rdn.getFirst().getValue());
-            rdn = new RDN(subjectRdnForIncrement, new Asn1Utf8String(text + index));
-            incremented = true;
+        boolean incremented = false;
+        for (int i = 0; i < n; i++) {
+          C509RdnAttribute rdn = baseRdns[i];
+          if (!incremented) {
+            if (rdn.attributeType() == subjectRdnForIncrement.id().nonNullLongId()) {
+              String text = rdn.attributeValueAsText();
+              rdn = new C509RdnAttribute(subjectRdnForIncrement.id().nonNullLongId(),
+                  SpecialText.ofText(text + index));
+              incremented = true;
+            }
           }
-        }
 
-        newRdns[i] = rdn;
+          newRdns[i] = rdn;
+        }
+        return NameVariant.ofC509(new C509Name(newRdns));
+      } else {
+        List<RDN> baseRdns = subjectTemplate.x509().getRDNs();
+
+        final int n = baseRdns.size();
+        RDN[] newRdns = new RDN[n];
+
+        boolean incremented = false;
+        for (int i = 0; i < n; i++) {
+          RDN rdn = baseRdns.get(i);
+          if (!incremented) {
+            if (rdn.getFirst().getType().equals(subjectRdnForIncrement.id().nonNullOid())) {
+              String text = X509Util.rdnValueToString(rdn.getFirst().getValue());
+              rdn = new RDN(subjectRdnForIncrement.id().nonNullOid(),
+                      new Asn1Utf8String(text + index));
+              incremented = true;
+            }
+          }
+
+          newRdns[i] = rdn;
+        }
+        return NameVariant.ofX509(new X500Name(newRdns));
       }
-      return new X500Name(newRdns);
-    } // method getX500Name
+    } // method getName
 
   } // class IncreasableSubject
 
@@ -120,19 +150,27 @@ public class CaEnrollBenchEntry {
 
   private final IncreasableSubject subject;
 
-  public CaEnrollBenchEntry(String certprofile, CaEnrollBenchKeyEntry keyEntry,
+  /**
+   * @param c509 whether the CA issues C509 certificates.
+   * @param keyEntry the source of the public keys, {@code null} if the CA generates the keypairs.
+   */
+  public CaEnrollBenchEntry(boolean c509, String certprofile, CaEnrollBenchKeyEntry keyEntry,
                             String subjectTemplate, RandomDn randomDn) {
     this.certprofile = Args.notBlank(certprofile, "certprofile");
     this.keyEntry = keyEntry;
-    this.subject = new IncreasableSubject(subjectTemplate, randomDn);
+    this.subject = new IncreasableSubject(c509, subjectTemplate, randomDn);
   }
 
-  public SubjectPublicKeyInfo getSubjectPublicKeyInfo() throws Exception {
-    return keyEntry == null ? null : keyEntry.getSubjectPublicKeyInfo();
+  public SubjectPublicKeyInfoVariant getSubjectPublicKeyInfo() throws Exception {
+    if (keyEntry == null) {
+      return null;
+    }
+
+    return keyEntry.getSubjectPublicKeyInfo();
   }
 
-  public X500Name getX500Name(long index) {
-    return subject.getX500Name(index);
+  public NameVariant getName(long index) {
+    return subject.getName(index);
   }
 
   public String getCertprofile() {

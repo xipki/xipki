@@ -8,20 +8,23 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.Extensions;
+import org.xipki.c509.ext.C509Extensions;
+import org.xipki.ca.api.ExtendedCertInfo;
 import org.xipki.ca.api.mgmt.RequestorInfo;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
+import org.xipki.ca.api.profile.ctrl.CaUris;
 import org.xipki.ca.certprofile.xijson.conf.XijsonCertprofileType;
 import org.xipki.ca.server.Ca;
 import org.xipki.ca.server.CertTemplateData;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.ca.server.test.CertFormatTests;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.pkix.ca.CaUris;
-import org.xipki.pkix.ca.X509CertificateInfo;
-import org.xipki.pkix.util.KeyUtil;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.qa.ValidationIssue;
 import org.xipki.qa.ValidationResult;
 import org.xipki.qa.ca.CertprofileQa;
@@ -36,15 +39,13 @@ import java.util.List;
 
 /**
  * Issues a certificate for the QA certificate profiles on the H2 CA of {@link CaH2TestEnv}
- * and checks it with the QA checker {@link CertprofileQa}. The request inputs (subject,
- * requested extensions) are the ones of the QA scripts.
+ * and checks it with the QA checker {@link CertprofileQa}.
+ * The request inputs (subject, requested extensions) are the ones of the QA scripts.
  *
  * @author Lijun Liao (xipki)
  */
 @RunWith(Parameterized.class)
 public class CertprofileQaH2Test {
-
-  private static final String QA_DIR = "../assemblies/xipki-qa/src/assembly/unfiltered/xipki-qa-cli/qa";
 
   /** profile, requested subject, file with the requested extensions (in qa/extensions). */
   private static final String[][] CASES = {
@@ -66,7 +67,8 @@ public class CertprofileQaH2Test {
       {"stir",                  "CN=spdm.myorg.org,O=myorg,C=DE",                  "stir.der"},
       {"rfc3739",               "CN=rfc3739.myorg.org,O=myorg,C=DE",               "rfc3739.der"},
       {"tcg",                   "CN=tcg.myorg.org,O=myorg,C=DE",                   "tcg.der"},
-      {"othernames",            "CN=othernames.myorg.org,O=myorg,C=DE",            "othernames.der"},
+      {"othernames",            "CN=othernames.myorg.org,O=myorg,C=DE",
+          "othernames.der"},
       {"caliptra",              "CN=caliptra.myorg.org",                           "caliptra.der"},
       {"ccc-e",                 "CN=ccc-e.myorg.org,O=myorg,C=DE",                 "ccc-e.der"},
       {"ccc-h",                 "CN=ccc-h.myorg.org,O=myorg,C=DE",                 "ccc-h.der"},
@@ -78,6 +80,27 @@ public class CertprofileQaH2Test {
       {"dice",                  "CN=dice.myorg.org,O=myorg,C=DE",                  null},
       {"rfc9608",               "CN=rfc9608.myorg.org,O=myorg,C=DE",               null}};
 
+  /** The same for C509. The profiles with X.509-only extensions (ASN.1 syntax) do not apply. */
+  private static final String[][] C509_CASES = {
+      {"tls",                   "CN=tls1.myorg.org,O=myorg,C=DE",                 null},
+      {"tls-c",                 "CN=tls-c1,O=myorg,C=DE",                         null},
+      {"smime",                 "CN=smime1,E=InFo@myorg.com,O=myorg,C=DE",         null},
+      {"smime-legacy",          "CN=smime-legacy1,E=InFo@myorg.com,O=myorg,C=DE",  null},
+      {"ocsp",                  "CN=ocsp1,organizationIdentifier=VATDE-123456789,O=myorg,C=DE",
+          null},
+      {"multiple-ous",          "CN=multiple-ous1,OU=A12345,OU=54321,O=myorg,C=DE", null},
+      {"fixed-partial-subject", "CN=fixed-partial-subject1",                       null},
+      {"constant-ext",          "CN=constant-ext1,O=myorg,C=DE",                   null},
+      {"max-time",              "CN=max-time1.myorg.org,O=myorg,C=DE",             null},
+      {"subca",                 "CN=subca1,O=myorg,C=DE",                          null},
+      {"rfc3739",               "CN=rfc3739.myorg.org,O=myorg,C=DE",
+          "rfc3739.cbor"},
+      {"othernames",            "CN=othernames.myorg.org,O=myorg,C=DE",
+          "othernames.cbor"},
+      {"rfc9608",               "CN=rfc9608.myorg.org,O=myorg,C=DE",               null}};
+
+  private static CertFormat envFormat;
+
   private static CaH2TestEnv env;
 
   private static Ca ca;
@@ -86,37 +109,49 @@ public class CertprofileQaH2Test {
 
   private static IssuerInfo issuerInfo;
 
+  private final CertFormat format;
+
   private final String profileName;
 
   private final String subject;
 
   private final String extensionsFile;
 
-  public CertprofileQaH2Test(String profileName, String subject, String extensionsFile) {
+  public CertprofileQaH2Test(CertFormat format, String profileName, String subject,
+                             String extensionsFile) {
+    this.format = format;
     this.profileName = profileName;
     this.subject = subject;
     this.extensionsFile = extensionsFile;
   }
 
-  @Parameterized.Parameters(name = "{0}")
+  @Parameterized.Parameters(name = "{0}-{1}")
   public static List<Object[]> cases() {
-    List<Object[]> ret = new ArrayList<>(CASES.length);
-    for (String[] c : CASES) {
-      ret.add(new Object[]{c[0], c[1], c[2]});
+    List<Object[]> ret = new ArrayList<>();
+    for (CertFormat format : CertFormat.values()) {
+      for (String[] c : cases(format)) {
+        ret.add(new Object[]{format, c[0], c[1], c[2]});
+      }
     }
     return ret;
   }
 
-  private static synchronized void init() throws Exception {
-    if (env != null) {
+  private static String[][] cases(CertFormat format) {
+    return format == CertFormat.C509 ? C509_CASES : CASES;
+  }
+
+  private static synchronized void init(CertFormat format) throws Exception {
+    if (format == envFormat) {
       return;
     }
 
-    env = new CaH2TestEnv();
+    shutdown();
+    env = new CaH2TestEnv(format);
+    envFormat = format;
     CaManagerImpl caManager = env.caManager();
-    for (String[] c : CASES) {
+    for (String[] c : cases(format)) {
       caManager.addCertprofile(new CertprofileEntry(new NameId(null, c[0]), "xijson",
-          Files.readString(profileFile(c[0]))));
+          Files.readString(profileFile(format, c[0]))));
       caManager.addCertprofileToCa(c[0], CaH2TestEnv.CA_NAME);
     }
 
@@ -126,34 +161,42 @@ public class CertprofileQaH2Test {
 
     CaUris uris = caManager.getCa(CaH2TestEnv.CA_NAME).base().caUris();
     issuerInfo = new IssuerInfo(uris.cacertUris(), uris.ocspUris(), uris.crlUris(),
-        uris.deltaCrlUris(), env.caCert().getEncoded(), true);
+        uris.deltaCrlUris(), env.caCertVariant().getEncoded(), true);
   }
 
   @AfterClass
   public static void shutdown() {
     if (env != null) {
       env.close();
+      env = null;
+      envFormat = null;
     }
   }
 
   @Test
   public void issuedCertificatePassesTheQaCheck() throws Exception {
-    init();
+    init(format);
 
-    byte[] profileBytes = Files.readAllBytes(profileFile(profileName));
-    SubjectPublicKeyInfo publicKey = KeyUtil.generateX509KeyPair2(
-        keySpec(XijsonCertprofileType.parse(profileBytes).keyAlgorithms())).subjectPublicKeyInfo();
-    X500Name requestedSubject = new X500Name(subject);
-    Extensions requestedExtensions = (extensionsFile == null) ? null
-        : Extensions.fromEncoded(Files.readAllBytes(Paths.get(QA_DIR, "extensions",
-            extensionsFile)));
+    byte[] profileBytes = Files.readAllBytes(profileFile(format, profileName));
+    SubjectPublicKeyInfoVariant publicKey = CertFormatTests.newKey(format,
+        keySpec(XijsonCertprofileType.parse(profileBytes).keyAlgorithms()));
+    NameVariant requestedSubject = CertFormatTests.name(format, subject);
+    ExtensionsVariant requestedExtensions = null;
+    if (extensionsFile != null) {
+      byte[] encoded = Files.readAllBytes(qaDir(format).resolve("extensions")
+          .resolve(extensionsFile));
+      requestedExtensions = format == CertFormat.C509
+          ? ExtensionsVariant.ofC509(C509Extensions.parse(encoded))
+          : ExtensionsVariant.ofX509(Extensions.fromEncoded(encoded));
+    }
 
-    X509CertificateInfo certInfo = ca.generateCert(requestor, new CertTemplateData(requestedSubject,
-        publicKey, null, null, requestedExtensions, profileName), null);
+    ExtendedCertInfo certInfo = ca.generateCert(requestor,
+        new CertTemplateData(requestedSubject, publicKey, null, null,
+            requestedExtensions, profileName), null);
 
-    ValidationResult result = new CertprofileQa(profileBytes).checkCert(
-        certInfo.cert().getEncodedCert(), issuerInfo, requestedSubject, publicKey,
-        requestedExtensions);
+    byte[] cert = certInfo.cert().getEncodedCert();
+    ValidationResult result = new CertprofileQa(format, profileBytes).checkCert(
+        cert, issuerInfo, requestedSubject, publicKey, requestedExtensions);
 
     StringBuilder failures = new StringBuilder();
     for (ValidationIssue issue : result.getFailedValidationIssues()) {
@@ -164,8 +207,13 @@ public class CertprofileQaH2Test {
         result.isAllSuccessful());
   }
 
-  private static Path profileFile(String name) {
-    return Paths.get(QA_DIR, "certprofile", "certprofile-" + name + ".json");
+  private static Path qaDir(CertFormat format) {
+    return Paths.get("../assemblies/xipki-qa/src/assembly/unfiltered/"
+        + format.name().toLowerCase() + "/xipki-qa-cli/qa");
+  }
+
+  private static Path profileFile(CertFormat format, String name) {
+    return qaDir(format).resolve("certprofile").resolve("certprofile-" + name + ".json");
   }
 
   /** P256 if allowed, else RSA2048, else the first allowed key type. */

@@ -7,6 +7,7 @@ import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.FileOrValue;
 
@@ -73,6 +74,8 @@ public class QaconfType {
 
     private List<String> deltaCrlUrls;
 
+    private List<String> subjectAltNames;
+
     public Issuer(String name, FileOrBinary cert) {
       this.name = Args.notBlank(name, "name");
       this.cert = Args.notNull(cert, "cert");
@@ -134,6 +137,23 @@ public class QaconfType {
       this.deltaCrlUrls = deltaCrlUrls;
     }
 
+    /**
+     * Returns the SubjectAltName entries of the issuer in the form [tag]value, as configured in
+     * the extraControl of the CA. If empty, the extension SubjectAltName of the issuer
+     * certificate is used.
+     * @return the SubjectAltName entries, never {@code null}.
+     */
+    public List<String> getSubjectAltNames() {
+      if (subjectAltNames == null) {
+        subjectAltNames = new LinkedList<>();
+      }
+      return subjectAltNames;
+    }
+
+    public void setSubjectAltNames(List<String> subjectAltNames) {
+      this.subjectAltNames = subjectAltNames;
+    }
+
     public String getName() {
       return name;
     }
@@ -146,18 +166,26 @@ public class QaconfType {
       ret.setOcspUrls(json.getStringList("ocspUrls"));
       ret.setCrlUrls(json.getStringList("crlUrls"));
       ret.setDeltaCrlUrls(json.getStringList("deltaCrlUrls"));
+      ret.setSubjectAltNames(json.getStringList("subjectAltNames"));
       return ret;
     }
 
   } // class Issuer
 
+  private final CertFormat certFormat;
+
   private final List<Issuer> issuers;
 
   private final List<Certprofile> certprofiles;
 
-  public QaconfType(List<Issuer> issuers, List<Certprofile> certprofiles) {
+  public QaconfType(CertFormat certFormat, List<Issuer> issuers, List<Certprofile> certprofiles) {
+    this.certFormat = certFormat == null ? CertFormat.X509 : certFormat;
     this.issuers = (issuers == null) ? Collections.emptyList() : issuers;
     this.certprofiles = (certprofiles == null) ? Collections.emptyList() : certprofiles;
+  }
+
+  public CertFormat getCertFormat() {
+    return certFormat;
   }
 
   public List<Issuer> getIssuers() {
@@ -169,6 +197,8 @@ public class QaconfType {
   }
 
   public static QaconfType parse(JsonMap json) throws CodecException {
+    CertFormat certFormat = json.getEnum("certFormat", CertFormat.class);
+
     JsonList list = json.getList("issuers");
     List<Issuer> issuers = new LinkedList<>();
     for (JsonMap v : list.toMapList()) {
@@ -181,7 +211,7 @@ public class QaconfType {
       certprofiles.add(Certprofile.parse(v));
     }
 
-    return new QaconfType(issuers, certprofiles);
+    return new QaconfType(certFormat, issuers, certprofiles);
   }
 
 }

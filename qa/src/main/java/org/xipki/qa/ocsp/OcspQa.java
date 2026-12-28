@@ -14,21 +14,22 @@ import org.xipki.asn1.ocsp.RevokedInfo;
 import org.xipki.asn1.ocsp.SingleResponse;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.TripleState;
 import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.OcspOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.OcspOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.SecurityFactory;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509IssuerHash;
@@ -36,7 +37,6 @@ import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.qa.ValidationIssue;
 import org.xipki.qa.ValidationResult;
-import org.xipki.util.misc.DateUtil;
 
 import java.math.BigInteger;
 import java.security.MessageDigest;
@@ -206,9 +206,9 @@ public class OcspQa {
           "signature validation");
       resultIssues.add(sigValIssue);
 
-      Certificate respSigner = null;
+      X509Certificate respSigner = null;
 
-      Certificate.Seq0 responderCerts = basicResp.getCerts();
+      X509Certificate.Seq0 responderCerts = basicResp.getCerts();
       if (responderCerts == null || responderCerts.isEmpty()) {
         sigSignerCertIssue.setFailureMessage(
             "no responder certificate is contained in the response");
@@ -218,7 +218,7 @@ public class OcspQa {
         X500Name respIdByName = respId.getByName();
         byte[] respIdByKey = respId.byKey();
 
-        for (Certificate cert : responderCerts) {
+        for (X509Certificate cert : responderCerts) {
           if (respIdByName != null) {
             if (cert.getSubject().equals(respIdByName)) {
               respSigner = cert;
@@ -255,8 +255,9 @@ public class OcspQa {
           }
         } // end for
 
-        X509Cert respIssuer = responseOption.getRespIssuer();
-        if (!issue.isFailed() && respIssuer != null) {
+        CertVariant respIssuerVariant = responseOption.getRespIssuer();
+        if (!issue.isFailed() && respIssuerVariant != null) {
+          X509Cert respIssuer = respIssuerVariant.x509();
           X509Cert jceRespSigner;
           try {
             jceRespSigner = new X509Cert(respSigner);
@@ -286,7 +287,7 @@ public class OcspQa {
 
     // nonce
     Extension nonceExtn = basicResp.getExtension(OcspOIDs.id_pkix_ocsp_nonce);
-    resultIssues.add(checkOccurrence("OCSP.NONCE", nonceExtn,
+    resultIssues.add(OcspQaUtil.checkOccurrence("OCSP.NONCE", nonceExtn,
         responseOption.getNonceOccurrence()));
 
     boolean extendedRevoke =
@@ -367,41 +368,10 @@ public class OcspQa {
           revTimeSec = null;
         } else {
           CrlReason revocationReason = CrlReason.forReason(reason);
-          switch (revocationReason) {
-            case UNSPECIFIED:
-              status = QaOcspCertStatus.unspecified;
-              break;
-            case KEY_COMPROMISE:
-              status = QaOcspCertStatus.keyCompromise;
-              break;
-            case CA_COMPROMISE:
-              status = QaOcspCertStatus.cACompromise;
-              break;
-            case AFFILIATION_CHANGED:
-              status = QaOcspCertStatus.affiliationChanged;
-              break;
-            case SUPERSEDED:
-              status = QaOcspCertStatus.superseded;
-              break;
-            case CERTIFICATE_HOLD:
-              status = QaOcspCertStatus.certificateHold;
-              break;
-            case REMOVE_FROM_CRL:
-              status = QaOcspCertStatus.removeFromCRL;
-              break;
-            case PRIVILEGE_WITHDRAWN:
-              status = QaOcspCertStatus.privilegeWithdrawn;
-              break;
-            case AA_COMPROMISE:
-              status = QaOcspCertStatus.aACompromise;
-              break;
-            case CESSATION_OF_OPERATION:
-              status = QaOcspCertStatus.cessationOfOperation;
-              break;
-            default:
-              issue.setFailureMessage("should not reach here, unknown " +
-                  "CRLReason " + revocationReason);
-              break;
+          status = QaOcspCertStatus.ofReason(revocationReason);
+          if (status == null) {
+            issue.setFailureMessage("should not reach here, unknown " +
+                "CRLReason " + revocationReason);
           }
         } // end if
       } else {
@@ -420,21 +390,22 @@ public class OcspQa {
     issues.add(issue);
     if (expectedRevTime != null) {
       if (revTimeSec == null) {
-        issue.setFailureMessage("is='null', but expected='" + formatTime(expectedRevTime) + "'");
+        issue.setFailureMessage("is='null', but expected='"
+            + OcspQaUtil.formatTime(expectedRevTime) + "'");
       } else if (revTimeSec != expectedRevTime.getEpochSecond()) {
-        issue.setFailureMessage("is='" + formatTime(Instant.ofEpochSecond(revTimeSec)) +
-            "', but expected='" + formatTime(expectedRevTime) + "'");
+        issue.setFailureMessage("is='" + OcspQaUtil.formatTime(Instant.ofEpochSecond(revTimeSec)) +
+            "', but expected='" + OcspQaUtil.formatTime(expectedRevTime) + "'");
       }
     }
 
     // nextUpdate
     Instant nextUpdate = singleResp.nextUpdate();
-    issue = checkOccurrence("OCSP.RESPONSE." + index + ".NEXTUPDATE",
+    issue = OcspQaUtil.checkOccurrence("OCSP.RESPONSE." + index + ".NEXTUPDATE",
         nextUpdate, nextupdateOccurrence);
     issues.add(issue);
 
     Extension extension = singleResp.getExtension(ExtensionOIDs.isismtt_at_certHash);
-    issue = checkOccurrence("OCSP.RESPONSE." + index + ".CERTHASH",
+    issue = OcspQaUtil.checkOccurrence("OCSP.RESPONSE." + index + ".CERTHASH",
         extension, certhashOccurrence);
     issues.add(issue);
 
@@ -480,22 +451,4 @@ public class OcspQa {
     return issues;
   } // method checkSingleCert
 
-  private static ValidationIssue checkOccurrence(
-      String targetName, Object target, TripleState occurrence) {
-    ValidationIssue issue = new ValidationIssue(targetName, targetName);
-    if (occurrence == TripleState.forbidden) {
-      if (target != null) {
-        issue.setFailureMessage("is present, but none is expected");
-      }
-    } else if (occurrence == TripleState.required) {
-      if (target == null) {
-        issue.setFailureMessage("is absent, but it is expected");
-      }
-    }
-    return issue;
-  } // method checkOccurrence
-
-  private static String formatTime(Instant date) {
-    return DateUtil.toUtcTimeyyyyMMddhhmmss(date);
-  }
 }

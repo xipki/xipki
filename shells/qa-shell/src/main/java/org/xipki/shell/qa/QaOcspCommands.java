@@ -6,21 +6,25 @@ package org.xipki.shell.qa;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.asn1.ocsp.OCSPResponse;
+import org.xipki.c509.ocsp.C509OCSPResponse;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.util.TripleState;
+import org.xipki.codec.util.speed.SpeedExecutor;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.ocsp.client.RequestOptions;
+import org.xipki.pkix.SecurityFactory;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509IssuerHash;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.qa.BigIntegerRange;
 import org.xipki.qa.FileBigIntegerIterator;
 import org.xipki.qa.RangeBigIntegerIterator;
 import org.xipki.qa.ValidationIssue;
 import org.xipki.qa.ValidationResult;
+import org.xipki.qa.ocsp.C509OcspQa;
 import org.xipki.qa.ocsp.OcspError;
 import org.xipki.qa.ocsp.OcspQa;
 import org.xipki.qa.ocsp.OcspResponseOption;
@@ -128,6 +132,9 @@ class QaOcspCommands {
     @Completion(Completers.TripleStateCompleter.class)
     private String nonceOccurrenceText = TripleState.optional.name();
 
+    @Option(names = "--c509", description = "use C509 OCSP, also for X.509 certificates")
+    private Boolean useC509 = Boolean.FALSE;
+
     @Override
     public void run() {
       try {
@@ -140,6 +147,9 @@ class QaOcspCommands {
         IoUtil.mkdirs(messageDir);
         File detailsDir = new File(outDir, "details");
         IoUtil.mkdirs(detailsDir);
+
+        CertVariant issuerCert = CertUtil.parseCert(new File(issuerCertFile));
+        boolean c509 = useC509 || issuerCert.hasC509();
 
         println("The result is saved in the folder " + outDir.getPath());
 
@@ -164,25 +174,23 @@ class QaOcspCommands {
           shellFilePath = new File(outDir, "verify-resp").getPath();
         }
 
-        if (shellFilePath != null) {
+        // OpenSSL does not support C509
+        if (shellFilePath != null && !c509) {
           File linuxShellFile = new File(shellFilePath + ".sh");
           IoUtil.save(linuxShellFile, StringUtil.toUtf8Bytes("#!/bin/sh\n" + linuxMsg));
           IoUtil.save(shellFilePath + ".bat", StringUtil.toUtf8Bytes("@echo off\r\n" + winMsg));
           linuxShellFile.setExecutable(true);
         }
 
-        X509Cert issuerCert = X509Util.parseCert(new File(issuerCertFile));
-        X509Cert respIssuer = null;
+        CertVariant respIssuer = null;
         if (respIssuerFile != null) {
-          respIssuer = X509Util.parseCert(new File(respIssuerFile));
-          IoUtil.save(new File(outDir, "responder-issuer.pem"),
-              StringUtil.toUtf8Bytes(X509Util.toPemCert(respIssuer)));
+          respIssuer = CertUtil.parseCert(new File(respIssuerFile));
+          assertSameFormat(issuerCert, respIssuer, respIssuerFile);
+          IoUtil.save(new File(outDir, "responder-issuer.pem"), respIssuer.pemEncode());
         }
 
         RequestOptions requestOptions = new RequestOptions();
         requestOptions.setHashAlgorithm(HashAlgo.SHA256);
-        X509IssuerHash issuerHash = new X509IssuerHash(requestOptions.hashAlgorithm(), issuerCert);
-        OcspQa ocspQa = new OcspQa(PkiClientRuntime.getSecurities().securityFactory());
 
         int numSucc = 0;
         int numFail = 0;
@@ -206,8 +214,8 @@ class QaOcspCommands {
             sum++;
             String resultText = lineNo + ": " + line + ": ";
             try {
-              ValidationResult result = processOcspLine(ocspQa, line, messageDir, detailsDir,
-                  serverUrl, respIssuer, issuerCert, issuerHash, requestOptions,
+              ValidationResult result = processOcspLine(line, messageDir, detailsDir,
+                  serverUrl, respIssuer, issuerCert, requestOptions,
                   expectedCerthashOccurrence, expectedNextUpdateOccurrence,
                   expectedNonceOccurrence);
               if (result.isAllSuccessful()) {
@@ -240,9 +248,9 @@ class QaOcspCommands {
           BigInteger serialNumber = new BigInteger(bytes);
           String resultText = lineNo + ": " + serialNumber.toString(16) + ",unknown: ";
           try {
-            ValidationResult result = processOcspQuery(ocspQa, serialNumber,
+            ValidationResult result = processOcspQuery(serialNumber,
                 QaOcspCertStatus.unknown, null, messageDir, detailsDir, serverUrl,
-                respIssuer, issuerCert, issuerHash, requestOptions, expectedCerthashOccurrence,
+                respIssuer, issuerCert, requestOptions, expectedCerthashOccurrence,
                 expectedNextUpdateOccurrence, expectedNonceOccurrence);
             if (result.isAllSuccessful()) {
               numSucc++;
@@ -281,9 +289,9 @@ class QaOcspCommands {
       }
     }
 
-    private ValidationResult processOcspLine(OcspQa ocspQa, String line, File messageDir,
-        File detailsDir, URL serverUrl, X509Cert respIssuer, X509Cert issuerCert,
-        X509IssuerHash issuerHash, RequestOptions requestOptions,
+    private ValidationResult processOcspLine(String line, File messageDir,
+        File detailsDir, URL serverUrl, CertVariant respIssuer, CertVariant issuerCert,
+        RequestOptions requestOptions,
         TripleState expectedCerthashOccurrence, TripleState expectedNextUpdateOccurrence,
         TripleState expectedNonceOccurrence) throws Exception {
       StringTokenizer tokens = new StringTokenizer(line, ",;:");
@@ -299,6 +307,8 @@ class QaOcspCommands {
             status = QaOcspCertStatus.unknown;
           } else if ("good".equalsIgnoreCase(token)) {
             status = QaOcspCertStatus.good;
+          } else if ("not-issued".equalsIgnoreCase(token) || "notIssued".equalsIgnoreCase(token)) {
+            status = QaOcspCertStatus.notIssued;
           } else {
             CrlReason reason = CrlReason.forNameOrText(token);
             switch (reason) {
@@ -337,7 +347,8 @@ class QaOcspCommands {
           status = QaOcspCertStatus.good;
         }
 
-        if (count > 2 && status != QaOcspCertStatus.good && status != QaOcspCertStatus.unknown) {
+        if (count > 2 && status != QaOcspCertStatus.good && status != QaOcspCertStatus.unknown
+            && status != QaOcspCertStatus.notIssued) {
           revTime = DateUtil.parseUtcTimeyyyyMMddhhmmss(tokens.nextToken());
         }
       } catch (Exception ex) {
@@ -345,15 +356,15 @@ class QaOcspCommands {
         throw new IllegalArgumentException("illegal line");
       }
 
-      return processOcspQuery(ocspQa, serialNumber, status, revTime, messageDir, detailsDir,
-          serverUrl, respIssuer, issuerCert, issuerHash, requestOptions,
+      return processOcspQuery(serialNumber, status, revTime, messageDir, detailsDir,
+          serverUrl, respIssuer, issuerCert, requestOptions,
           expectedCerthashOccurrence, expectedNextUpdateOccurrence, expectedNonceOccurrence);
     }
 
     private ValidationResult processOcspQuery(
-        OcspQa ocspQa, BigInteger serialNumber,
+        BigInteger serialNumber,
         QaOcspCertStatus status, Instant revTime, File messageDir, File detailsDir, URL serverUrl,
-        X509Cert respIssuer, X509Cert issuerCert, X509IssuerHash issuerHash,
+        CertVariant respIssuer, CertVariant issuerCert,
         RequestOptions requestOptions, TripleState expectedCerthashOccurrence,
         TripleState expectedNextUpdateOccurrence, TripleState expectedNonceOccurrence)
         throws Exception {
@@ -366,21 +377,29 @@ class QaOcspCommands {
         debug = new ReqRespDebug(saveReq, saveResp);
       }
 
-      OCSPResponse response;
+      boolean c509 = useC509 || issuerCert.hasC509();
+      OCSPResponse response = null;
+      C509OCSPResponse c509Response = null;
       try {
-        response = PkiClientRuntime.getOcspRequestor().ask(
-            issuerCert, serialNumber, serverUrl, requestOptions, debug);
+        if (c509) {
+          c509Response = PkiClientRuntime.getC509OcspRequestor().ask(
+              issuerCert, serialNumber, serverUrl, requestOptions, debug);
+        } else {
+          response = PkiClientRuntime.getOcspRequestor().ask(
+              issuerCert.x509(), serialNumber, serverUrl, requestOptions, debug);
+        }
       } finally {
         if (debug != null && debug.size() > 0) {
           ReqRespPair reqResp = debug.get(0);
           String filename = serialNumber.toString(16);
           File serialDir = new File(messageDir, filename);
+          String ext = c509 ? ".cbor" : ".der";
           IoUtil.mkdirs(serialDir);
           if (saveReq && reqResp.request() != null) {
-            IoUtil.save(new File(serialDir, "request.der"), reqResp.request());
+            IoUtil.save(new File(serialDir, "request" + ext), reqResp.request());
           }
           if (saveResp && reqResp.response() != null) {
-            IoUtil.save(new File(serialDir, "response.der"), reqResp.response());
+            IoUtil.save(new File(serialDir, "response" + ext), reqResp.response());
           }
         }
       }
@@ -397,8 +416,14 @@ class QaOcspCommands {
         responseOption.setCerthashAlg(HashAlgo.getInstance(certhashAlg));
       }
 
-      ValidationResult ret = ocspQa.checkOcsp(response, issuerHash, serialNumber, null,
-          status, responseOption, revTime, noSigVerify);
+      SecurityFactory securityFactory = PkiClientRuntime.getSecurities().securityFactory();
+      ValidationResult ret = c509
+          ? new C509OcspQa(securityFactory).checkOcsp(c509Response, issuerCert,
+              requestOptions.hashedIdLen(), serialNumber, status, responseOption, revTime,
+              noSigVerify)
+          : new OcspQa(securityFactory).checkOcsp(response,
+              new X509IssuerHash(requestOptions.hashAlgorithm(), issuerCert.x509()),
+              serialNumber, null, status, responseOption, revTime, noSigVerify);
       String validity = ret.isAllSuccessful() ? "valid" : "invalid";
       String hexSerial = serialNumber.toString(16);
       StringBuilder sb = new StringBuilder("OCSP response for ")
@@ -502,18 +527,26 @@ class QaOcspCommands {
     @Option(names = {"--verbose", "-v"}, description = "show status verbosely")
     private boolean verbose;
 
+    @Option(names = "--c509", description = "use C509 OCSP, also for X.509 certificates")
+    private Boolean useC509 = Boolean.FALSE;
+
     @Override
     public void run() {
       try {
-        X509Cert issuerCert = X509Util.parseCert(new File(issuerCertFile));
-        X509Cert respIssuer = StringUtil.isBlank(respIssuerFile)
-            ? null : X509Util.parseCert(new File(respIssuerFile));
+        CertVariant issuerCert = CertUtil.parseCert(new File(issuerCertFile));
+        boolean c509 = useC509 || issuerCert.hasC509();
+        CertVariant respIssuer = null;
+        if (StringUtil.isNotBlank(respIssuerFile)) {
+          respIssuer = CertUtil.parseCert(new File(respIssuerFile));
+          assertSameFormat(issuerCert, respIssuer, respIssuerFile);
+        }
         List<BigInteger> serialNumbers = new ArrayList<>();
         Map<BigInteger, byte[]> encodedCerts = new HashMap<>();
 
         if (CollectionUtil.isNotEmpty(certFiles)) {
           for (String certFile : certFiles) {
-            X509Cert cert = X509Util.parseCert(new File(certFile));
+            CertVariant cert = CertUtil.parseCert(new File(certFile));
+            assertSameFormat(issuerCert, cert, certFile);
             serialNumbers.add(cert.serialNumber());
             encodedCerts.put(cert.serialNumber(), cert.getEncoded());
           }
@@ -552,14 +585,29 @@ class QaOcspCommands {
           options.setPreferredSignatureAlgorithms(algos);
         }
 
-        OCSPResponse response = PkiClientRuntime.getOcspRequestor().ask(
-            issuerCert, serialNumbers.toArray(new BigInteger[0]), new URL(serverUrl),
-            options, null);
+        BigInteger[] serials = serialNumbers.toArray(new BigInteger[0]);
+        URL url = new URL(serverUrl);
+        SecurityFactory securityFactory = PkiClientRuntime.getSecurities().securityFactory();
 
-        OcspQa ocspQa = new OcspQa(PkiClientRuntime.getSecurities().securityFactory());
+        OcspQa ocspQa = null;
+        OCSPResponse response = null;
+        C509OcspQa c509OcspQa = null;
+        C509OCSPResponse c509Response = null;
+        if (c509) {
+          c509OcspQa = new C509OcspQa(securityFactory);
+          c509Response = PkiClientRuntime.getC509OcspRequestor().ask(
+              issuerCert, serials, url, options, null);
+        } else {
+          ocspQa = new OcspQa(securityFactory);
+          response = PkiClientRuntime.getOcspRequestor().ask(
+              issuerCert.x509(), serials, url, options, null);
+        }
+
         ValidationResult result;
         if (StringUtil.isNotBlank(errorText)) {
-          result = ocspQa.checkOcsp(response, OcspError.forName(errorText));
+          OcspError error = OcspError.forName(errorText);
+          result = c509 ? c509OcspQa.checkOcsp(c509Response, error)
+              : ocspQa.checkOcsp(response, error);
         } else {
           if (statusTexts.size() != serialNumbers.size()) {
             throw new IllegalArgumentException("number of expStatus is invalid: "
@@ -597,10 +645,17 @@ class QaOcspCommands {
             responseOption.setCerthashAlg(HashAlgo.getInstance(certhashAlg));
           }
 
-          X509IssuerHash issuerHash = new X509IssuerHash(options.hashAlgorithm(), issuerCert);
-          result = ocspQa.checkOcsp(response, issuerHash, serialNumbers,
-              encodedCerts.isEmpty() ? null : encodedCerts, expectedStatuses,
-              expectedRevTimes, responseOption, noSigVerify);
+          if (c509) {
+            result = c509OcspQa.checkOcsp(c509Response, issuerCert,
+                options.hashedIdLen(), serialNumbers, expectedStatuses, expectedRevTimes,
+                responseOption, noSigVerify);
+          } else {
+            X509IssuerHash issuerHash =
+                new X509IssuerHash(options.hashAlgorithm(), issuerCert.x509());
+            result = ocspQa.checkOcsp(response, issuerHash, serialNumbers,
+                encodedCerts.isEmpty() ? null : encodedCerts, expectedStatuses,
+                expectedRevTimes, responseOption, noSigVerify);
+          }
         }
 
         StringBuilder sb = new StringBuilder(64);
@@ -678,6 +733,9 @@ class QaOcspCommands {
     @Option(names = "--sign", description = "sign request")
     private Boolean signRequest = Boolean.FALSE;
 
+    @Option(names = "--c509", description = "use C509 OCSP, also for X.509 certificates")
+    private Boolean useC509 = Boolean.FALSE;
+
     @Override
     public void run() {
       Iterator<BigInteger> serialNumberIterator = null;
@@ -717,7 +775,7 @@ class QaOcspCommands {
             }
           } else {
             for (String certFile : certFiles) {
-              X509Cert cert = X509Util.parseCert(new File(certFile));
+              CertVariant cert = CertUtil.parseCert(new File(certFile));
               BigInteger serial = cert.serialNumber();
               serialNumbers.add(new BigIntegerRange(serial, serial));
             }
@@ -746,10 +804,16 @@ class QaOcspCommands {
             "issuer cert: ", issuerCertFile, "\nserver URL: ", serverUrl,
             "\nmaxRequest: ", maxRequests, "\nhash: ", hashAlgo);
 
-        X509Cert issuerCert = X509Util.parseCert(new File(issuerCertFile));
-        PkiClientRuntime.getOcspRequestor();
-        OcspSpeed speed = new OcspSpeed(
-            issuerCert, serverUrl, options, serialNumberIterator, maxRequests, description);
+        CertVariant issuerCert = CertUtil.parseCert(new File(issuerCertFile));
+        boolean c509 = useC509 || issuerCert.hasC509();
+        // initializes the OCSP client
+        if (c509) {
+          PkiClientRuntime.getC509OcspRequestor();
+        } else {
+          PkiClientRuntime.getOcspRequestor();
+        }
+        SpeedExecutor speed = new OcspSpeed(issuerCert, c509, serverUrl, options,
+            serialNumberIterator, maxRequests, description);
         speed.setDuration(duration).setThreads(numThreads).execute();
       } catch (Exception ex) {
         throw ex instanceof RuntimeException ? (RuntimeException) ex
@@ -759,6 +823,13 @@ class QaOcspCommands {
           ((FileBigIntegerIterator) serialNumberIterator).close();
         }
       }
+    }
+  }
+
+  private static void assertSameFormat(CertVariant issuer, CertVariant cert, String certFile) {
+    if (issuer.hasC509() != cert.hasC509()) {
+      throw new IllegalArgumentException("certificate " + certFile + " and the issuer certificate"
+          + " must be both X.509 or both C509 certificates");
     }
   }
 

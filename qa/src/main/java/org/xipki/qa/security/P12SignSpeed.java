@@ -12,10 +12,9 @@ import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.pkcs12.KeyStoreWrapper;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509Pkcs12KeyStoreWrapper;
+import org.xipki.pkix.pkcs12.Pkcs12KeyStoreWrapper;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.KeyUtil;
@@ -112,7 +111,7 @@ public final class P12SignSpeed extends SpeedExecutor {
       }
     }
 
-    X509Pkcs12KeyStoreWrapper identity = KeyUtil.generateX509KeyPair3(keySpec, params);
+    Pkcs12KeyStoreWrapper identity = KeyUtil.generateX509KeyPair3(keySpec, params);
     return identity.keystore();
   }
 
