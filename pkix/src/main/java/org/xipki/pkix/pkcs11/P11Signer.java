@@ -6,33 +6,25 @@ package org.xipki.pkix.pkcs11;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.codec.c509.BytesSignatureValue;
 import org.xipki.codec.c509.SignatureValue;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.DigestOutputStream;
-import org.xipki.codec.util.XiArrays;
-import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.pkcs11.wrapper.TokenException;
-import org.xipki.crypto.core.HashAlgo;
-import org.xipki.pkix.SecurityFactory;
-import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.KemUtil;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.sign.KemHmacSigner;
-import org.xipki.pkix.sign.Signer;
-import org.xipki.pkix.sign.SignerConf;
+import org.xipki.codec.util.XiArrays;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.EcCurveEnum;
+import org.xipki.crypto.core.HashAlgo;
+import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.Pkcs1Util;
+import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.pkcs11.wrapper.TokenException;
+import org.xipki.pkix.SecurityFactory;
+import org.xipki.pkix.sign.Signer;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.RandomUtil;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -46,8 +38,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.xipki.pkcs11.wrapper.PKCS11T.*;
 import static org.xipki.crypto.core.SignAlgo.*;
+import static org.xipki.pkcs11.wrapper.PKCS11T.*;
 
 /**
  * PKCS#11 {@link Signer}.
@@ -71,14 +63,15 @@ abstract class P11Signer implements Signer {
   }
 
   static P11Signer newInstance(
-      SecurityFactory securityFactory, P11Key identity, SignerConf conf,
+      SecurityFactory securityFactory, P11Key identity,
       SignAlgo signAlgo, PublicKey publicKey) throws XiSecurityException {
-    return newInstance(securityFactory, identity, conf, signAlgo, publicKey, null);
+    return newInstance(securityFactory, identity, signAlgo, publicKey, null);
   }
 
   static P11Signer newInstance(
-      SecurityFactory securityFactory, P11Key identity, SignerConf conf,
-      SignAlgo signAlgo, PublicKey publicKey, byte[] context) throws XiSecurityException {
+      SecurityFactory securityFactory, P11Key identity,
+      SignAlgo signAlgo, PublicKey publicKey, byte[] context)
+      throws XiSecurityException {
     long keyType = identity.key().id().getKeyType();
     if (keyType == CKK_RSA) {
       return signAlgo.isRSAPSSSigAlgo() ? new RSAPSS(identity, signAlgo)
@@ -122,14 +115,8 @@ abstract class P11Signer implements Signer {
 
       return new MLDSA(identity, signAlgo, context);
     } else if (keyType == CKK_ML_KEM) {
-      SubjectPublicKeyInfo publicKeyInfo;
-      try {
-        publicKeyInfo = SubjectPublicKeyInfo.fromPublicKey(identity.publicKey());
-      } catch (CodecException e) {
-        throw new XiSecurityException("could not parse encoded PublicKey", e);
-      }
-      KemEncapKey encapKey = securityFactory.csrControl().generateKemEncapKey(publicKeyInfo);
-      return new P11KemHmacSigner(identity, signAlgo, encapKey);
+      // proof of possession with the KEM challenge (kemc)
+      throw new XiSecurityException("an ML-KEM key cannot sign");
     } else if (keyType == CKK_AES || keyType == CKK_GENERIC_SECRET) {
       return new Mac(identity, signAlgo);
     } else {
@@ -153,11 +140,11 @@ abstract class P11Signer implements Signer {
     private final MyContentSigner x509Signer;
 
     static {
-      algoMechMap.put(ECDSA_SHA1,   CKM_ECDSA_SHA1);
-      algoMechMap.put(ECDSA_SHA224, CKM_ECDSA_SHA224);
-      algoMechMap.put(ECDSA_SHA256, CKM_ECDSA_SHA256);
-      algoMechMap.put(ECDSA_SHA384, CKM_ECDSA_SHA384);
-      algoMechMap.put(ECDSA_SHA512, CKM_ECDSA_SHA512);
+      algoMechMap.put(ECDSA_SHA1,     CKM_ECDSA_SHA1);
+      algoMechMap.put(ECDSA_SHA224,   CKM_ECDSA_SHA224);
+      algoMechMap.put(ECDSA_SHA256,   CKM_ECDSA_SHA256);
+      algoMechMap.put(ECDSA_SHA384,   CKM_ECDSA_SHA384);
+      algoMechMap.put(ECDSA_SHA512,   CKM_ECDSA_SHA512);
       algoMechMap.put(ECDSA_SHA3_224, CKM_ECDSA_SHA3_224);
       algoMechMap.put(ECDSA_SHA3_256, CKM_ECDSA_SHA3_256);
       algoMechMap.put(ECDSA_SHA3_384, CKM_ECDSA_SHA3_384);
@@ -376,10 +363,6 @@ abstract class P11Signer implements Signer {
     private final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
     private final MyContentSigner x509Signer;
 
-    MLDSA(P11Key identity, SignAlgo signAlgo) throws XiSecurityException {
-      this(identity, signAlgo, null);
-    }
-
     MLDSA(P11Key identity, SignAlgo signAlgo, byte[] context) throws XiSecurityException {
       super(identity, signAlgo);
       this.context = context == null ? new byte[0] : context.clone();
@@ -436,37 +419,6 @@ abstract class P11Signer implements Signer {
     }
 
   } // class MLDSA
-
-  private static class P11KemHmacSigner extends P11Signer {
-
-    private final KemHmacSigner signer;
-
-    P11KemHmacSigner(P11Key identity, SignAlgo signAlgo, KemEncapKey encapKey)
-        throws XiSecurityException {
-      super(identity, signAlgo);
-      long mechanism = CKM_ML_KEM;
-      if (!identity.supportsDecapsulate(mechanism)) {
-        throw new XiSecurityException("unsupported mechanism CKM_ML_KEM");
-      }
-
-      byte[] decapKeyValue;
-      try {
-        decapKeyValue = identity.decapsulateKey(mechanism, null,
-            encapKey.encapulation().encapKey(), 32);
-      } catch (TokenException e) {
-        throw new XiSecurityException(e);
-      }
-
-      byte[] secret = KemUtil.doKemDecryptSecret(decapKeyValue, encapKey.encapulation());
-      SecretKey macKey = new SecretKeySpec(secret, "AES");
-      this.signer = new KemHmacSigner(encapKey.id(), macKey);
-    }
-
-    @Override
-    public ContentSigner contentSigner() {
-      return signer.contentSigner();
-    }
-  } // class MLKEM
 
   private static class Mac extends P11Signer {
 

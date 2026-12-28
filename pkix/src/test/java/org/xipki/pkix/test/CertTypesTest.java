@@ -20,11 +20,16 @@ import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
+import org.xipki.c509.cert.C509Certificate;
+import org.xipki.c509.crl.C509CRLBuilder;
+import org.xipki.c509.crl.C509CertificateList;
 import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonParser;
 import org.xipki.crypto.core.HashAlgo;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.C509Crl;
 import org.xipki.pkix.cert.CertRevocationInfo;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.JceX509Certificate;
@@ -32,6 +37,7 @@ import org.xipki.pkix.cert.KeyUsage;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509Crl;
 import org.xipki.pkix.cert.X509IssuerHash;
+import org.xipki.pkix.util.KeyUtil;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -43,9 +49,9 @@ import java.security.SignatureException;
 import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CertificateNotYetValidException;
-import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -67,12 +73,12 @@ public class CertTypesTest {
 
   private static KeyPair caKey;
 
-  private static X509Certificate caCert;
+  private static java.security.cert.X509Certificate caCert;
 
   private static KeyPair eeKey;
 
   /** Signed by caCert, with critical and non-critical extensions. */
-  private static X509Certificate eeCert;
+  private static java.security.cert.X509Certificate eeCert;
 
   @BeforeClass
   public static void init() throws Exception {
@@ -120,9 +126,9 @@ public class CertTypesTest {
     CertificateFactory cf = CertificateFactory.getInstance("X.509");
     StringBuilder diffs = new StringBuilder();
     for (byte[] encoded : certs) {
-      X509Certificate jdk = (X509Certificate) cf.generateCertificate(
+      java.security.cert.X509Certificate jdk = (java.security.cert.X509Certificate) cf.generateCertificate(
           new ByteArrayInputStream(encoded));
-      JceX509Certificate ours = new JceX509Certificate(Certificate.fromEncoded(encoded));
+      JceX509Certificate ours = new JceX509Certificate(X509Certificate.fromEncoded(encoded));
       String n = jdk.getSubjectX500Principal().getName();
 
       diff(diffs, n, "version", jdk.getVersion(), ours.getVersion());
@@ -175,7 +181,7 @@ public class CertTypesTest {
 
   @Test
   public void jceCertificateVerify() throws Exception {
-    JceX509Certificate ee = new JceX509Certificate(Certificate.fromEncoded(eeCert.getEncoded()));
+    JceX509Certificate ee = new JceX509Certificate(X509Certificate.fromEncoded(eeCert.getEncoded()));
     String provider = Signature.getInstance("SHA256withECDSA").getProvider().getName();
 
     // signed by the CA
@@ -188,7 +194,7 @@ public class CertTypesTest {
         SignatureException.class, () -> ee.verify(eeKey.getPublic(), provider));
 
     // a self-signed certificate is not verified with another key
-    JceX509Certificate ca = new JceX509Certificate(Certificate.fromEncoded(caCert.getEncoded()));
+    JceX509Certificate ca = new JceX509Certificate(X509Certificate.fromEncoded(caCert.getEncoded()));
     Assert.assertThrows(SignatureException.class, () -> ca.verify(eeKey.getPublic()));
     Assert.assertThrows("verify(key, provider) must use the given key",
         SignatureException.class, () -> ca.verify(eeKey.getPublic(), provider));
@@ -196,7 +202,7 @@ public class CertTypesTest {
 
   @Test
   public void jceCertificateValidity() throws Exception {
-    JceX509Certificate ee = new JceX509Certificate(Certificate.fromEncoded(eeCert.getEncoded()));
+    JceX509Certificate ee = new JceX509Certificate(X509Certificate.fromEncoded(eeCert.getEncoded()));
     ee.checkValidity();
     ee.checkValidity(ee.getNotBefore());
     ee.checkValidity(ee.getNotAfter());
@@ -312,7 +318,7 @@ public class CertTypesTest {
     b.addCRLEntry(BigInteger.TEN, thisUpdate, 1);
     byte[] encoded = b.build(signer(caKey)).getEncoded();
 
-    X509Crl crl = new X509Crl(CertificateList.fromEncoded(encoded));
+    X509Crl crl = new X509Crl(X509CertificateList.fromEncoded(encoded));
     Assert.assertEquals(BigInteger.valueOf(42), crl.crlNumber());
     Assert.assertEquals(BigInteger.valueOf(40), crl.baseCrlNumber());
     Assert.assertEquals(thisUpdate.toInstant(), crl.thisUpdate());
@@ -320,7 +326,7 @@ public class CertTypesTest {
     Assert.assertEquals(new X509Cert(null, caCert.getEncoded()).subject(), crl.issuer());
     Assert.assertArrayEquals(encoded, crl.getEncoded());
 
-    X509Crl same = new X509Crl(CertificateList.fromEncoded(encoded), encoded);
+    X509Crl same = new X509Crl(X509CertificateList.fromEncoded(encoded), encoded);
     Assert.assertEquals(crl, same);
     Assert.assertEquals(crl.hashCode(), same.hashCode());
     Assert.assertNotNull(crl.toString());
@@ -328,11 +334,48 @@ public class CertTypesTest {
     // without CRL number and delta indicator
     X509v2CRLBuilder b2 = new X509v2CRLBuilder(
         new X509CertificateHolder(caCert.getEncoded()).getSubject(), thisUpdate);
-    X509Crl plain = new X509Crl(CertificateList.fromEncoded(
+    X509Crl plain = new X509Crl(X509CertificateList.fromEncoded(
         b2.build(signer(caKey)).getEncoded()));
     Assert.assertNull(plain.crlNumber());
     Assert.assertNull(plain.baseCrlNumber());
     Assert.assertNull(plain.nextUpdate());
+    Assert.assertNotEquals(crl, plain);
+  }
+
+  // ---------------- C509Crl ----------------
+
+  @Test
+  public void c509Crl() throws Exception {
+    C509Certificate c509CaCert = C509TestUtil.selfSigned("CN=Test CA,O=xipki,C=DE", caKey);
+    Instant thisUpdate = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    Instant nextUpdate = thisUpdate.plus(1, ChronoUnit.DAYS);
+    org.xipki.codec.crypto.ContentSigner c509Signer =
+        KeyUtil.getSigner(caKey.getPrivate(), caKey.getPublic()).contentSigner();
+
+    C509CRLBuilder b = new C509CRLBuilder(42, c509CaCert, thisUpdate, nextUpdate).deltaOf(40);
+    b.group(true, true, true).revoked(BigInteger.TEN, thisUpdate, 1);
+    byte[] encoded = b.build(c509Signer).getEncoded();
+
+    C509Crl crl = new C509Crl(C509CertificateList.parse(encoded));
+    Assert.assertEquals(BigInteger.valueOf(42), crl.crlNumber());
+    Assert.assertEquals(BigInteger.valueOf(40), crl.baseCrlNumber());
+    Assert.assertEquals(thisUpdate, crl.thisUpdate());
+    Assert.assertEquals(nextUpdate, crl.nextUpdate());
+    Assert.assertEquals(new C509Cert(c509CaCert).subject(), crl.issuer().c509Name());
+    Assert.assertArrayEquals(encoded, crl.getEncoded());
+
+    C509Crl same = new C509Crl(C509CertificateList.parse(encoded), encoded);
+    Assert.assertEquals(crl, same);
+    Assert.assertEquals(crl.hashCode(), same.hashCode());
+    Assert.assertNotNull(crl.toString());
+
+    // without delta indicator; the CRL number and nextUpdate are mandatory
+    C509Crl plain = new C509Crl(C509CertificateList.parse(
+        new C509CRLBuilder(43, c509CaCert, thisUpdate, nextUpdate).build(c509Signer)
+            .getEncoded()));
+    Assert.assertEquals(BigInteger.valueOf(43), plain.crlNumber());
+    Assert.assertNull(plain.baseCrlNumber());
+    Assert.assertEquals(nextUpdate, plain.nextUpdate());
     Assert.assertNotEquals(crl, plain);
   }
 
@@ -352,7 +395,7 @@ public class CertTypesTest {
     return new JcaContentSignerBuilder("SHA256withECDSA").build(kp.getPrivate());
   }
 
-  private static X509Certificate toJce(X509CertificateHolder holder) throws Exception {
+  private static java.security.cert.X509Certificate toJce(X509CertificateHolder holder) throws Exception {
     return new JcaX509CertificateConverter().getCertificate(holder);
   }
 

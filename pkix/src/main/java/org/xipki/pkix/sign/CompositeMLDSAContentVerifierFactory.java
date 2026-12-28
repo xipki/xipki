@@ -3,14 +3,14 @@
 
 package org.xipki.pkix.sign;
 
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.crypto.ContentVerifier;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.crypto.DigestOutputStream;
+import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.composite.CompositeMLDSAPublicKey;
 import org.xipki.crypto.core.composite.CompositeSigUtil;

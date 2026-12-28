@@ -38,7 +38,7 @@ public class P12MacContentSignerBuilder {
   /**
    * Constructor from keystore.
    * The specified stream remains open after this method returns.
-   * @param keystoreType the keysstore type.
+   * @param keystoreType the keystore type.
    * @param keystoreStream the inputstream containing the keystore.
    * @param keyPassword the password to read the keystore.
    * @param keyname alias of the key in the keystore.

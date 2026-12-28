@@ -3,9 +3,9 @@
 
 package org.xipki.c509.registry;
 
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;

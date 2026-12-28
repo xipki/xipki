@@ -19,6 +19,7 @@ public final class ConstExtensionId {
   public static final long authorityKeyIdentifier = 7;
   public static final long extKeyUsage = 8;
   public static final long authorityInfoAccess = 9;
+  /** Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long subjectDirectoryAttributes = 24;
   public static final long issuerAltName = 25;
   public static final long nameConstraints = 26;
@@ -33,24 +34,68 @@ public final class ConstExtensionId {
   public static final long autonomousSysIds_v2 = 35;
   public static final long ocsp_nocheck = 36;
   public static final long tlsfeature = 38;
+
+  /** Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long noRevAvail = 39;
 
-  /** CRL extension. */
+  /**
+   * id-pe-mtcCertificationAuthority-SHA256 (1.3.6.1.5.5.7.1.38), only in the certificates of
+   * Merkle Tree CAs. MUST be critical.
+   * <p>
+   * TODO: not registered yet; the value recommended for TBD29 in draft-liao-cose-c509-additions.
+   */
+  public static final long mtcCertificationAuthority_SHA256 = 40;
+
+  /**
+   * id-mtcTlogPrefixURLs (1.3.6.1.4.1.64829.2.2) of C2SP mtc-tlog, only in the certificates of
+   * Merkle Tree CAs. MUST NOT be critical.
+   * <p>
+   * TODO: not registered yet; the value recommended for TBD32 in draft-liao-cose-c509-additions.
+   */
+  public static final long mtcTlogPrefixURLs = 41;
+
+  /**
+   * CRL extension, draft-liao-cose-c509-revocation.
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
   public static final long expiredCertsOnCRL = 128;
 
-  /** OCSP extension. */
+  /**
+   * OCSP extension, draft-liao-cose-c509-revocation.
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
   public static final long acceptableOcspResponseTypes = 129;
 
-  /** OCSP extension. */
+  /**
+   * OCSP extension, draft-liao-cose-c509-revocation.
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
   public static final long ocsp_pref_sig_algs = 130;
 
   /**
    * OCSP single request extension TN Query (draft-ietf-stir-certificates-ocsp), TBD4 in
    * draft-liao-cose-c509-revocation-01.
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
    */
   public static final long ocsp_stir_tn = 131;
 
-  // RFC 8737: id-pe-acmeIdentifier = "1.3.6.1.5.5.7.1.31";
+  /**
+   * CRL extension issuingDistributionPoint, TBD14 in draft-liao-cose-c509-revocation. MUST be
+   * critical, and MUST NOT appear in the per-issuer extensions.
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
+  public static final long issuingDistributionPoint = 132;
+
+  /**
+   * RFC 8737: id-pe-acmeIdentifier = "1.3.6.1.5.5.7.1.31".
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
   public static final long vendor_acmeIdentifier = 65535;
 
   private static final ConstRegistry NAMES = new ConstRegistry("extension")
@@ -78,10 +123,13 @@ public final class ConstExtensionId {
       .put(ocsp_nocheck, "OCSPNoCheck")
       .put(tlsfeature, "TLSFeatures", "TLSFeature")
       .put(noRevAvail, "noRevAvail")
+      .put(mtcCertificationAuthority_SHA256, "mtcCertificationAuthority-SHA256")
+      .put(mtcTlogPrefixURLs, "mtcTlogPrefixURLs")
       .put(expiredCertsOnCRL, "ExpiredCertsOnCRL")
       .put(acceptableOcspResponseTypes, "AcceptableOCSPResponseTypes")
       .put(ocsp_pref_sig_algs, "PreferredSignatureAlgorithms")
       .put(ocsp_stir_tn, "TNQuery")
+      .put(issuingDistributionPoint, "IssuingDistributionPoint", "IDP")
       .put(vendor_acmeIdentifier, "acmeIdentifier")
 
       .withConstants(ConstExtensionId.class);

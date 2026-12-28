@@ -67,7 +67,8 @@ public class SimpleRequestorAuthenticatorTest {
         + "     \"caProfiles\": [{\"ca\": \"ca2\", \"profiles\": [\"ALL\"]}]},\n"
         + "    {\"cert\": {\"binary\": \"" + Base64.encodeToString(cert2) + "\"},\n"
         + "     \"protocols\": [\"ALL\"], \"permissions\": [\"ALL\"],\n"
-        + "     \"caProfiles\": [{\"ca\": \"ALL\", \"profiles\": [\"tls\"]}]}\n"
+        + "     \"caProfiles\": [{\"ca\": \"ALL\", \"profiles\": [\"tls\"]}],\n"
+        + "     \"revokeCas\": [\"ca1\", \"CA3\"]}\n"
         + "  ]\n"
         + "}";
     Files.writeString(dir.resolve("requestors.json"), conf);
@@ -186,6 +187,66 @@ public class SimpleRequestorAuthenticatorTest {
     // a certificate with the same subject but another key is not a requestor
     X509Cert other = new X509Cert(null, selfSigned("CN=client1"));
     Assert.assertNull(auth.getCertRequestor(Protocol.REST, other));
+  }
+
+  @Test
+  public void revokeCas() throws Exception {
+    // no revokeCas: the CAs of caProfiles
+    Requestor u1 = auth.getPasswordRequestorByUser(Protocol.CMP, "user1");
+    Assert.assertTrue(u1.isRevokeCaPermitted("ca1"));
+    Assert.assertTrue(u1.isRevokeCaPermitted("CA1"));
+    Assert.assertFalse(u1.isRevokeCaPermitted("ca2"));
+    Assert.assertFalse(u1.isRevokeCaPermitted(null));
+
+    // no revokeCas, caProfiles with ALL
+    Requestor u2 = auth.getPasswordRequestorByUser(Protocol.CMP, "user2");
+    Assert.assertTrue(u2.isRevokeCaPermitted("anyCa"));
+
+    Requestor r1 = auth.getCertRequestor(Protocol.REST, new X509Cert(null, cert1));
+    Assert.assertTrue(r1.isRevokeCaPermitted("ca2"));
+    Assert.assertFalse(r1.isRevokeCaPermitted("ca1"));
+
+    // revokeCas restricts, although caProfiles allows all CAs
+    Requestor r2 = auth.getCertRequestor(Protocol.CMP, new X509Cert(null, cert2));
+    Assert.assertTrue(r2.isRevokeCaPermitted("ca1"));
+    Assert.assertTrue(r2.isRevokeCaPermitted("ca3"));
+    Assert.assertFalse(r2.isRevokeCaPermitted("ca2"));
+    Assert.assertTrue(r2.isCertprofilePermitted("ca2", "tls"));
+
+    Path dir = Files.createTempDirectory("xipki-requestors-");
+    String conf = "{\"passwords\": [\n"
+        + "  {\"user\": \"all\", \"password\": \"p\", \"protocols\": [\"ALL\"],\n"
+        + "   \"permissions\": [\"ALL\"], \"caProfiles\": [{\"ca\": \"ca1\", \"profiles\": "
+        + "[\"ALL\"]}],\n"
+        + "   \"revokeCas\": [\"all\"]},\n"
+        + "  {\"user\": \"none\", \"password\": \"p\", \"protocols\": [\"ALL\"],\n"
+        + "   \"permissions\": [\"ALL\"], \"caProfiles\": [{\"ca\": \"ca1\", \"profiles\": "
+        + "[\"ALL\"]}],\n"
+        + "   \"revokeCas\": []},\n"
+        // ALL is case-insensitive everywhere
+        + "  {\"user\": \"mixed\", \"password\": \"p\", \"protocols\": [\"aLl\"],\n"
+        + "   \"permissions\": [\"All\"], \"caProfiles\": [{\"ca\": \"aLL\", \"profiles\": "
+        + "[\"alL\"]}],\n"
+        + "   \"revokeCas\": [\"ca1\", \"All\"]}]}";
+    Files.writeString(dir.resolve("revoke-cas.json"), conf);
+    SimpleRequestorAuthenticator a = new SimpleRequestorAuthenticator();
+    a.init("revoke-cas.json", dir.toString());
+    Assert.assertTrue(a.getPasswordRequestorByUser(Protocol.CMP, "all")
+        .isRevokeCaPermitted("ca2"));
+    // an empty list: no CA
+    Requestor none = a.getPasswordRequestorByUser(Protocol.CMP, "none");
+    Assert.assertFalse(none.isRevokeCaPermitted("ca1"));
+    Assert.assertFalse(none.isRevokeCaPermitted("ca2"));
+
+    for (Protocol p : Protocol.values()) {
+      Requestor mixed = a.getPasswordRequestorByUser(p, "mixed");
+      Assert.assertNotNull(p.name(), mixed);
+      for (Permission perm : Permission.values()) {
+        Assert.assertTrue(perm.name(), mixed.isPermitted(perm));
+      }
+      Assert.assertTrue(mixed.isCertprofilePermitted("anyCa", "anyProfile"));
+      Assert.assertTrue(mixed.isRevokeCaPermitted("anyCa"));
+    }
   }
 
   // ---------------- configuration ----------------

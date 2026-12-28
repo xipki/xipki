@@ -5,9 +5,9 @@ package org.xipki.asn1.cms;
 
 import org.xipki.asn1.x509.Attribute;
 import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 
 import java.util.HashMap;
 import java.util.LinkedList;

@@ -8,18 +8,18 @@ import org.xipki.codec.asn1.Asn1Null;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
-import org.xipki.codec.x509.GCMParameters;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.XiArrays;
 import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.GCMParameters;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.RSAESOAEPParams;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.OiwOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.id.SecOIDs;
-import org.xipki.codec.x509.id.X9OIDs;
-import org.xipki.codec.exception.CodecException;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.OiwOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.SecOIDs;
+import org.xipki.asn1.x509.id.X9OIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.util.exception.PkixException;
@@ -80,7 +80,7 @@ final class CmsCrypto {
   private static final Map<Asn1Oid, Asn1Oid> RSA_SIG_ALGS = new HashMap<>();
 
   static {
-    CONTENT_ALGS.put(PkcsOIDs.des_EDE3_CBC,   new Object[]{"DESede/CBC/PKCS5Padding", 192, 8});
+    CONTENT_ALGS.put(PkcsOIDs.id_DES_EDE3_CBC,   new Object[]{"DESede/CBC/PKCS5Padding", 192, 8});
     CONTENT_ALGS.put(NistOIDs.id_aes128_CBC,  new Object[]{"AES/CBC/PKCS5Padding", 128, 16});
     CONTENT_ALGS.put(NistOIDs.id_aes192_CBC,  new Object[]{"AES/CBC/PKCS5Padding", 192, 16});
     CONTENT_ALGS.put(NistOIDs.id_aes256_CBC,  new Object[]{"AES/CBC/PKCS5Padding", 256, 16});
@@ -103,7 +103,7 @@ final class CmsCrypto {
     ECDH_KDF_ALGS.put(SecOIDs.dhSinglePass_cofactorDH_sha384kdf_scheme, "SHA-384");
     ECDH_KDF_ALGS.put(SecOIDs.dhSinglePass_cofactorDH_sha512kdf_scheme, "SHA-512");
 
-    RSA_SIG_ALGS.put(OiwOIDs.idSHA1,       PkcsOIDs.sha1WithRSAEncryption);
+    RSA_SIG_ALGS.put(OiwOIDs.id_sha1,       PkcsOIDs.sha1WithRSAEncryption);
     RSA_SIG_ALGS.put(NistOIDs.id_sha224,   PkcsOIDs.sha224WithRSAEncryption);
     RSA_SIG_ALGS.put(NistOIDs.id_sha256,   PkcsOIDs.sha256WithRSAEncryption);
     RSA_SIG_ALGS.put(NistOIDs.id_sha384,   PkcsOIDs.sha384WithRSAEncryption);
@@ -167,7 +167,7 @@ final class CmsCrypto {
    */
   static AlgorithmIdentifier signatureAlgorithm(
       AlgorithmIdentifier digestAlg, AlgorithmIdentifier signatureAlg) throws PkixException {
-    if (!PkcsOIDs.rsaEncryption.equals(signatureAlg.getAlgorithm())) {
+    if (!PkcsOIDs.id_rsaEncryption.equals(signatureAlg.getAlgorithm())) {
       return signatureAlg;
     }
 
@@ -187,7 +187,7 @@ final class CmsCrypto {
     Asn1Oid oid = signatureAlg.getAlgorithm();
     if (PkcsOIDs.md5WithRSAEncryption.equals(oid) || PkcsOIDs.sha1WithRSAEncryption.equals(oid)
         || OiwOIDs.md5WithRSA.equals(oid) || OiwOIDs.sha1WithRSA.equals(oid)) {
-      return AlgorithmIdentifier.ofNullParams(PkcsOIDs.rsaEncryption);
+      return AlgorithmIdentifier.ofNullParams(PkcsOIDs.id_rsaEncryption);
     }
     return signatureAlg;
   }
@@ -203,7 +203,7 @@ final class CmsCrypto {
     random.nextBytes(iv);
 
     byte[] cek;
-    if (PkcsOIDs.des_EDE3_CBC.equals(encAlg)) {
+    if (PkcsOIDs.id_DES_EDE3_CBC.equals(encAlg)) {
       try {
         KeyGenerator kg = crypto.newKeyGenerator("DESede");
         kg.init(168, random);
@@ -262,7 +262,7 @@ final class CmsCrypto {
   }
 
   private static SecretKey contentKey(Asn1Oid encAlg, byte[] cek) {
-    return new SecretKeySpec(cek, PkcsOIDs.des_EDE3_CBC.equals(encAlg) ? "DESede" : "AES");
+    return new SecretKeySpec(cek, PkcsOIDs.id_DES_EDE3_CBC.equals(encAlg) ? "DESede" : "AES");
   }
 
   // ---------------- key transport ----------------
@@ -283,7 +283,8 @@ final class CmsCrypto {
     try {
       Cipher cipher = keyTransCipher(Cipher.DECRYPT_MODE, keyEncAlg, privateKey);
       return cipher.doFinal(encryptedKey);
-    } catch (GeneralSecurityException | CodecException e) {
+    } catch (GeneralSecurityException | CodecException | RuntimeException e) {
+      // RuntimeException: e.g. the encrypted key is not less than the modulus of a wrong key
       throw new PkixException("could not decrypt the content-encryption key: "
           + e.getMessage(), e);
     }
@@ -294,7 +295,7 @@ final class CmsCrypto {
       throws GeneralSecurityException, CodecException {
     Asn1Oid oid = keyEncAlg.getAlgorithm();
     SecureRandom random = random();
-    if (PkcsOIDs.rsaEncryption.equals(oid)) {
+    if (PkcsOIDs.id_rsaEncryption.equals(oid)) {
       Cipher cipher = crypto.newCipher("RSA/ECB/PKCS1Padding");
       cipher.init(mode, key, random);
       return cipher;
@@ -419,7 +420,7 @@ final class CmsCrypto {
   }
 
   static int passwordKekBlockSize(Asn1Oid kekAlg) {
-    return PkcsOIDs.des_EDE3_CBC.equals(kekAlg) ? 8 : 16;
+    return PkcsOIDs.id_DES_EDE3_CBC.equals(kekAlg) ? 8 : 16;
   }
 
   static byte[] pbkdf2(char[] password, PBKDF2Params params, int keySizeInBits)
@@ -437,7 +438,7 @@ final class CmsCrypto {
    */
   static byte[] rfc3211Wrap(int mode, Asn1Oid kekAlg, byte[] kek, byte[] iv, byte[] key)
       throws PkixException {
-    String keyAlg = PkcsOIDs.des_EDE3_CBC.equals(kekAlg) ? "DESede" : "AES";
+    String keyAlg = PkcsOIDs.id_DES_EDE3_CBC.equals(kekAlg) ? "DESede" : "AES";
     try {
       SecretKeySpec kekKey = new SecretKeySpec(kek, keyAlg);
       Cipher cipher = crypto.newCipher(keyAlg + "/CBC/NoPadding");

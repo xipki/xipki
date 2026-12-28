@@ -69,6 +69,18 @@ public class PasswordsTest {
   }
 
   @Test
+  public void pbeWithNonAsciiPasswords() throws Exception {
+    // 1, 2, 3 and 4 bytes per character in UTF-8
+    for (String password : new String[] {"secret", "p\u00e4ssw\u00f6rd", "\u5bc6\u7801\u20ac",
+        "a\ud83d\udd11b"}) {
+      String hint = PBEPasswordService.encryptPassword(PBEAlgo.PBEWithHmacSHA256AndAES_256, 1000,
+          MASTER.toCharArray(), password.toCharArray());
+      Assert.assertEquals(password,
+          new String(PBEPasswordService.decryptPassword(MASTER.toCharArray(), hint)));
+    }
+  }
+
+  @Test
   public void pbeWithFileCallback() throws Exception {
     // relative to the directory of the configuration file; comments and blank lines are skipped
     Files.writeString(dir.resolve("master.txt"), "# master password\n\n  " + MASTER + "  \n");

@@ -7,11 +7,11 @@ import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
 import org.xipki.c509.cert.CoseC509;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.PrivateKeyInfo;
 
 /**
  * A private key with its optional certificate (chain):

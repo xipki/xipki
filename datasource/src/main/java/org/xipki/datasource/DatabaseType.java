@@ -12,7 +12,7 @@ import org.xipki.codec.util.Args;
  */
 public enum DatabaseType {
 
-  H2(false),
+  H2,
   DB2,
   HSQL,
   MYSQL,
@@ -21,18 +21,7 @@ public enum DatabaseType {
   POSTGRES,
   UNKNOWN;
 
-  private final boolean supportsInArray;
-
   DatabaseType() {
-    this.supportsInArray = true;
-  }
-
-  DatabaseType(boolean supportsInArray) {
-    this.supportsInArray = supportsInArray;
-  }
-
-  public boolean supportsInArray() {
-    return supportsInArray;
   }
 
   public static DatabaseType forDriver(String driverClass) {

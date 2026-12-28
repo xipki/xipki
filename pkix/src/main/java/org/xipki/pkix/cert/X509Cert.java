@@ -5,17 +5,18 @@ package org.xipki.pkix.cert;
 
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
+import org.xipki.asn1.x509.GeneralName;
 import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.ToStringUtil;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.core.HashAlgo;
+import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.composite.CompositeMLDSAPublicKey;
 import org.xipki.crypto.core.composite.CompositeSigUtil;
@@ -31,7 +32,9 @@ import java.security.SignatureException;
 import java.security.cert.CertificateException;
 import java.security.spec.InvalidKeySpecException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -42,7 +45,7 @@ import java.util.Optional;
 
 public class X509Cert {
 
-  private final Certificate cert;
+  private final X509Certificate cert;
 
   private final boolean selfSigned;
 
@@ -78,18 +81,18 @@ public class X509Cert {
 
   private PublicKey publicKey;
 
-  public X509Cert(Certificate cert) throws CodecException {
+  public X509Cert(X509Certificate cert) throws CodecException {
     this(cert, null);
   }
 
-  public X509Cert(Certificate certificate, byte[] encoded) throws CodecException {
+  public X509Cert(X509Certificate certificate, byte[] encoded) throws CodecException {
     if (certificate != null) {
       certificate.expandDetails();
       this.cert = certificate;
       this.encoded = (encoded == null) ? cert.getEncoded() : encoded;
     } else if (encoded != null) {
       this.encoded = encoded;
-      this.cert = Certificate.fromEncoded(encoded);
+      this.cert = X509Certificate.fromEncoded(encoded);
     } else {
       throw new IllegalArgumentException("cert and encoded cannot be both null");
     }
@@ -134,7 +137,7 @@ public class X509Cert {
     authorityKeyId = (extn == null) ? null : extn.getAuthorityKeyIdentifier().keyIdentifier();
   }
 
-  public Certificate getCert() {
+  public X509Certificate getCert() {
     return cert;
   }
 
@@ -143,7 +146,7 @@ public class X509Cert {
    * critical {@code BasicConstraints} extension, (OID = 2.5.29.19).
    * <p>
    * The basic constraints extension identifies whether the subject
-   * of the certificate is a Certificate Authority (CA) and
+   * of the certificate is a Certification Authority (CA) and
    * how deep a certification path may exist through that CA. The
    * {@code pathLenConstraint} field (see below) is meaningful
    * only if {@code cA} is set to TRUE. In this case, it gives the
@@ -215,14 +218,14 @@ public class X509Cert {
 
   public String subjectText() {
     if (subjectText == null) {
-      subjectText = X509Util.x500NameText(subject);
+      subjectText = X509Util.nameText(subject);
     }
     return subjectText;
   }
 
   public String issuerText() {
     if (issuerText == null) {
-      issuerText = X509Util.x500NameText(issuer);
+      issuerText = X509Util.nameText(issuer);
     }
     return issuerText;
   }
@@ -249,6 +252,30 @@ public class X509Cert {
 
   public String commonName() {
     return X509Util.getCommonName(subject);
+  }
+
+  public List<String> dnsNames() {
+    List<String> names = new ArrayList<>();
+    try {
+      Extension san = cert.getExtension(ExtensionOIDs.subjectAlternativeName);
+      if (san != null) {
+        for (GeneralName gn : san.getSubjectAlternativeName()) {
+          if (gn.getTagNo() == GeneralName.tag_dNSName) {
+            names.add(gn.dNSName());
+          }
+        }
+      }
+    } catch (Exception ex) {
+      // no names from an unparsable extension
+    }
+
+    if (names.isEmpty()) {
+      String cn = X509Util.getCommonName(cert.getSubject());
+      if (cn != null && !cn.isEmpty()) {
+        names.add(cn);
+      }
+    }
+    return names;
   }
 
   public void verify(PublicKey key) throws SignatureException, InvalidKeyException,
@@ -326,11 +353,11 @@ public class X509Cert {
     return toString(cert, level, sha256fp);
   }
 
-  public static String toString(Certificate cert, int level) {
+  public static String toString(X509Certificate cert, int level) {
     return toString(cert, level, null);
   }
 
-  public static String toString(Certificate cert, int level, byte[] sha256Fp) {
+  public static String toString(X509Certificate cert, int level, byte[] sha256Fp) {
     StringBuilder sb = new StringBuilder(1000);
     ToStringUtil.appendIndent(sb, level, "Certificate:\n");
     if (sha256Fp != null) {

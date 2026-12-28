@@ -15,24 +15,24 @@ import org.xipki.asn1.cms.SignerInfo;
 import org.xipki.asn1.ocsp.BasicOCSPResponse;
 import org.xipki.asn1.ocsp.OCSPRequest;
 import org.xipki.asn1.ocsp.OCSPResponse;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.pkcs12.Pfx;
 import org.xipki.asn1.pkcs12.SafeBag;
 import org.xipki.asn1.pkcs12.SafeContents;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
+import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1OctetString;
-import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.CmsOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
+import org.xipki.codec.asn1.Asn1Sequence;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
+import org.xipki.asn1.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,7 +60,7 @@ public class Asn1VectorsTest {
         // DNs with non-conformant strings, must be kept unchanged.
         "cert-lenient-printable.der", "cert-printable-latin1.der", "cert-invalid-utf8.der"};
     for (String file : files) {
-      Certificate cert = (Certificate) assertRoundTrip(file, Certificate::fromEncoded);
+      X509Certificate cert = (X509Certificate) assertRoundTrip(file, X509Certificate::fromEncoded);
       Assert.assertArrayEquals(file + ": TBSCertificate",
           tbsOf(read(file)), cert.getTBSCertificate().getEncoded());
     }
@@ -71,7 +71,7 @@ public class Asn1VectorsTest {
     // contains issuerAltName, CRL DPs with reasons and cRLIssuer, certificatePolicies with
     // user notices, policyConstraints with only requireExplicitPolicy,
     // privateKeyUsagePeriod with only notAfter, nameConstraints, policyMappings,...
-    Certificate cert = Certificate.fromEncoded(read("cert-ca-ec.der"));
+    X509Certificate cert = X509Certificate.fromEncoded(read("cert-ca-ec.der"));
     Assert.assertNotNull("issuerAltName",
         cert.getTBSCertificate().getExtensions().getExtension(
             ExtensionOIDs.issuerAlternativeName));
@@ -83,14 +83,14 @@ public class Asn1VectorsTest {
    */
   @Test
   public void testUserNoticeWithVisibleString() throws Exception {
-    assertRoundTrip("cert-notice-visiblestring.der", Certificate::fromEncoded);
+    assertRoundTrip("cert-notice-visiblestring.der", X509Certificate::fromEncoded);
   }
 
   @Test
   public void testCsrs() throws Exception {
     for (String file : new String[]{"csr-ec.der", "csr-rsa.der"}) {
-      CertificationRequest csr = (CertificationRequest)
-          assertRoundTrip(file, CertificationRequest::fromEncoded);
+      X509CertificationRequest csr = (X509CertificationRequest)
+          assertRoundTrip(file, X509CertificationRequest::fromEncoded);
 
       boolean challengePasswordFound = false;
       for (Attribute attr : csr.getCertificationRequestInfo().getAttributes()) {
@@ -105,13 +105,13 @@ public class Asn1VectorsTest {
 
   @Test
   public void testCrls() throws Exception {
-    CertificateList crl = (CertificateList)
-        assertRoundTrip("crl-entries.der", CertificateList::fromEncoded);
+    X509CertificateList crl = (X509CertificateList)
+        assertRoundTrip("crl-entries.der", X509CertificateList::fromEncoded);
     Assert.assertEquals("number of revoked certificates",
         5, crl.getTBSCertList().getRevokedCertificates().size());
 
     // RFC 5280: if there are no revoked certificates, the field revokedCertificates is absent.
-    crl = (CertificateList) assertRoundTrip("crl-empty.der", CertificateList::fromEncoded);
+    crl = (X509CertificateList) assertRoundTrip("crl-empty.der", X509CertificateList::fromEncoded);
     Assert.assertTrue("empty CRL", crl.getTBSCertList().getRevokedCertificates().isEmpty());
   }
 

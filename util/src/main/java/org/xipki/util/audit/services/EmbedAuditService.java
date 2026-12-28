@@ -5,8 +5,9 @@ package org.xipki.util.audit.services;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
@@ -15,7 +16,6 @@ import org.xipki.util.audit.Audits;
 import org.xipki.util.audit.PciAuditEvent;
 import org.xipki.util.misc.DateUtil;
 import org.xipki.util.misc.LogUtil;
-import org.xipki.codec.util.IoUtil;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -145,7 +145,8 @@ public class EmbedAuditService implements AuditService {
     storeLog(AuditService.PCI_AUDIT_EVENT, event.level(), event.toTextMessage());
   }
 
-  protected void storeLog(int eventType, AuditLevel level, String message) {
+  // synchronized: called by several threads, and the log file may be replaced
+  protected synchronized void storeLog(int eventType, AuditLevel level, String message) {
     Instant date = Instant.now();
 
     String payload = DTF.format(date.atZone(timeZone)) + DELIM
@@ -213,7 +214,7 @@ public class EmbedAuditService implements AuditService {
   }
 
   @Override
-  public void close() throws Exception {
+  public synchronized void close() throws Exception {
     if (writer != null) {
       writer.flush();
       writer.close();

@@ -11,8 +11,8 @@ import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.util.List;
 
@@ -126,7 +126,7 @@ public class GeneralSubtree extends Asn1Encodable {
   @Override
   public StringBuilder toString(StringBuilder buf, int indentLevel) {
     base.toStringWithLineSep(buf, indentLevel, "base", true);
-    minimum.toStringNoLineSep(buf, indentLevel, "minmum", true);
+    minimum.toStringNoLineSep(buf, indentLevel, "minimum", true);
     if (maximum != null) {
       maximum.toStringNoLineSep(buf, indentLevel, "maximum", true);
     }

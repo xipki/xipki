@@ -6,145 +6,75 @@ package org.xipki.pkix.test;
 import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.KemUtil;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.KemEncapsulation;
-import org.xipki.pkix.sign.KemHmacSigner;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.pkix.kem.KemPop;
 import org.xipki.pkix.util.KeyUtil;
-import org.xipki.crypto.core.SecretKeyWithAlias;
-import org.xipki.pkix.sign.KEMContentVerifierFactory;
-import org.xipki.util.misc.RandomUtil;
 
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
-import java.security.KeyPair;
-import java.security.SecureRandom;
+import java.util.Arrays;
 
 /**
- * Proof of possession of KEM keys (KEM-HMAC-SHA256), and the selection of the verifier by the
- * key type, independent of the names the crypto backend returns in PublicKey.getAlgorithm()
- * (e.g. the JDK: "ML-KEM" for all parameter sets, "XDH" for X25519 and X448).
+ * Tests of {@link KemPop}: the validation of the KEM public keys before the encapsulation.
  *
  * @author Lijun Liao (xipki)
  */
 public class KemPopTest {
 
-  private static final SecureRandom RND = RandomUtil.random();
-
-  private static final byte[] DATA = "certificate request".getBytes(StandardCharsets.US_ASCII);
-
-  @Test
-  public void testMlkem512() throws Exception {
-    testKemPop(KeySpec.MLKEM512);
+  private static SubjectPublicKeyInfoVariant spki(KeySpec keySpec, byte[] rawKey) {
+    return SubjectPublicKeyInfoVariant.ofX509(
+        new SubjectPublicKeyInfo(keySpec.algorithmIdentifier(), rawKey));
   }
 
-  @Test
-  public void testMlkem768() throws Exception {
-    testKemPop(KeySpec.MLKEM768);
+  private static byte[] rawKey(KeySpec keySpec) throws Exception {
+    return KeyUtil.createX509SubjectPublicKeyInfo(KeyUtil.generateKeyPair(keySpec).getPublic())
+        .subjectPublicKey();
   }
 
-  @Test
-  public void testMlkem1024() throws Exception {
-    testKemPop(KeySpec.MLKEM1024);
-  }
-
-  @Test
-  public void testCompositeMlkem768X25519() throws Exception {
-    testKemPop(KeySpec.MLKEM768_X25519);
-  }
-
-  @Test
-  public void testCompositeMlkem1024X448() throws Exception {
-    testKemPop(KeySpec.MLKEM1024_X448);
-  }
-
-  /**
-   * The RSA-OAEP variants: the traditional private key is the RSAPrivateKey.
-   */
-  @Test
-  public void testCompositeMlkemRsa() throws Exception {
-    KeySpec[] keySpecs = {KeySpec.MLKEM768_RSA2048, KeySpec.MLKEM768_RSA3072,
-        KeySpec.MLKEM768_RSA4096, KeySpec.MLKEM1024_RSA3072};
-    for (KeySpec keySpec : keySpecs) {
-      testKemPop(keySpec);
+  private static void assertRejected(KeySpec keySpec, byte[] rawKey) {
+    try {
+      KemPop.encapsulate(keySpec, spki(keySpec, rawKey));
+      Assert.fail(keySpec + ": accepted invalid key");
+    } catch (XiSecurityException ex) {
+      // expected
     }
   }
 
-  /**
-   * The ECDH variants: the encapsulation and the decapsulation must agree on the shared
-   * secret (the x coordinate of the fixed-length point encoding).
-   */
+  /** FIPS 203, Section 7.2: type check (length) and modulus check. */
   @Test
-  public void testCompositeMlkemEcdh() throws Exception {
-    KeySpec[] keySpecs = {KeySpec.MLKEM768_P256, KeySpec.MLKEM768_P384, KeySpec.MLKEM768_BP256,
-        KeySpec.MLKEM1024_P384, KeySpec.MLKEM1024_BP384, KeySpec.MLKEM1024_P521};
-    for (KeySpec keySpec : keySpecs) {
-      for (int i = 0; i < 3; i++) {
-        testKemPop(keySpec);
+  public void mlkemEncapsulationKeyCheck() throws Exception {
+    for (KeySpec keySpec : new KeySpec[]{KeySpec.MLKEM512, KeySpec.MLKEM768,
+        KeySpec.MLKEM1024, KeySpec.MLKEM768_X25519, KeySpec.MLKEM1024_P384}) {
+      byte[] pk = rawKey(keySpec);
+      Assert.assertEquals(keySpec.name(), 32,
+          KemPop.encapsulate(keySpec, spki(keySpec, pk)).secret().length);
+
+      // the first coefficient is 0xFFF >= q
+      byte[] bad = pk.clone();
+      bad[0] = (byte) 0xFF;
+      bad[1] |= 0x0F;
+      assertRejected(keySpec, bad);
+
+      // the second coefficient is 0xFFF >= q, in the middle of the vector t
+      bad = pk.clone();
+      bad[301] |= (byte) 0xF0;
+      bad[302] = (byte) 0xFF;
+      assertRejected(keySpec, bad);
+
+      if (keySpec.isMlkem()) {
+        assertRejected(keySpec, Arrays.copyOf(pk, pk.length - 1));
       }
     }
   }
 
-  /**
-   * X25519 keys are verified with the XDH verifier, which needs the owner key and certificate.
-   */
   @Test
-  public void testXdhVerifierIsSelected() throws Exception {
+  public void xdhKeyLength() throws Exception {
     for (KeySpec keySpec : new KeySpec[]{KeySpec.X25519, KeySpec.X448}) {
-      KeyPair kp = KeyUtil.generateKeyPair(keySpec);
-      try {
-        KeyUtil.getContentVerifierFactory(kp.getPublic(), null, null);
-        Assert.fail(keySpec + ": InvalidKeyException expected");
-      } catch (InvalidKeyException e) {
-        Assert.assertTrue(keySpec + ": " + e.getMessage(),
-            e.getMessage().contains("ownerKeyAndCert"));
-      }
+      byte[] pk = rawKey(keySpec);
+      KemPop.encapsulate(keySpec, spki(keySpec, pk));
+      assertRejected(keySpec, Arrays.copyOf(pk, pk.length - 1));
+      assertRejected(keySpec, Arrays.copyOf(pk, pk.length + 1));
     }
-  }
-
-  private static void testKemPop(KeySpec keySpec) throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(keySpec);
-    SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromPublicKey(kp.getPublic());
-
-    byte[] masterKeyValue = new byte[32];
-    RND.nextBytes(masterKeyValue);
-    SecretKeyWithAlias masterKey = new SecretKeyWithAlias("mk-1",
-        new SecretKeySpec(masterKeyValue, "HMAC-SHA256"));
-
-    // CA: encapsulates the MAC key to the public key
-    KemEncapKey encapKey = KemUtil.generateKemEncapKey(spki, masterKey);
-
-    // requestor: decapsulates the MAC key with the private key, and MACs the request
-    byte[] macKey;
-    if (encapKey.encapulation().alg() == KemEncapsulation.ALG_KMAC_COMPOSITE_MLKEM_HMAC) {
-      macKey = KemUtil.compositeMlKemDecryptSecret(kp.getPrivate(), spki.subjectPublicKey(),
-          encapKey.encapulation());
-    } else {
-      macKey = KemUtil.mlkemDecryptSecret(kp.getPrivate(), encapKey.encapulation());
-    }
-
-    ContentSigner signer = new KemHmacSigner(encapKey.id(),
-        new SecretKeySpec(macKey, "HMAC-SHA256")).contentSigner();
-    byte[] signature = signer.atomicX509Sign(DATA);
-
-    // CA: verifies the POP
-    ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(
-        kp.getPublic(), null, masterKey.secretKey());
-    Assert.assertTrue(keySpec + ": verifier " + cvp.getClass().getName(),
-        cvp instanceof KEMContentVerifierFactory);
-
-    Assert.assertTrue(keySpec + ": valid POP", cvp.get(SignAlgo.KEM_HMAC_SHA256
-        .algorithmIdentifier()).atomicX509Verify(DATA, signature));
-
-    byte[] otherData = DATA.clone();
-    otherData[0] ^= 1;
-    Assert.assertFalse(keySpec + ": POP over other data", cvp.get(SignAlgo.KEM_HMAC_SHA256
-        .algorithmIdentifier()).atomicX509Verify(otherData, signature));
   }
 
 }

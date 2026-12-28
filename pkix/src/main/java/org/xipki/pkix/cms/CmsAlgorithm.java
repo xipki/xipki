@@ -4,10 +4,10 @@
 package org.xipki.pkix.cms;
 
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.id.SecOIDs;
-import org.xipki.codec.x509.id.X9OIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.SecOIDs;
+import org.xipki.asn1.x509.id.X9OIDs;
 
 /**
  * The CMS algorithms supported by XiPKI.
@@ -17,7 +17,7 @@ import org.xipki.codec.x509.id.X9OIDs;
 public final class CmsAlgorithm {
 
   // content encryption, and key encryption of the password recipient (RFC 3211)
-  public static final Asn1Oid DES_EDE3_CBC   = PkcsOIDs.des_EDE3_CBC;
+  public static final Asn1Oid DES_EDE3_CBC   = PkcsOIDs.id_DES_EDE3_CBC;
   public static final Asn1Oid AES128_CBC     = NistOIDs.id_aes128_CBC;
   public static final Asn1Oid AES192_CBC     = NistOIDs.id_aes192_CBC;
   public static final Asn1Oid AES256_CBC     = NistOIDs.id_aes256_CBC;
@@ -40,7 +40,7 @@ public final class CmsAlgorithm {
   public static final Asn1Oid ECDH_SHA512KDF = SecOIDs.dhSinglePass_stdDH_sha512kdf_scheme;
 
   // key transport
-  public static final Asn1Oid RSA_PKCS15     = PkcsOIDs.rsaEncryption;
+  public static final Asn1Oid RSA_PKCS15     = PkcsOIDs.id_rsaEncryption;
   public static final Asn1Oid RSA_OAEP       = PkcsOIDs.id_RSAES_OAEP;
 
   private CmsAlgorithm() {

@@ -3,9 +3,8 @@
 package org.xipki.pkix.util;
 
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.AuthorityKeyIdentifier;
 import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.ExtendedKeyUsage;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.GeneralName;
@@ -20,41 +19,42 @@ import org.xipki.c509.ext.C509ExtKeyUsageSyntax;
 import org.xipki.c509.ext.C509KeyUsage;
 import org.xipki.c509.name.C509GeneralName;
 import org.xipki.c509.name.C509GeneralNames;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.util.StringUtil;
-import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.util.IPAddressUtil;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
+import org.xipki.codec.util.IPAddressUtil;
+import org.xipki.codec.util.IoUtil;
+import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.id.KeyPurposeOIDs;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
+import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.pem.PemObject;
 import org.xipki.crypto.core.pem.PemReader;
 import org.xipki.pkix.cert.C509Cert;
-import org.xipki.pkix.cert.CertFormat;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.pkcs12.C509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.util.misc.PemEncoder;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
+import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.Signer;
-import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.util.misc.RandomUtil;
 import org.xipki.util.conf.Validity;
-import org.xipki.codec.util.IoUtil;
+import org.xipki.util.misc.PemEncoder;
+import org.xipki.util.misc.RandomUtil;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -184,9 +184,9 @@ public class GenerateCerts {
       List<KeyCertConf2> keycerts2 = (list == null) ? null : KeyCertConf2.parseList(list);
 
       list = json.getList("certstores");
-      List<CertStore> cerstores = (list == null) ? null : CertStore.parseList(list);
+      List<CertStore> certstores = (list == null) ? null : CertStore.parseList(list);
 
-      return new Conf(secretkeys, keycerts, keycerts2, cerstores);
+      return new Conf(secretkeys, keycerts, keycerts2, certstores);
     }
 
   }
@@ -478,24 +478,6 @@ public class GenerateCerts {
     return CertUtil.parseCert(bytes);
   }
 
-  private static X509Cert[] toX509Certs(CertVariant[] certs) {
-    X509Cert[] r = new X509Cert[certs.length];
-    int index = 0;
-    for (CertVariant c : certs) {
-      r[index++] = c.x509Cert();
-    }
-    return r;
-  }
-
-  private static C509Cert[] toC509Certs(CertVariant[] certs) {
-    C509Cert[] r = new C509Cert[certs.length];
-    int index = 0;
-    for (CertVariant c : certs) {
-      r[index++] = c.c509Cert();
-    }
-    return r;
-  }
-
   private static List<CertVariant> parseCerts(File certsFile)
       throws IOException, CertificateException {
     List<CertVariant> certs = new LinkedList<>();
@@ -578,8 +560,8 @@ public class GenerateCerts {
       KeyPair keyPair;
 
       if (keyCertConf.certFormat == CertFormat.C509) {
-        C509KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateC509KeyPair2(keySpec);
-        C509SubjectPublicKey subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo();
+        KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateC509KeyPair2(keySpec);
+        C509SubjectPublicKeyInfo subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo().c509();
         keyPair = keyPairInfo.keypair();
 
         C509Name subject = new C509Name(keyCertConf.subject);
@@ -598,12 +580,12 @@ public class GenerateCerts {
 
           Signer signer = KeyUtil.getSigner(caKeyCertPair.key(), caKeyCertPair.cert().publicKey());
           keyStoreAndCert = generateC509Certificate(certType,
-              signer.contentSigner(), caKeyCertPair.cert().c509Cert(), keyPair.getPrivate(),
+              signer.contentSigner(), caKeyCertPair.cert().c509(), keyPair.getPrivate(),
               subjectPublicKeyInfo, genParams, subject, validity);
         }
       } else {
-        X509KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateX509KeyPair2(keySpec);
-        SubjectPublicKeyInfo subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo();
+        KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateX509KeyPair2(keySpec);
+        SubjectPublicKeyInfoVariant subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo();
         keyPair = keyPairInfo.keypair();
 
         X500Name subject = new X500Name(keyCertConf.subject);
@@ -612,7 +594,7 @@ public class GenerateCerts {
           Signer signer = KeyUtil.getSigner(keyPair.getPrivate(), keyPair.getPublic());
 
           keyStoreAndCert = generateX509SelfSignedCertificate(certType,
-              signer.contentSigner(), keyPair.getPrivate(), subjectPublicKeyInfo,
+              signer.contentSigner(), keyPair.getPrivate(), subjectPublicKeyInfo.x509(),
               genParams, subject, validity);
         } else {
           KeyWithCert caKeyCertPair = caKeyAndCertPairMap.get(keyCertConf.issuerName);
@@ -622,8 +604,8 @@ public class GenerateCerts {
 
           Signer signer = KeyUtil.getSigner(caKeyCertPair.key(), caKeyCertPair.cert().publicKey());
           keyStoreAndCert = generateX509Certificate(certType,
-              signer.contentSigner(), caKeyCertPair.cert().x509Cert(), keyPair.getPrivate(),
-              subjectPublicKeyInfo, genParams, subject, validity);
+              signer.contentSigner(), caKeyCertPair.cert().x509(), keyPair.getPrivate(),
+              subjectPublicKeyInfo.x509(), genParams, subject, validity);
         }
       }
 
@@ -691,9 +673,9 @@ public class GenerateCerts {
 
         KeyStoreAndCert keyStoreAndCert;
         if (entry.certFormat == CertFormat.C509) {
-          C509KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateC509KeyPair2(keySpec);
+          KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateC509KeyPair2(keySpec);
 
-          C509SubjectPublicKey subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo();
+          C509SubjectPublicKeyInfo subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo().c509();
           KeyPair keyPair = keyPairInfo.keypair();
 
           Validity validity = Validity.getInstance(entry.validity);
@@ -714,7 +696,7 @@ public class GenerateCerts {
             Signer signer = KeyUtil.getSigner(caKeyCertPair.key(),
                               caKeyCertPair.cert().publicKey());
             keyStoreAndCert = generateC509Certificate(certType, signer.contentSigner(),
-                caKeyCertPair.cert().c509Cert(), keyPair.getPrivate(), subjectPublicKeyInfo,
+                caKeyCertPair.cert().c509(), keyPair.getPrivate(), subjectPublicKeyInfo,
                 genParams, subject, validity);
           }
 
@@ -722,9 +704,9 @@ public class GenerateCerts {
           thisCerts[index] = cert;
           thisKeys[index] = keyPairInfo.keypair().getPrivate();
         } else {
-          X509KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateX509KeyPair2(keySpec);
+          KeyPairWithSubjectPublicKeyInfo keyPairInfo = KeyUtil.generateX509KeyPair2(keySpec);
 
-          SubjectPublicKeyInfo subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo();
+          SubjectPublicKeyInfo subjectPublicKeyInfo = keyPairInfo.subjectPublicKeyInfo().x509();
           KeyPair keyPair = keyPairInfo.keypair();
 
           Validity validity = Validity.getInstance(entry.validity);
@@ -745,7 +727,7 @@ public class GenerateCerts {
             Signer signer = KeyUtil.getSigner(caKeyCertPair.key(),
                               caKeyCertPair.cert().publicKey());
             keyStoreAndCert = generateX509Certificate(certType, signer.contentSigner(),
-                caKeyCertPair.cert().x509Cert(), keyPair.getPrivate(), subjectPublicKeyInfo,
+                caKeyCertPair.cert().x509(), keyPair.getPrivate(), subjectPublicKeyInfo,
                 genParams, subject, validity);
           }
 
@@ -758,12 +740,7 @@ public class GenerateCerts {
 
       nameCertMap.put(name, thisCerts);
 
-      String pemStr;
-      if (thisCerts[0].hasX509()) {
-        pemStr = X509Util.encodePemCertificates(toX509Certs(thisCerts));
-      } else {
-        pemStr = C509Util.encodePemCertificates(toC509Certs(thisCerts));
-      }
+      String pemStr = CertUtil.encodePemCertificates(thisCerts);
       assert pemStr != null;
 
       IoUtil.save(new File(baseDir, name + "-certs.pem"),
@@ -774,11 +751,7 @@ public class GenerateCerts {
       for (int i = 0; i < size; i++) {
         String alias = name + "-" + (i + 1);
         PrivateKeyInfo privateKeyInfo = PrivateKeyInfo.fromEncoded(thisKeys[i].getEncoded());
-        if (thisCerts[i].hasX509()) {
-          ks.setKeyEntry(alias, privateKeyInfo, thisCerts[i].x509Cert().getCert());
-        } else {
-          ks.setC509KeyEntry(alias, privateKeyInfo, thisCerts[i].c509Cert().getCert());
-        }
+        ks.setKeyEntry(alias, privateKeyInfo, thisCerts[i]);
       }
 
       try (OutputStream keystoreOs = new FileOutputStream(new File(baseDir, name + ".p12"))) {
@@ -826,21 +799,11 @@ public class GenerateCerts {
           CertVariant[] certsList = nameCertMap.get(certName);
           certs.addAll(Arrays.asList(certsList));
 
-          if (certsList[0].hasX509()) {
-            certP12Ks.setCertificateEntry(certName, certsList[0].x509Cert().getCert());
-            if (certsList.length > 1) {
-              for (int i = 1; i < certsList.length; i++) {
-                certP12Ks.setCertificateEntry(
-                    certName + "-" + i, certsList[i].x509Cert().getCert());
-              }
-            }
-          } else {
-            certP12Ks.setC509CertificateEntry(certName, certsList[0].c509Cert().getCert());
-            if (certsList.length > 1) {
-              for (int i = 1; i < certsList.length; i++) {
-                certP12Ks.setC509CertificateEntry(certName + "-" + i,
-                    certsList[i].c509Cert().getCert());
-              }
+          certP12Ks.setCertificateEntry(certName, certsList[0]);
+          if (certsList.length > 1) {
+            for (int i = 1; i < certsList.length; i++) {
+              certP12Ks.setCertificateEntry(
+                  certName + "-" + i, certsList[i]);
             }
           }
         }
@@ -849,12 +812,7 @@ public class GenerateCerts {
           certP12Ks.store(out, certstore.p12Password.toCharArray());
         }
 
-        String pemStr;
-        if (certs.get(0).hasX509()) {
-          pemStr = X509Util.encodePemCertificates(toX509Certs(certs.toArray(new CertVariant[0])));
-        } else {
-          pemStr = C509Util.encodePemCertificates(toC509Certs(certs.toArray(new CertVariant[0])));
-        }
+        String pemStr = CertUtil.encodePemCertificates(certs.toArray(new CertVariant[0]));
         assert pemStr != null;
 
         IoUtil.save(new File(baseDir, name + "-certstore.pem"),
@@ -874,7 +832,7 @@ public class GenerateCerts {
 
   private static KeyStoreAndCert generateC509SelfSignedCertificate(
       String certType, ContentSigner signer, PrivateKey privateKey,
-      C509SubjectPublicKey subjectPublicKeyInfo, KeystoreGenerationParameters params,
+      C509SubjectPublicKeyInfo subjectPublicKeyInfo, KeystoreGenerationParameters params,
       C509Name subject, Validity validity) throws Exception {
     return generateC509Certificate(certType, signer, null, privateKey,
         subjectPublicKeyInfo, params, subject, validity);
@@ -887,28 +845,25 @@ public class GenerateCerts {
     certType = certType.toUpperCase(Locale.ROOT);
     // 10 minutes past
     Instant notBefore = Instant.now().minus(10, ChronoUnit.MINUTES);
-    Instant notAfter = validity.add(notBefore);
+    Instant notAfter = validity.notAfter(notBefore);
 
     BigInteger serialNumber;
-    X500Name issuer;
     if (issuerCert == null) {
       serialNumber = BigInteger.ONE;
-      issuer = subject;
     } else {
       if (notAfter.isAfter(issuerCert.notAfter())) {
         notAfter = issuerCert.notAfter();
       }
       serialNumber = new BigInteger(72, RandomUtil.random());
-      issuer = issuerCert.subject();
     }
 
     // Generate keystore
-    Certificate.V3CertBuilder certGenerator = new Certificate.V3CertBuilder(
-        issuer, serialNumber, notBefore, notAfter, subject, subjectPublicKeyInfo);
+    X509Certificate.V3CertBuilder certGenerator = new X509Certificate.V3CertBuilder(
+        serialNumber, notBefore, notAfter, subject, subjectPublicKeyInfo);
 
     if (issuerCert != null) {
-      certGenerator.addExtension(Extension.ofAuthorityKeyIdentifier(false,
-          new AuthorityKeyIdentifier(issuerCert.subjectKeyId())));
+      certGenerator.issuedBy(issuerCert.getCert());
+      certGenerator.akiMode(AuthorityKeyIdentifierMode.KEY_ID);
     }
 
     byte[] encodedSpki = subjectPublicKeyInfo.subjectPublicKey();
@@ -951,10 +906,10 @@ public class GenerateCerts {
           new ExtendedKeyUsage(purposeIds)));
     }
 
-    Certificate cert = certGenerator.build(signer);
+    X509Certificate cert = certGenerator.build(signer);
 
     Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore((byte[]) null, null);
-    ks.setKeyEntry("main", PrivateKeyInfo.fromPrivateKey(privateKey), cert);
+    ks.setX509KeyEntry("main", PrivateKeyInfo.fromPrivateKey(privateKey), cert);
 
     ByteArrayOutputStream ksStream = new ByteArrayOutputStream();
     try {
@@ -968,12 +923,12 @@ public class GenerateCerts {
 
   private static KeyStoreAndCert generateC509Certificate(
       String certType, ContentSigner signer, C509Cert issuerCert, PrivateKey privateKey,
-      C509SubjectPublicKey subjectPublicKeyInfo, KeystoreGenerationParameters params,
+      C509SubjectPublicKeyInfo subjectPublicKeyInfo, KeystoreGenerationParameters params,
       C509Name subject, Validity validity) throws Exception {
     certType = certType.toUpperCase(Locale.ROOT);
     // 10 minutes past
     Instant notBefore = Instant.now().minus(10, ChronoUnit.MINUTES);
-    Instant notAfter = validity.add(notBefore);
+    Instant notAfter = validity.notAfter(notBefore);
 
     BigInteger serialNumber;
     if (issuerCert == null) {

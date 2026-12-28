@@ -10,7 +10,7 @@ import java.math.BigInteger;
 import java.util.Collection;
 
 /**
- * Indented, line-oriented text writer used by {@link C509CborItem#render(TextTree)}.
+ * Indented, line-oriented text writer used by {@link C509CborItem#render(C509TextTree)}.
  * Lines are separated by a newline, the output never ends with one.
  *
  * @author Lijun Liao (xipki)

@@ -6,9 +6,9 @@ package org.xipki.asn1.x509;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Sequence;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 
 import java.util.Collections;
 import java.util.HashMap;

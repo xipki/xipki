@@ -8,16 +8,16 @@ import org.xipki.asn1.cms.CMSAlgorithmProtection;
 import org.xipki.asn1.cms.IssuerAndSerialNumber;
 import org.xipki.asn1.cms.SignerInfo;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.crypto.ContentVerifier;
 import org.xipki.codec.crypto.ContentVerifierFactory;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.CmsOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.asn1.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.util.exception.PkixException;
 
 import java.security.MessageDigest;
@@ -68,14 +68,14 @@ public class CmsSigner {
    * @param cert the certificate.
    * @return true if the certificate is identified by the SID, false otherwise.
    */
-  public boolean matches(Certificate cert) {
+  public boolean matches(X509Certificate cert) {
     return matches(info.getSID().getIssuerAndSerialNumber(),
         info.getSID().subjectKeyIdentifier(), cert);
   }
 
-  static boolean matches(IssuerAndSerialNumber isn, byte[] ski, Certificate cert) {
+  static boolean matches(IssuerAndSerialNumber isn, byte[] ski, X509Certificate cert) {
     if (isn != null) {
-      return isn.getName().equals(cert.getIssuer())
+      return isn.getIssuer().equals(cert.getIssuer())
           && isn.serialNumber().equals(cert.serialNumber());
     }
 

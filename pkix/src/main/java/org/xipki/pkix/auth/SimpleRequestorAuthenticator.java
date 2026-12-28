@@ -3,22 +3,18 @@
 
 package org.xipki.pkix.auth;
 
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.c509.cert.C509Certificate;
-import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.IoUtil;
+import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.conf.FileOrBinary;
-import org.xipki.codec.util.IoUtil;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.password.PasswordResolverException;
 import org.xipki.util.password.Passwords;
@@ -27,7 +23,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.security.cert.CertificateException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -58,7 +53,11 @@ import java.util.Set;
  *           // Certificate profile name or ALL for all profiles.
  *           "profiles":[]
  *         }
- *       ]
+ *       ],
+ *       // optional, CA names or ALL (case-insensitive): the CAs whose certificates the
+ *       // requestor may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT).
+ *       // An empty list means no CA. Default: the CAs of caProfiles.
+ *       "revokeCas": []
  *     }
  *   ],
  *   // optional
@@ -83,7 +82,11 @@ import java.util.Set;
  *           // Certificate profile name or ALL for all profiles.
  *           "profiles":[]
  *         }
- *       ]
+ *       ],
+ *       // optional, CA names or ALL (case-insensitive): the CAs whose certificates the
+ *       // requestor may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT).
+ *       // An empty list means no CA. Default: the CAs of caProfiles.
+ *       "revokeCas": []
  *     }
  *   ]
  * }
@@ -129,9 +132,41 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
     private final Set<Requestor.Permission> permissions;
     private final Set<CaProfiles> caProfilesSet;
 
-    public AuthInfo(Set<Requestor.Permission> permissions, Set<CaProfiles> caProfilesSet) {
+    /** Upper-case CA names for revocation and unsuspension, {@code null} for all CAs. */
+    private final Set<String> revokeCas;
+
+    /**
+     * Constructor.
+     * @param permissions the permissions.
+     * @param caProfilesSet the CAs and profiles for enrollment.
+     * @param revokeCas the CA names for revocation and unsuspension, ALL for all CAs. If
+     *        {@code null}, the CAs of {@code caProfilesSet}.
+     */
+    public AuthInfo(Set<Requestor.Permission> permissions, Set<CaProfiles> caProfilesSet,
+                    Set<String> revokeCas) {
       this.permissions = Args.notEmpty(permissions, "permissions");
       this.caProfilesSet = Args.notEmpty(caProfilesSet, "caProfilesSet");
+
+      Set<String> cas = new HashSet<>();
+      boolean all = false;
+      if (revokeCas == null) {
+        for (CaProfiles m : caProfilesSet) {
+          all |= m.allowAllCa;
+          cas.add(m.ca);
+        }
+      } else {
+        for (String m : revokeCas) {
+          String ca = Args.notBlank(m, "revokeCas element").trim().toUpperCase(Locale.ROOT);
+          all |= "ALL".equals(ca);
+          cas.add(ca);
+        }
+      }
+      this.revokeCas = all ? null : cas;
+    }
+
+    public boolean isRevokeCaPermitted(String caName) {
+      return revokeCas == null
+          || (caName != null && revokeCas.contains(caName.toUpperCase(Locale.ROOT)));
     }
 
     public boolean isCertprofilePermitted(String caName, String certprofile) {
@@ -195,6 +230,10 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
       return authInfo.isPermitted(permission);
     }
 
+    public boolean isRevokeCaPermitted(String caName) {
+      return authInfo.isRevokeCaPermitted(caName);
+    }
+
   }
 
   private static class X509CertEntry {
@@ -224,6 +263,10 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
 
     public boolean isPermitted(Requestor.Permission permission) {
       return authInfo.isPermitted(permission);
+    }
+
+    public boolean isRevokeCaPermitted(String caName) {
+      return authInfo.isRevokeCaPermitted(caName);
     }
 
   }
@@ -257,6 +300,10 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
       return authInfo.isPermitted(permission);
     }
 
+    public boolean isRevokeCaPermitted(String caName) {
+      return authInfo.isRevokeCaPermitted(caName);
+    }
+
   }
 
   private static class MyPasswordRequestor implements
@@ -281,6 +328,11 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
     @Override
     public boolean isPermitted(Permission permission) {
       return password.isPermitted(permission);
+    }
+
+    @Override
+    public boolean isRevokeCaPermitted(String caName) {
+      return password.isRevokeCaPermitted(caName);
     }
 
     @Override
@@ -348,6 +400,11 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
     }
 
     @Override
+    public boolean isRevokeCaPermitted(String caName) {
+      return cert.isRevokeCaPermitted(caName);
+    }
+
+    @Override
     public byte[] keyId() {
       return cert.cert.subjectKeyId();
     }
@@ -382,6 +439,11 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
     @Override
     public boolean isPermitted(Permission permission) {
       return cert.isPermitted(permission);
+    }
+
+    @Override
+    public boolean isRevokeCaPermitted(String caName) {
+      return cert.isRevokeCaPermitted(caName);
     }
 
     @Override
@@ -472,7 +534,7 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
   private static AuthInfo parseAuthInfo(JsonMap map) throws CodecException {
     List<String> strs = map.getNnStringList("permissions");
     Set<Requestor.Permission> permissions = new HashSet<>(strs.size());
-    if (strs.contains("ALL") || strs.contains("all")) {
+    if (containsAll(strs)) {
       permissions.addAll(Arrays.asList(Requestor.Permission.values()));
     } else {
       for (String m : strs) {
@@ -492,13 +554,31 @@ public class SimpleRequestorAuthenticator implements RequestorAuthenticator {
       caProfilesList.add(new CaProfiles(ca, profiles));
     }
 
-    return new AuthInfo(permissions, caProfilesList);
+    // optional, default: the CAs of caProfiles
+    Set<String> revokeCas = null;
+    if (map.getList("revokeCas") != null) {
+      revokeCas = map.getNnStringSet("revokeCas");
+    }
+
+    return new AuthInfo(permissions, caProfilesList, revokeCas);
+  }
+
+  /**
+   * Returns whether the list contains ALL, case-insensitive.
+   */
+  private static boolean containsAll(Iterable<String> values) {
+    for (String m : values) {
+      if (m != null && "ALL".equalsIgnoreCase(m.trim())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static Set<Requestor.Protocol> parseProtocols(JsonMap map) throws CodecException {
     List<String> protocols = map.getNnStringList("protocols");
     Set<Requestor.Protocol> ret = new HashSet<>(protocols.size());
-    if (protocols.contains("ALL") || protocols.contains("all")) {
+    if (containsAll(protocols)) {
       ret.addAll(Arrays.asList(Requestor.Protocol.values()));
     } else {
       for (String m : protocols) {

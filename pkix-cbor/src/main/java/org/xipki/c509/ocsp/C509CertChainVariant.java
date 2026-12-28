@@ -123,6 +123,36 @@ public final class C509CertChainVariant extends C509CborItem {
     return ofC509(new CoseC509(chain));
   }
 
+  /**
+   * Selects the certificates of a signer to embed into a signed OCSP message.
+   *
+   * @param mode  which certificates, see {@link #select(EmbedCertsMode, CoseC509)}.
+   * @param certs the X.509 or C509 certificates of the signer, signer certificate first.
+   *              The X.509 ones do not contain the self-signed root, except as the signer
+   *              certificate itself.
+   * @return the selected certificates, or null for none.
+   */
+  static C509CertChainVariant select(EmbedCertsMode mode, C509CertChainVariant certs) {
+    if (certs.isC509()) {
+      return select(mode, certs.c509());
+    }
+    if (mode == null || mode == EmbedCertsMode.NONE) {
+      return null;
+    }
+    if (mode == EmbedCertsMode.CERT) {
+      return ofX509(certs.x509().subList(0, 1));
+    }
+    return certs;
+  }
+
+  /**
+   * The encoded certificate of the signer: DER for X.509, CBOR for C509, null for other types.
+   */
+  public byte[] firstEncoded() {
+    return type == ConstCertificateType.x509 ? x509().get(0)
+        : type == ConstCertificateType.c509 ? c509().first().getEncoded() : null;
+  }
+
   /** The certificate type, see {@link ConstCertificateType}. */
   public int type() {
     return type;

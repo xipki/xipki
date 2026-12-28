@@ -6,9 +6,8 @@ package org.xipki.pkix.scep.util;
 import org.xipki.asn1.cms.CertificateChoice;
 import org.xipki.asn1.cms.RevocationInfoChoice;
 import org.xipki.asn1.cms.SignedData;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
-import org.xipki.codec.asn1.AbstractAsn1Time;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
@@ -21,7 +20,6 @@ import org.xipki.util.exception.PkixException;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
-import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -87,14 +85,14 @@ public class ScepUtil {
     return certs;
   } // method getCertsFromSignedData
 
-  public static CertificateList getCrlFromPkiMessage(SignedData signedData) {
+  public static X509CertificateList getCrlFromPkiMessage(SignedData signedData) {
     RevocationInfoChoice.Set0 set = Args.notNull(signedData, "signedData").getCRLs();
     if (set == null || set.isEmpty()) {
       return null;
     }
 
     for (RevocationInfoChoice choice : set) {
-      CertificateList crl = choice.getCrl();
+      X509CertificateList crl = choice.getCrl();
       if (crl != null) {
         return crl;
       }
@@ -126,9 +124,9 @@ public class ScepUtil {
    * @return the certificate of the signer.
    * @throws CodecException if not exactly one certificate is found.
    */
-  public static Certificate getSignerCert(
-      CmsSignedData signedData, CmsSigner signer, List<Certificate> certs) throws CodecException {
-    List<Certificate> matches = matchedCerts(signer, certs);
+  public static X509Certificate getSignerCert(
+      CmsSignedData signedData, CmsSigner signer, List<X509Certificate> certs) throws CodecException {
+    List<X509Certificate> matches = matchedCerts(signer, certs);
     if (matches.isEmpty()) {
       matches = matchedCerts(signer, signedData.getCertificates());
     }
@@ -139,10 +137,10 @@ public class ScepUtil {
     return matches.get(0);
   }
 
-  private static List<Certificate> matchedCerts(CmsSigner signer, List<Certificate> certs) {
-    List<Certificate> matches = new LinkedList<>();
+  private static List<X509Certificate> matchedCerts(CmsSigner signer, List<X509Certificate> certs) {
+    List<X509Certificate> matches = new LinkedList<>();
     if (certs != null) {
-      for (Certificate cert : certs) {
+      for (X509Certificate cert : certs) {
         if (signer.matches(cert)) {
           matches.add(cert);
         }
@@ -188,9 +186,5 @@ public class ScepUtil {
       throw new CodecException(ex.getMessage(), ex);
     }
   }
-
-  public static Instant getTime(AbstractAsn1Time obj) {
-    return obj.getTime();
-  } // method getTime
 
 }

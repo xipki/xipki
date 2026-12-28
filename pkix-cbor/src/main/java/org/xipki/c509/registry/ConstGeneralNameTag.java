@@ -11,7 +11,7 @@ package org.xipki.c509.registry;
 public final class ConstGeneralNameTag {
 
   public static final int MACAddress = -3;
-  public static final int SmtpUTF8Mailbox = -2;
+  public static final int smtpUTF8Mailbox = -2;
   public static final int hardwareModuleName = -1;
   public static final int otherName = 0;
   public static final int rfc822Name = 1;
@@ -23,7 +23,7 @@ public final class ConstGeneralNameTag {
 
   private static final ConstRegistry NAMES = new ConstRegistry("general name")
       .put(MACAddress, "on-MACAddress")
-      .put(SmtpUTF8Mailbox, "on-SmtpUTF8Mailbox")
+      .put(smtpUTF8Mailbox, "on-SmtpUTF8Mailbox")
       .put(hardwareModuleName, "on-hardwareModuleName")
       .put(otherName, "otherName")
       .put(rfc822Name, "rfc822Name")

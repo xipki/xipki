@@ -3,11 +3,11 @@
 
 package org.xipki.pkix.pkcs12;
 
-import org.xipki.codec.x509.GCMParameters;
-import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.XiArrays;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.GCMParameters;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;

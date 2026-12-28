@@ -9,8 +9,8 @@ import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1PrintableString;
 import org.xipki.codec.asn1.Asn1Utf8String;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 /**
  * Currently only printableString and utf8String are supported.

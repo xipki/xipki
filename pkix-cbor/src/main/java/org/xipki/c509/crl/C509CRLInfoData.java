@@ -6,8 +6,10 @@ package org.xipki.c509.crl;
 import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
+import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.name.C509NameVariant;
+import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.registry.ConstRegistry;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
@@ -29,7 +31,7 @@ import java.time.temporal.ChronoUnit;
  *   authorityKeyIdentifier : bytes,
  *   crlNumber              : CRLNumber,
  *   thisUpdate             : ~time,
- *   nextUpdate             : uint63 / null,
+ *   nextUpdate             : uint63,
  *   baseCrlNumber          : CRLNumber / null,
  *   crlExtensions          : IntExtensions,
  * )
@@ -37,7 +39,8 @@ import java.time.temporal.ChronoUnit;
  * CRLNumber = 1..9223372036854775807
  * </pre>
  *
- * nextUpdate is encoded as the number of seconds from thisUpdate.
+ * nextUpdate is encoded as the number of seconds from thisUpdate. The draft allows null, but
+ * here it is mandatory, as for conforming CAs in RFC 5280, Section 5.1.2.5.
  *
  * @author Lijun Liao (xipki)
  */
@@ -87,12 +90,27 @@ public final class C509CRLInfoData extends C509CborItem {
     this.crlNumber = crlNumber;
     this.thisUpdate = Args.notNull(thisUpdate, "thisUpdate")
         .truncatedTo(ChronoUnit.SECONDS);
-    this.nextUpdate = nextUpdate == null ? null : nextUpdate.truncatedTo(ChronoUnit.SECONDS);
-    if (this.nextUpdate != null && this.nextUpdate.isBefore(this.thisUpdate)) {
+    this.nextUpdate = Args.notNull(nextUpdate, "nextUpdate").truncatedTo(ChronoUnit.SECONDS);
+    if (this.nextUpdate.isBefore(this.thisUpdate)) {
       throw new IllegalArgumentException("nextUpdate is before thisUpdate");
     }
     this.baseCrlNumber = baseCrlNumber;
     this.extensions = extensions == null ? C509Extensions.EMPTY : extensions;
+    String error = checkExtensions(this.extensions);
+    if (error != null) {
+      throw new IllegalArgumentException(error);
+    }
+  }
+
+  /**
+   * Returns the violation of the rules for CRL extensions, or null if there is none.
+   */
+  private static String checkExtensions(C509Extensions extensions) {
+    C509Extension idp = extensions.get(ConstExtensionId.issuingDistributionPoint);
+    if (idp != null && !idp.isCritical()) {
+      return "issuingDistributionPoint must be critical";
+    }
+    return null;
   }
 
   public int signatureAlgorithm() {
@@ -145,10 +163,21 @@ public final class C509CRLInfoData extends C509CborItem {
     long crlNumber = in.readLong();
     Instant thisUpdate = in.readUnwrappedInstant();
     Long delta = in.readLongObj();
-    Instant nextUpdate = delta == null ? null : thisUpdate.plusSeconds(delta);
+    if (delta == null) {
+      throw new CodecException("nextUpdate must not be null");
+    }
+    if (delta < 0) {
+      throw new CodecException("nextUpdate must not be negative");
+    }
+    Instant nextUpdate = thisUpdate.plusSeconds(delta);
     Long baseCrlNumber = in.readLongObj();
+    C509Extensions extensions = C509Extensions.read(in);
+    String error = checkExtensions(extensions);
+    if (error != null) {
+      throw new CodecException(error);
+    }
     return new C509CRLInfoData(sigAlg, authority, keyId, crlNumber, thisUpdate, nextUpdate,
-        baseCrlNumber, C509Extensions.read(in));
+        baseCrlNumber, extensions);
   }
 
   @Override
@@ -159,11 +188,7 @@ public final class C509CRLInfoData extends C509CborItem {
     out.writeByteString(authorityKeyId);
     out.writeLong(crlNumber);
     out.writeUnwrappedTime(thisUpdate);
-    if (nextUpdate == null) {
-      out.writeNull();
-    } else {
-      out.writeLong(nextUpdate.getEpochSecond() - thisUpdate.getEpochSecond());
-    }
+    out.writeLong(nextUpdate.getEpochSecond() - thisUpdate.getEpochSecond());
     out.writeLongObj(baseCrlNumber);
     extensions.encode(out);
   }

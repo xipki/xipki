@@ -7,7 +7,6 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
 
 /**
  * Tests the mapping between C509 extended key usage codes and OIDs.
@@ -42,7 +41,8 @@ public class ExtendedKeyUsageOidTest {
   public void unknown() {
     Assert.assertNull(ConstExtendedKeyUsage.getOid(5));
     Assert.assertNull(ConstExtendedKeyUsage.getOid(19));
-    Assert.assertNull(ConstExtendedKeyUsage.getCode(KeyPurposeOIDs.id_kp_ipsecIKE));
+    // id-kp-ipsecIKE
+    Assert.assertNull(ConstExtendedKeyUsage.getCode(new Asn1Oid("1.3.6.1.5.5.7.3.17")));
     Assert.assertNull(ConstExtendedKeyUsage.getCode((Asn1Oid) null));
   }
 

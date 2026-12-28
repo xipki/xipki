@@ -12,7 +12,7 @@ import org.xipki.asn1.cmp.PKIMessage;
 import org.xipki.asn1.cmp.PKIStatus;
 import org.xipki.asn1.crmf.EncryptedValue;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.codec.asn1.Asn1Null;
 import org.xipki.codec.asn1.Asn1OctetString;
@@ -26,13 +26,14 @@ import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.CmpOIDs;
-import org.xipki.codec.x509.id.XipkiOIDs;
+import org.xipki.asn1.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.api.ECPoint;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
+import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.WeierstraussCurveEnum;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkcs11.wrapper.Functions;
@@ -46,6 +47,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
@@ -108,7 +110,7 @@ public class CmpUtil {
     } else {
       X500Name x500Name = Optional.ofNullable(signer.cert()).orElseThrow(
           () -> new IllegalArgumentException("signer without certificate is not allowed"))
-          .x509Cert().subject();
+          .x509().subject();
       tmpSignerName = GeneralName.ofDirectoryName(x500Name);
     }
 
@@ -116,7 +118,7 @@ public class CmpUtil {
         pkiMessage, tmpSignerName, null);
 
     if (addSignerCert) {
-      Certificate signerCert = signer.cert().x509Cert().getCert();
+      X509Certificate signerCert = signer.cert().x509().getCert();
       builder.addCMPCertificate(signerCert);
     }
 
@@ -194,6 +196,54 @@ public class CmpUtil {
 
     return false;
   } // method isImplicitConfirm
+
+  /**
+   * Returns the hash algorithm to compute the certHash of a certificate in the certConf
+   * message, if no hashAlg is specified in the CertStatus.
+   * <p>
+   * As specified in RFC 9810, section 5.3.18, and RFC 9481, section 3.3, this is the hash
+   * algorithm used to create and verify the certificate signature, SHA-512 for Ed25519 and
+   * SHAKE256 (with output length 512 bits) for Ed448.
+   *
+   * @param signatureAlgorithm the signature algorithm of the certificate.
+   * @return the hash algorithm, or {@code null} if no hash algorithm is defined for the
+   *         signature algorithm (e.g. ML-DSA and the composite ML-DSA algorithms), and the
+   *         hash algorithm must be specified in the hashAlg field of CertStatus.
+   */
+  public static HashAlgo getCertHashAlgo(AlgorithmIdentifier signatureAlgorithm) {
+    Args.notNull(signatureAlgorithm, "signatureAlgorithm");
+    SignAlgo signAlgo;
+    try {
+      signAlgo = SignAlgo.ofAlgorithmIdentifier(signatureAlgorithm);
+    } catch (NoSuchAlgorithmException | RuntimeException ex) {
+      return null;
+    }
+
+    return getCertHashAlgo(signAlgo);
+  } // method getCertHashAlgo
+
+  /**
+   * Same as {@link #getCertHashAlgo(AlgorithmIdentifier)}, for the given signature algorithm.
+   *
+   * @param signAlgo the signature algorithm of the certificate, may be {@code null}.
+   * @return the hash algorithm, or {@code null} if no hash algorithm is defined for the
+   *         signature algorithm.
+   */
+  public static HashAlgo getCertHashAlgo(SignAlgo signAlgo) {
+    if (signAlgo == null) {
+      return null;
+    }
+
+    switch (signAlgo) {
+      case ED25519:
+        return HashAlgo.SHA512;
+      case ED448:
+        return HashAlgo.SHAKE256;
+      default:
+        // null for ML-DSA and the composite ML-DSA algorithms
+        return signAlgo.hashAlgo();
+    }
+  } // method getCertHashAlgo
 
   public static InfoTypeAndValue getImplicitConfirmGeneralInfo() {
     return new InfoTypeAndValue(CmpOIDs.it_implicitConfirm, Asn1Null.INSTANCE);

@@ -7,7 +7,7 @@ import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.CmsOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;

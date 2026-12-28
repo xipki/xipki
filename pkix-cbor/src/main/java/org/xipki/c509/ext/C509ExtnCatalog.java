@@ -48,13 +48,19 @@ final class C509ExtnCatalog {
               ConstExtensionId.autonomousSysIds, ConstExtensionId.autonomousSysIds_v2)
           .bindAlwaysNull(C509NullExtnValue.INSTANCE, ConstExtensionId.ocsp_nocheck)
           .bindAlwaysNull(C509NullExtnValue.INSTANCE, ConstExtensionId.noRevAvail)
-          .bind(C509TLSFeatures.class, C509TLSFeatures::read, ConstExtensionId.tlsfeature)
+          .bind(C509MtcCertificationAuthority.class, C509MtcCertificationAuthority::read,
+              ConstExtensionId.mtcCertificationAuthority_SHA256)
+          .bind(C509MtcTlogPrefixURLs.class, C509MtcTlogPrefixURLs::read,
+              ConstExtensionId.mtcTlogPrefixURLs)
+          .bind(C509TLSFeatures.class,C509TLSFeatures::read, ConstExtensionId.tlsfeature)
           .bind(C509ExpiredCertsOnCRL.class, C509ExpiredCertsOnCRL::read,
               ConstExtensionId.expiredCertsOnCRL)
           .bind(C509AcceptableResponseTypes.class, C509AcceptableResponseTypes::read,
               ConstExtensionId.acceptableOcspResponseTypes)
           .bind(C509PreferredSignatureAlgorithms.class, C509PreferredSignatureAlgorithms::read,
               ConstExtensionId.ocsp_pref_sig_algs)
+          .bind(C509IssuingDistributionPoint.class, C509IssuingDistributionPoint::read,
+              ConstExtensionId.issuingDistributionPoint)
           .bind(C509TNQuery.class, C509TNQuery::read, ConstExtensionId.ocsp_stir_tn)
           .bind(C509AcmeAuthorization.class, C509AcmeAuthorization::read,
               ConstExtensionId.vendor_acmeIdentifier)

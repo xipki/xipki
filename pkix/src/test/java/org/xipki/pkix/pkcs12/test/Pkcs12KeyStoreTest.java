@@ -18,21 +18,27 @@ import org.xipki.asn1.pkcs12.MacData;
 import org.xipki.asn1.pkcs12.Pfx;
 import org.xipki.asn1.pkcs12.SafeBag;
 import org.xipki.asn1.pkcs12.SafeContents;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.DigestInfo;
-import org.xipki.codec.asn1.Asn1OctetString;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.c509.cert.C509Certificate;
 import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.Asn1OctetString;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.DigestInfo;
+import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
+import org.xipki.crypto.core.KeyInfoUtil;
+import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.test.TestUtil;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.pkcs12.Pkcs12Pbe;
+import org.xipki.pkix.test.C509TestUtil;
 import org.xipki.pkix.util.PKCS8Encryptor;
+import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.RandomUtil;
 
 import java.io.ByteArrayOutputStream;
@@ -46,12 +52,14 @@ import java.security.KeyStoreException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.spec.ECGenParameterSpec;
+import java.security.spec.InvalidKeySpecException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -88,7 +96,7 @@ public class Pkcs12KeyStoreTest {
     Assert.assertTrue(ks.isKeyEntry("ee"));
     Assert.assertArrayEquals(read("openssl/ee-key.der"), ks.getKey("ee").getEncoded());
 
-    List<Certificate> chain = ks.getCertificateChain("ee");
+    List<X509Certificate> chain = ks.getX509CertificateChain("ee");
     Assert.assertEquals(3, chain.size());
     Assert.assertArrayEquals(read("openssl/ee-cert.der"), chain.get(0).getEncoded());
     Assert.assertArrayEquals(read("openssl/sub-cert.der"), chain.get(1).getEncoded());
@@ -164,21 +172,25 @@ public class Pkcs12KeyStoreTest {
   }
 
   @Test
-  public void testRoundTripEmptyPassword() throws Exception {
+  public void testStoreRejectsEmptyPassword() throws Exception {
     Pkcs12KeyStore ks = load("openssl/chain-pbes2.p12", PWD_1234);
-    char[] empty = new char[0];
-    Assert.assertEquals(snapshot(ks), snapshot(roundTrip(ks, empty)));
+    Exception ex = Assert.assertThrows(Exception.class, () -> roundTrip(ks, new char[0]));
+    Throwable cause = ex;
+    while (cause != null && !(cause instanceof InvalidKeySpecException)) {
+      cause = cause.getCause();
+    }
+    Assert.assertNotNull("PBKDF2 must reject the empty password", cause);
   }
 
   @Test
   public void testKeyAndTrustedEntries() throws Exception {
     Pkcs12KeyStore src = load("openssl/chain-pbes2.p12", PWD_1234);
-    List<Certificate> chain = src.getCertificateChain("ee");
+    List<X509Certificate> chain = src.getX509CertificateChain("ee");
 
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
     ks.load((byte[]) null, null);
-    ks.setKeyEntry("key1", src.getKey("ee"), chain);
-    ks.setCertificateEntry("root", chain.get(2));
+    ks.setX509KeyEntry("key1", src.getKey("ee"), chain);
+    ks.setX509CertificateEntry("root", chain.get(2));
 
     Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
     Assert.assertEquals(snapshot(ks), snapshot(ks2));
@@ -194,12 +206,12 @@ public class Pkcs12KeyStoreTest {
     TestUtil.KeyAndCert ec = TestUtil.ec();
 
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
-    ks.setKeyEntry("k", PrivateKeyInfo.fromPrivateKey(rsa.keyPair.getPrivate()), rsa.cert);
-    ks.setKeyEntry("k", PrivateKeyInfo.fromPrivateKey(ec.keyPair.getPrivate()), ec.cert);
+    ks.setX509KeyEntry("k", PrivateKeyInfo.fromPrivateKey(rsa.keyPair.getPrivate()), rsa.cert);
+    ks.setX509KeyEntry("k", PrivateKeyInfo.fromPrivateKey(ec.keyPair.getPrivate()), ec.cert);
 
     Assert.assertEquals(Collections.singleton("k"), ks.aliases());
     Assert.assertArrayEquals(ec.keyPair.getPrivate().getEncoded(), ks.getKey("k").getEncoded());
-    Assert.assertEquals(ec.cert, ks.getCertificate("k"));
+    Assert.assertEquals(ec.cert, ks.getX509Certificate("k"));
 
     Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
     Assert.assertEquals(snapshot(ks), snapshot(ks2));
@@ -209,9 +221,9 @@ public class Pkcs12KeyStoreTest {
   public void testCertificateEntryOnKeyAlias() throws Exception {
     TestUtil.KeyAndCert rsa = TestUtil.rsa();
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
-    ks.setKeyEntry("k", PrivateKeyInfo.fromPrivateKey(rsa.keyPair.getPrivate()), rsa.cert);
+    ks.setX509KeyEntry("k", PrivateKeyInfo.fromPrivateKey(rsa.keyPair.getPrivate()), rsa.cert);
     try {
-      ks.setCertificateEntry("k", rsa.cert);
+      ks.setX509CertificateEntry("k", rsa.cert);
       Assert.fail("KeyStoreException expected");
     } catch (KeyStoreException e) {
       // expected
@@ -224,7 +236,7 @@ public class Pkcs12KeyStoreTest {
     PrivateKeyInfo key = PrivateKeyInfo.fromPrivateKey(rsa.keyPair.getPrivate());
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
     try {
-      ks.setKeyEntry("k", null, rsa.cert);
+      ks.setX509KeyEntry("k", null, rsa.cert);
       Assert.fail("KeyStoreException expected for null key");
     } catch (KeyStoreException e) {
       // expected
@@ -238,7 +250,7 @@ public class Pkcs12KeyStoreTest {
     }
 
     try {
-      ks.setKeyEntry("k", key, Arrays.asList(rsa.cert, null));
+      ks.setX509KeyEntry("k", key, Arrays.asList(rsa.cert, null));
       Assert.fail("KeyStoreException expected for chain with null element");
     } catch (KeyStoreException e) {
       // expected
@@ -251,13 +263,13 @@ public class Pkcs12KeyStoreTest {
   @Test
   public void testSameCertificateInSeveralEntries() throws Exception {
     Pkcs12KeyStore src = load("openssl/chain-pbes2.p12", PWD_1234);
-    List<Certificate> chain = src.getCertificateChain("ee");
+    List<X509Certificate> chain = src.getX509CertificateChain("ee");
 
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
-    ks.setKeyEntry("ee", src.getKey("ee"), chain);
-    ks.setCertificateEntry("root-1", chain.get(2));
-    ks.setCertificateEntry("root-2", chain.get(2));
-    ks.setCertificateEntry("ee-cert", chain.get(0));
+    ks.setX509KeyEntry("ee", src.getKey("ee"), chain);
+    ks.setX509CertificateEntry("root-1", chain.get(2));
+    ks.setX509CertificateEntry("root-2", chain.get(2));
+    ks.setX509CertificateEntry("ee-cert", chain.get(0));
 
     Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
     Assert.assertEquals(List.of("ee", "root-1", "root-2", "ee-cert").size(),
@@ -276,7 +288,7 @@ public class Pkcs12KeyStoreTest {
     ks.setKeyEntry("ee", src.getKey("ee"), src.getCertificateChain("ee"));
     int n = 300;
     for (int i = 0; i < n; i++) {
-      ks.setCertificateEntry("trusted-" + i, newSelfSignedCert("CN=Trusted " + i));
+      ks.setX509CertificateEntry("trusted-" + i, newSelfSignedCert("CN=Trusted " + i));
     }
 
     long start = System.nanoTime();
@@ -314,16 +326,16 @@ public class Pkcs12KeyStoreTest {
   @Test
   public void testKeypairWithCertForKeyWithoutCertificate() throws Exception {
     Pkcs12KeyStore ks = load("openssl/nocerts.p12", PWD_1234);
-    X509Cert eeCert = new X509Cert(
-        Certificate.fromEncoded(read("openssl/ee-cert.der")));
+    CertVariant eeCert = CertVariant.ofX509(new X509Cert(
+        X509Certificate.fromEncoded(read("openssl/ee-cert.der"))));
 
-    X509KeypairWithCert kp =
-        X509KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234,
-            new X509Cert[]{eeCert});
+    KeypairWithCert kp =
+        KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234,
+            new CertVariant[]{eeCert});
     Assert.assertEquals(eeCert, kp.certChain()[0]);
 
     try {
-      X509KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234, null);
+      KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234, null);
       Assert.fail("XiSecurityException expected");
     } catch (XiSecurityException e) {
       Assert.assertTrue(e.getMessage(), e.getMessage().contains("no certificate for key"));
@@ -356,6 +368,121 @@ public class Pkcs12KeyStoreTest {
     Assert.assertEquals(snapshot(ks), snapshot(ks2));
   }
 
+  // ---------------------------------------------------------------- C509 certificates
+
+  @Test
+  public void testC509KeyAndTrustedEntries() throws Exception {
+    KeyPair kp = TestUtil.newEcKeyPair();
+    C509Certificate cert = C509TestUtil.selfSigned("CN=c509 key", kp);
+    C509Certificate root =
+        C509TestUtil.selfSigned("CN=c509 root", TestUtil.newEcKeyPair());
+    PrivateKeyInfo key = PrivateKeyInfo.fromPrivateKey(kp.getPrivate());
+
+    Pkcs12KeyStore ks = new Pkcs12KeyStore();
+    ks.setC509KeyEntry("key1", key, cert);
+    ks.setC509CertificateEntry("root", root);
+
+    Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
+    Assert.assertEquals(Set.of("key1", "root"), Set.copyOf(ks2.aliases()));
+    Assert.assertTrue(ks2.isKeyEntry("key1"));
+    Assert.assertFalse(ks2.isKeyEntry("root"));
+    Assert.assertArrayEquals(key.getEncoded(), ks2.getKey("key1").getEncoded());
+    Assert.assertArrayEquals(cert.getEncoded(), ks2.getC509Certificate("key1").getEncoded());
+    Assert.assertArrayEquals(root.getEncoded(), ks2.getC509Certificate("root").getEncoded());
+    Assert.assertEquals(1, ks2.getC509CertificateChain("key1").size());
+    // no X.509 certificate
+    Assert.assertNull(ks2.getX509Certificate("key1"));
+    Assert.assertNull(ks2.getX509Certificate("root"));
+  }
+
+  /** X.509 and C509 certificates in the same keystore. */
+  @Test
+  public void testX509AndC509Entries() throws Exception {
+    TestUtil.KeyAndCert ec = TestUtil.ec();
+    KeyPair kp = TestUtil.newEcKeyPair();
+    C509Certificate c509 = C509TestUtil.selfSigned("CN=c509 key", kp);
+    Pkcs12KeyStore ks = new Pkcs12KeyStore();
+    ks.setX509KeyEntry("x509", PrivateKeyInfo.fromPrivateKey(ec.keyPair.getPrivate()), ec.cert);
+    ks.setC509KeyEntry("c509", PrivateKeyInfo.fromPrivateKey(kp.getPrivate()), c509);
+
+    Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
+    Assert.assertEquals(ec.cert, ks2.getX509Certificate("x509"));
+    Assert.assertNull(ks2.getC509Certificate("x509"));
+    Assert.assertArrayEquals(c509.getEncoded(), ks2.getC509Certificate("c509").getEncoded());
+    Assert.assertNull(ks2.getX509Certificate("c509"));
+  }
+
+  @Test
+  public void testReplaceC509KeyEntry() throws Exception {
+    Pkcs12KeyStore ks = new Pkcs12KeyStore();
+    KeyPair kp = null;
+    C509Certificate cert = null;
+    for (int i = 0; i < 2; i++) {
+      kp = TestUtil.newEcKeyPair();
+      cert = C509TestUtil.selfSigned("CN=c509 key " + i, kp);
+      ks.setC509KeyEntry("k", PrivateKeyInfo.fromPrivateKey(kp.getPrivate()), cert);
+    }
+    Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
+    Assert.assertEquals(Collections.singleton("k"), ks2.aliases());
+    Assert.assertArrayEquals(kp.getPrivate().getEncoded(), ks2.getKey("k").getEncoded());
+    Assert.assertArrayEquals(cert.getEncoded(), ks2.getC509Certificate("k").getEncoded());
+  }
+
+  @Test
+  public void testC509EntriesInvalid() throws Exception {
+    KeyPair kp = TestUtil.newEcKeyPair();
+    C509Certificate cert = C509TestUtil.selfSigned("CN=c509 key", kp);
+    PrivateKeyInfo key = PrivateKeyInfo.fromPrivateKey(kp.getPrivate());
+    Pkcs12KeyStore ks = new Pkcs12KeyStore();
+    Assert.assertThrows("null key", KeyStoreException.class,
+        () -> ks.setC509KeyEntry("k", null, cert));
+    Assert.assertThrows("empty chain", KeyStoreException.class,
+        () -> ks.setC509KeyEntry("k", key, Collections.emptyList()));
+    Assert.assertThrows("chain with null element", KeyStoreException.class,
+        () -> ks.setC509KeyEntry("k", key, Arrays.asList(cert, null)));
+
+    ks.setC509KeyEntry("k", key, cert);
+    Assert.assertThrows("certificate entry on key alias", KeyStoreException.class,
+        () -> ks.setC509CertificateEntry("k", cert));
+  }
+
+  /** The same certificate as two trusted entries, and as trusted entry and key certificate. */
+  @Test
+  public void testSameC509CertificateInSeveralEntries() throws Exception {
+    KeyPair kp = TestUtil.newEcKeyPair();
+    C509Certificate cert = C509TestUtil.selfSigned("CN=c509 key", kp);
+    C509Certificate root =
+        C509TestUtil.selfSigned("CN=c509 root", TestUtil.newEcKeyPair());
+    Pkcs12KeyStore ks = new Pkcs12KeyStore();
+    ks.setC509KeyEntry("ee", PrivateKeyInfo.fromPrivateKey(kp.getPrivate()), cert);
+    ks.setC509CertificateEntry("ee-cert", cert);
+    ks.setC509CertificateEntry("root-1", root);
+    ks.setC509CertificateEntry("root-2", root);
+
+    Pkcs12KeyStore ks2 = roundTrip(ks, PWD_1234);
+    Assert.assertEquals(Set.of("ee", "ee-cert", "root-1", "root-2"), Set.copyOf(ks2.aliases()));
+    Assert.assertArrayEquals(cert.getEncoded(), ks2.getC509Certificate("ee-cert").getEncoded());
+    Assert.assertArrayEquals(root.getEncoded(), ks2.getC509Certificate("root-2").getEncoded());
+  }
+
+  /** C509KeypairWithCert with a key without certificate in the keystore. */
+  @Test
+  public void testC509KeypairWithCertForKeyWithoutCertificate() throws Exception {
+    Pkcs12KeyStore ks = load("openssl/nocerts.p12", PWD_1234);
+    KeyPair kp = new KeyPair(
+        X509Util.parseCert(read("openssl/ee-cert.der")).publicKey(),
+        KeyInfoUtil.getPrivateKey(ks.getKey("keyonly")));
+    C509Cert cert = new C509Cert(C509TestUtil.selfSigned("CN=c509 key", kp));
+
+    KeypairWithCert keypair = KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234,
+        new CertVariant[]{CertVariant.ofC509(cert)});
+    Assert.assertEquals(CertVariant.ofC509(cert), keypair.certChain()[0]);
+
+    XiSecurityException ex = Assert.assertThrows(XiSecurityException.class,
+        () -> KeypairWithCert.fromKeystore(ks, "keyonly", PWD_1234, null));
+    Assert.assertTrue(ex.getMessage(), ex.getMessage().contains("no certificate for key"));
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private static void assertSingleKeyEntry(String file, String password, String alias,
@@ -364,12 +491,12 @@ public class Pkcs12KeyStoreTest {
     Assert.assertEquals(file, Collections.singleton(alias), ks.aliases());
     Assert.assertTrue(file, ks.isKeyEntry(alias));
     Assert.assertNotNull(file, ks.getKey(alias));
-    Certificate cert = ks.getCertificate(alias);
+    X509Certificate cert = ks.getX509Certificate(alias);
     Assert.assertNotNull(file, cert);
     if (certFile != null) {
       Assert.assertArrayEquals(file, read(certFile), cert.getEncoded());
     }
-    List<Certificate> chain = ks.getCertificateChain(alias);
+    List<X509Certificate> chain = ks.getX509CertificateChain(alias);
     Assert.assertEquals(file, chainSize, chain.size());
     Assert.assertEquals(file, cert, chain.get(0));
   }
@@ -403,14 +530,14 @@ public class Pkcs12KeyStoreTest {
       sb.append("key=").append(ks.isKeyEntry(alias));
       PrivateKeyInfo key = ks.getKey(alias);
       sb.append(", keyHash=").append(key == null ? null : sha256(key.getEncoded()));
-      Certificate cert = ks.getCertificate(alias);
+      X509Certificate cert = ks.getX509Certificate(alias);
       sb.append(", certHash=").append(cert == null ? null : sha256(cert.getEncoded()));
-      List<Certificate> chain = ks.getCertificateChain(alias);
+      List<X509Certificate> chain = ks.getX509CertificateChain(alias);
       if (chain == null) {
         sb.append(", chain=null");
       } else {
         List<String> subjects = new ArrayList<>();
-        for (Certificate c : chain) {
+        for (X509Certificate c : chain) {
           subjects.add(c.getSubject().toString());
         }
         sb.append(", chain=").append(subjects);
@@ -424,7 +551,7 @@ public class Pkcs12KeyStoreTest {
     return Hex.encode(MessageDigest.getInstance("SHA-256").digest(data)).substring(0, 16);
   }
 
-  private static Certificate newSelfSignedCert(String subject) throws Exception {
+  private static X509Certificate newSelfSignedCert(String subject) throws Exception {
     KeyPairGenerator kpGen = KeyPairGenerator.getInstance("EC");
     kpGen.initialize(new ECGenParameterSpec("secp256r1"), RND);
     KeyPair kp = kpGen.generateKeyPair();
@@ -439,7 +566,7 @@ public class Pkcs12KeyStoreTest {
         new JcaX509ExtensionUtils().createSubjectKeyIdentifier(kp.getPublic()));
     byte[] encoded = builder.build(new JcaContentSignerBuilder("SHA256withECDSA")
         .build(kp.getPrivate())).getEncoded();
-    return Certificate.fromEncoded(encoded);
+    return X509Certificate.fromEncoded(encoded);
   }
 
   /**

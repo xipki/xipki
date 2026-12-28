@@ -4,7 +4,7 @@
 package org.xipki.c509.ocsp;
 
 import org.xipki.c509.cert.C509Certificate;
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstHashAlgorithm;
 import org.xipki.codec.util.Args;
 
 import java.security.MessageDigest;
@@ -60,7 +60,14 @@ public final class C509Hasher {
    */
 
   public C509HashedId hashedIdForCert(C509Certificate cert) {
-    return new C509HashedId(hash(cert.getEncoded()));
+    return hashedIdForCert(cert.getEncoded());
+  }
+
+  /**
+   * @param encodedCert the CBOR-encoded C509 certificate, or the DER-encoded X.509 certificate.
+   */
+  public C509HashedId hashedIdForCert(byte[] encodedCert) {
+    return new C509HashedId(hash(encodedCert));
   }
 
 }

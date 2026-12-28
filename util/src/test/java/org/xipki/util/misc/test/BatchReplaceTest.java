@@ -42,16 +42,16 @@ public class BatchReplaceTest {
     try {
       Path conf = dir.resolve("conf.json");
       Files.writeString(conf, "{\n"
-          + "  \"prefix\": \"@\", \"suffix\": \"@\",\n"
-          + "  \"sections\": [\n"
-          + "    {\"description\": \"main\",\n"
-          + "     \"includes\": {\"dirs\": [\"etc\"], \"suffixes\": [\".json\", \".properties\"]},\n"
-          + "     \"excludes\": {\"dirs\": [\"etc/skipped\"], \"files\": [\"etc/excluded.json\"]},\n"
-          + "     \"replacements\": {\"HOST\": \"ca.example.com\","
-          + " \"PORT\": \"${sys:xipki.test.port}\"}},\n"
-          + "    {\"description\": \"without includes\", \"replacements\": {\"OTHER\": \"x\"}}\n"
-          + "  ]\n"
-          + "}\n");
+        + "  \"prefix\": \"@\", \"suffix\": \"@\",\n"
+        + "  \"sections\": [\n"
+        + "    {\"description\": \"main\",\n"
+        + "     \"includes\": {\"dirs\": [\"etc\"], \"suffixes\": [\".json\", \".properties\"]},\n"
+        + "     \"excludes\": {\"dirs\": [\"etc/skipped\"], \"files\": [\"etc/excluded.json\"]},\n"
+        + "     \"replacements\": {\"HOST\": \"ca.example.com\","
+        + " \"PORT\": \"${sys:xipki.test.port}\"}},\n"
+        + "    {\"description\": \"without includes\", \"replacements\": {\"OTHER\": \"x\"}}\n"
+        + "  ]\n"
+        + "}\n");
       BatchReplace.main(new String[]{conf.toString()});
     } finally {
       System.clearProperty("xipki.test.port");

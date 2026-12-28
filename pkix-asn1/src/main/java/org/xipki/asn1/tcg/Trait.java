@@ -4,10 +4,10 @@
 package org.xipki.asn1.tcg;
 
 import org.xipki.codec.asn1.*;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.TcgOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.id.TcgOIDs;
 
 import java.util.List;
 

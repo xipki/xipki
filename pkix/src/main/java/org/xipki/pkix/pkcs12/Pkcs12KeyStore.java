@@ -12,41 +12,43 @@ import org.xipki.asn1.pkcs12.MacData;
 import org.xipki.asn1.pkcs12.Pfx;
 import org.xipki.asn1.pkcs12.SafeBag;
 import org.xipki.asn1.pkcs12.SafeContents;
-import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.ext.C509ExtKeyUsageSyntax;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.c509.registry.ConstExtensionId;
+import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Encoding;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
-import org.xipki.codec.x509.id.XipkiOIDs;
-import org.xipki.c509.name.C509Name;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.XiArrays;
 import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.DigestInfo;
+import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
 import org.xipki.codec.x509.PBES2Parameters;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
-import org.xipki.codec.x509.id.MiscOIDs;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.NttOIDs;
-import org.xipki.codec.x509.id.OiwOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
-import org.xipki.codec.x509.DigestInfo;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.util.IoUtil;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.KeyPurposeOIDs;
+import org.xipki.asn1.x509.id.MiscOIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.NttOIDs;
+import org.xipki.asn1.x509.id.OiwOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.NameVariant;
+import org.xipki.pkix.cert.X509Cert;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -58,7 +60,15 @@ import java.io.OutputStream;
 import java.security.GeneralSecurityException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * PKCS#12 keystore (RFC 7292) with key entries (private key and certificate chain) and
@@ -104,63 +114,30 @@ public class Pkcs12KeyStore {
 
   }
 
-  private static final class CertName {
-
-    private final X500Name x509Name;
-
-    private final C509Name c509Name;
-
-    CertName(X500Name x509Name) {
-      this.x509Name = x509Name;
-      this.c509Name = null;
-    }
-
-    CertName(C509Name c509Name) {
-      this.x509Name = null;
-      this.c509Name = c509Name; // c509Name may be null for self-issued cert
-    }
-
-    @Override
-    public int hashCode() {
-      return x509Name != null ? x509Name.hashCode()
-          : (c509Name != null) ? c509Name.hashCode() : 1;
-    }
-
-    @Override
-    public boolean equals(Object obj) {
-      if (this == obj) {
-        return true;
-      }
-
-      if (!(obj instanceof CertName)) {
-        return false;
-      }
-
-      CertName b = (CertName) obj;
-      return Objects.equals(x509Name, b.x509Name)
-          && Objects.equals(c509Name, b.c509Name);
-    }
-  }
-
   private static final class Cert {
 
     private final Asn1Oid type;
 
-    private final Certificate x509cert;
+    private final X509Certificate x509cert;
 
     private final C509Certificate c509cert;
 
-    private final CertName issuer;
+    private final NameVariant issuer;
 
-    private final CertName subject;
+    private final NameVariant subject;
 
-    public Cert(Certificate x509cert) {
+    public static Cert ofCertVariant(CertVariant cert) {
+      Args.notNull(cert, "cert");
+      return cert.hasX509() ? new Cert(cert.x509().getCert()) : new Cert(cert.c509().getCert());
+    }
+
+    public Cert(X509Certificate x509cert) {
       this.x509cert = Args.notNull(x509cert, "x509cert");
       this.c509cert = null;
       this.type = PkcsOIDs.x509Certificate;
 
-      this.issuer = new CertName(x509cert.getIssuer());
-      this.subject = new CertName(x509cert.getSubject());
+      this.issuer = NameVariant.ofX509(x509cert.getIssuer());
+      this.subject = NameVariant.ofX509(x509cert.getSubject());
     }
 
     public Cert(C509Certificate c509cert) {
@@ -168,8 +145,8 @@ public class Pkcs12KeyStore {
       this.c509cert = Args.notNull(c509cert, "c509cert");
       this.type = XipkiOIDs.id_xipki_certtype_c509cert;
 
-      this.issuer = new CertName(c509cert.body().issuer());
-      this.subject = new CertName(c509cert.body().subject());
+      this.issuer = NameVariant.ofC509(c509cert.body().issuer());
+      this.subject = NameVariant.ofC509(c509cert.body().subject());
     }
 
     byte[] subjectKeyId() {
@@ -311,7 +288,7 @@ public class Pkcs12KeyStore {
     pbes2(16, "AES/CBC/PKCS5Padding", "AES", NistOIDs.id_aes128_CBC);
     pbes2(24, "AES/CBC/PKCS5Padding", "AES", NistOIDs.id_aes192_CBC);
     pbes2(32, "AES/CBC/PKCS5Padding", "AES", NistOIDs.id_aes256_CBC);
-    pbes2(24, "DESede/CBC/PKCS5Padding", "DESede", PkcsOIDs.des_EDE3_CBC);
+    pbes2(24, "DESede/CBC/PKCS5Padding", "DESede", PkcsOIDs.id_DES_EDE3_CBC);
 
     pbes2(5, null, null, PkcsOIDs.pbeWithSHAAnd40BitRC2_CBC);
     pbes2(8, null, null, OiwOIDs.desCBC);
@@ -352,7 +329,7 @@ public class Pkcs12KeyStore {
   /**
    * Certificates of the pool by subject, built when needed.
    */
-  private Map<CertName, CertInfo> certsBySubject;
+  private Map<NameVariant, CertInfo> certsBySubject;
 
   public Pkcs12KeyStore() {
   }
@@ -386,11 +363,31 @@ public class Pkcs12KeyStore {
   }
 
   /**
+   * Returns the certificate of the key entry, or the trusted certificate.
+   * @param alias the alias.
+   * @return the certificate, or null if absent.
+   */
+  public CertVariant getCertificate(String alias) {
+    Entry entry = entries.get(Args.notNull(alias, "alias"));
+    if (entry == null || entry.cert == null) {
+      return null;
+    }
+
+    try {
+      return entry.cert.cert.x509cert != null
+          ? CertVariant.ofX509(new X509Cert(entry.cert.cert.x509cert))
+          : CertVariant.ofC509(new C509Cert(entry.cert.cert.c509cert));
+    } catch (CodecException e) {
+      return null;
+    }
+  }
+
+  /**
    * Returns the X.509 certificate of the key entry, or the trusted certificate.
    * @param alias the alias.
    * @return the certificate, or null if absent.
    */
-  public Certificate getCertificate(String alias) {
+  public X509Certificate getX509Certificate(String alias) {
     Entry entry = entries.get(Args.notNull(alias, "alias"));
     return (entry == null || entry.cert == null) ? null : entry.cert.cert.x509cert;
   }
@@ -406,18 +403,56 @@ public class Pkcs12KeyStore {
   }
 
   /**
-   * Returns the X.509 certificate chain of a key entry, starting with its certificate.
+   * Returns the certificate chain of a key entry, starting with its certificate.
    * @param alias the alias.
    * @return the chain, an empty list for a key without certificate, null if alias is not a key
    *         entry.
    */
-  public List<Certificate> getCertificateChain(String alias) {
+  public List<CertVariant> getCertificateChain(String alias) {
     Entry entry = entries.get(Args.notNull(alias, "alias"));
     if (entry == null || entry.key == null) {
       return null;
     }
 
-    List<Certificate> chain = new ArrayList<>(3);
+    List<CertInfo> chain0 = chain(entry);
+    if (chain0.isEmpty()) {
+      return null;
+    }
+
+    List<CertVariant> chain = new ArrayList<>(chain0.size());
+    boolean c509 = chain0.get(0).cert.c509cert != null;
+    for (CertInfo c : chain(entry)) {
+      try {
+        if (c509) {
+          if (c.cert.c509cert != null) {
+            chain.add(CertVariant.ofC509(new C509Cert(c.cert.c509cert)));
+          }
+        } else {
+          if (c.cert.x509cert != null) {
+            chain.add(CertVariant.ofX509(new X509Cert(c.cert.x509cert)));
+          }
+        }
+      } catch (CodecException e) {
+        return null;
+      }
+    }
+
+    return chain.isEmpty() ? null : chain;
+  }
+
+  /**
+   * Returns the X.509 certificate chain of a key entry, starting with its certificate.
+   * @param alias the alias.
+   * @return the chain, an empty list for a key without certificate, null if alias is not a key
+   *         entry.
+   */
+  public List<X509Certificate> getX509CertificateChain(String alias) {
+    Entry entry = entries.get(Args.notNull(alias, "alias"));
+    if (entry == null || entry.key == null) {
+      return null;
+    }
+
+    List<X509Certificate> chain = new ArrayList<>(3);
     for (CertInfo c : chain(entry)) {
       if (c.cert.x509cert != null) {
         chain.add(c.cert.x509cert);
@@ -447,7 +482,17 @@ public class Pkcs12KeyStore {
     return chain.isEmpty() ? null : chain;
   }
 
-  public void setCertificateEntry(String alias, Certificate cert) throws KeyStoreException {
+  public void setCertificateEntry(String alias, CertVariant cert) throws KeyStoreException {
+    Args.notNull(cert, "cert");
+    if (cert.hasX509()) {
+      setX509CertificateEntry(alias, cert.x509().getCert());
+    } else {
+      setC509CertificateEntry(alias, cert.c509().getCert());
+    }
+  }
+
+  public void setX509CertificateEntry(String alias, X509Certificate cert) throws KeyStoreException {
+    Args.notNull(cert, "cert");
     if (isKeyEntry(alias)) {
       throw new KeyStoreException("There is a key entry with the name " + alias + ".");
     }
@@ -458,6 +503,7 @@ public class Pkcs12KeyStore {
   }
 
   public void setC509CertificateEntry(String alias, C509Certificate cert) throws KeyStoreException {
+    Args.notNull(cert, "cert");
     if (isKeyEntry(alias)) {
       throw new KeyStoreException("There is a key entry with the name " + alias + ".");
     }
@@ -467,9 +513,19 @@ public class Pkcs12KeyStore {
     addToPool(certInfo);
   }
 
-  public void setKeyEntry(String alias, PrivateKeyInfo key, Certificate cert)
+  public void setKeyEntry(String alias, PrivateKeyInfo key, CertVariant cert)
       throws KeyStoreException {
-    setKeyEntry(alias, key, List.of(Args.notNull(cert, "cert")));
+    Args.notNull(cert, "cert");
+    if (cert.hasX509()) {
+      setX509KeyEntry(alias, key, cert.x509().getCert());
+    } else {
+      setC509KeyEntry(alias, key, cert.c509().getCert());
+    }
+  }
+
+  public void setX509KeyEntry(String alias, PrivateKeyInfo key, X509Certificate cert)
+      throws KeyStoreException {
+    setX509KeyEntry(alias, key, List.of(Args.notNull(cert, "cert")));
   }
 
   public void setC509KeyEntry(String alias, PrivateKeyInfo key, C509Certificate cert)
@@ -477,24 +533,46 @@ public class Pkcs12KeyStore {
     setC509KeyEntry(alias, key, List.of(Args.notNull(cert, "cert")));
   }
 
-  public void setKeyEntry(String alias, PrivateKeyInfo key, List<Certificate> chain)
+  public void setKeyEntry(String alias, PrivateKeyInfo key, List<CertVariant> chain)
       throws KeyStoreException {
-    doSetKeyEntry(alias, key, chain, null);
+    assertOfSameCertFormat(chain);
+    doSetKeyEntry(alias, key, null, null, chain);
+  }
+
+  public void setX509KeyEntry(String alias, PrivateKeyInfo key, List<X509Certificate> chain)
+      throws KeyStoreException {
+    doSetKeyEntry(alias, key, chain, null, null);
   }
 
   public void setC509KeyEntry(String alias, PrivateKeyInfo key, List<C509Certificate> chain)
       throws KeyStoreException {
-    doSetKeyEntry(alias, key, null, chain);
+    doSetKeyEntry(alias, key, null, chain, null);
+  }
+
+  private void assertOfSameCertFormat(List<CertVariant> chain) {
+    if (chain == null || chain.size() < 2) {
+      return;
+    }
+
+    boolean c509 = chain.get(0).hasC509();
+    for (CertVariant c : chain) {
+      if (c.hasC509() != c509) {
+        throw new IllegalArgumentException("chain must not contain C509 and X509 certificates");
+      }
+    }
   }
 
   private void doSetKeyEntry(String alias, PrivateKeyInfo key,
-                             List<Certificate> x509Chain, List<C509Certificate> c509Chain)
+                             List<X509Certificate> x509Chain,
+                             List<C509Certificate> c509Chain,
+                             List<CertVariant> variantChain)
       throws KeyStoreException {
     if (key == null) {
       throw new KeyStoreException("PKCS12 does not support null key");
     }
 
-    List<?> chain = x509Chain != null ? x509Chain : c509Chain;
+    List<?> chain = x509Chain != null ? x509Chain :
+                    c509Chain != null ? c509Chain : variantChain;
 
     if (chain == null || chain.isEmpty()) {
       throw new KeyStoreException("chain may not be empty");
@@ -505,10 +583,12 @@ public class Pkcs12KeyStore {
     for (Object c : chain) {
       if (c == null) {
         throw new KeyStoreException("chain may not contain null elements");
-      } else if (c instanceof Certificate) {
-        certInfos.add(CertInfo.of(new Cert((Certificate) c)));
-      } else { // if (c instanceof C509Certificate) {
+      } else if (c instanceof X509Certificate) {
+        certInfos.add(CertInfo.of(new Cert((X509Certificate) c)));
+      } else if (c instanceof C509Certificate) {
         certInfos.add(CertInfo.of(new Cert((C509Certificate) c)));
+      } else {
+        certInfos.add(CertInfo.of(Cert.ofCertVariant((CertVariant) c)));
       }
     }
 
@@ -539,12 +619,12 @@ public class Pkcs12KeyStore {
     Set<Bytes> seen = new HashSet<>();
 
     CertInfo cert = entry.cert;
+
     while (cert != null && seen.add(new Bytes(cert.encoded))) {
       chain.add(cert);
-
       CertInfo issuer = (cert.aki() == null) ? null : certPool.get(cert.aki());
       if (issuer == null) {
-        CertName issuerName = cert.cert.issuer;
+        NameVariant issuerName = cert.cert.issuer;
         if (!issuerName.equals(cert.cert.subject)) {
           issuer = certsBySubject().get(issuerName);
         }
@@ -554,7 +634,7 @@ public class Pkcs12KeyStore {
     return chain;
   }
 
-  private Map<CertName, CertInfo> certsBySubject() {
+  private Map<NameVariant, CertInfo> certsBySubject() {
     if (certsBySubject == null) {
       certsBySubject = new HashMap<>();
       for (CertInfo c : certPool.values()) {
@@ -693,7 +773,7 @@ public class Pkcs12KeyStore {
 
         byte[] encoded = cb.getCertValue().asOctetString().getOctets();
         Cert cert = certId.equals(PkcsOIDs.x509Certificate)
-            ? new Cert(Certificate.fromEncoded(encoded))
+            ? new Cert(X509Certificate.fromEncoded(encoded))
             : new Cert(C509Certificate.parse(encoded));
 
         CertInfo certInfo = new CertInfo(cert, encoded);

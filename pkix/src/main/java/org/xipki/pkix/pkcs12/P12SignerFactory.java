@@ -3,30 +3,23 @@
 
 package org.xipki.pkix.pkcs12;
 
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.codec.Base64;
+import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.pkix.SecurityFactory;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.sign.SignerFactory;
-import org.xipki.crypto.core.EcCurveEnum;
-import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.codec.util.IoUtil;
-import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.KeyUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.password.PasswordResolverException;
 import org.xipki.util.password.Passwords;
 
@@ -35,7 +28,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.security.cert.CertificateEncodingException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -113,74 +105,31 @@ public class P12SignerFactory implements SignerFactory {
         return signerBuilder.createSigner(sigAlgo, parallelism);
       } else {
         Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore(keystoreStream, password);
-        boolean c509 = (certChain != null && certChain.length > 0)
-            ? certChain[0].hasC509()
-            : hasC509Cert(ks, keyLabel);
-        if (!c509) {
-          X509Cert[] x509CertChain = X509Util.extractCerts(certChain, "certChain");
-          X509KeypairWithCert keypairWithCert = X509KeypairWithCert.fromKeystore(
-              ks, keyLabel, password, x509CertChain);
-          if (sigAlgo == null) {
-            SubjectPublicKeyInfo pkInfo = keypairWithCert.certChain()[0].subjectPublicKeyInfo();
-            sigAlgo = SignAlgo.getDefaultSignAlgo(KeySpec.ofPublicKey(pkInfo), conf.mode());
-            conf.setAlgo(sigAlgo);
-          }
-
-          // by the algorithm OID: Key.getAlgorithm() is provider-specific (the JDK returns "XDH")
-          EcCurveEnum curve = KeyInfoUtil.getCurve(keypairWithCert.getKey());
-          if (curve == EcCurveEnum.X25519 || curve == EcCurveEnum.X448) {
-            X509P12XdhMacSignerBuilder signerBuilder =
-                getP12XdhMacContentSignerBuilder(conf, keypairWithCert);
-            return signerBuilder.createSigner(parallelism);
-          }
-
-          if (SignAlgo.KEM_HMAC_SHA256 == sigAlgo) {
-            // MLKEM, Composite MLKEM
-            SubjectPublicKeyInfo publicKeyInfo =
-                keypairWithCert.certChain()[0].subjectPublicKeyInfo();
-            X509P12KemMacContentSignerBuilder signerBuilder =
-                new X509P12KemMacContentSignerBuilder(keypairWithCert,
-                    securityFactory.csrControl().generateKemEncapKey(publicKeyInfo));
-            return signerBuilder.createSigner(sigAlgo, parallelism);
-          } else {
-            P12ContentSignerBuilder signerBuilder = new P12ContentSignerBuilder(keypairWithCert);
-            return signerBuilder.createSigner(sigAlgo, parallelism);
-          }
-        } else {
-          // c509
-          C509Cert[] c509CertChain = C509Util.extractCerts(certChain, "certChain");
-          C509KeypairWithCert keypairWithCert = C509KeypairWithCert.fromKeystore(
-              ks, keyLabel, password, c509CertChain);
-          if (sigAlgo == null) {
-            C509SubjectPublicKey pkInfo = keypairWithCert.certChain()[0].subjectPublicKeyInfo();
-            sigAlgo = SignAlgo.getDefaultSignAlgo(KeySpec.ofPublicKey(pkInfo), conf.mode());
-            conf.setAlgo(sigAlgo);
-          }
-
-          // by the algorithm OID: Key.getAlgorithm() is provider-specific (the JDK returns "XDH")
-          EcCurveEnum curve = KeyInfoUtil.getCurve(keypairWithCert.getKey());
-          if (curve == EcCurveEnum.X25519 || curve == EcCurveEnum.X448) {
-            C509P12XdhMacSignerBuilder signerBuilder =
-                getP12XdhMacContentSignerBuilder(conf, keypairWithCert);
-            return signerBuilder.createSigner(parallelism);
-          }
-
-          if (SignAlgo.KEM_HMAC_SHA256 == sigAlgo) {
-            // MLKEM, Composite MLKEM
-            C509SubjectPublicKey publicKeyInfo =
-                keypairWithCert.certChain()[0].subjectPublicKeyInfo();
-            C509P12KemMacContentSignerBuilder signerBuilder =
-                new C509P12KemMacContentSignerBuilder(keypairWithCert,
-                    securityFactory.csrControl().generateKemEncapKey(publicKeyInfo));
-            return signerBuilder.createSigner(sigAlgo, parallelism);
-          } else {
-            P12ContentSignerBuilder signerBuilder = new P12ContentSignerBuilder(keypairWithCert);
-            return signerBuilder.createSigner(sigAlgo, parallelism);
-          }
+        KeypairWithCert keypairWithCert = KeypairWithCert.fromKeystore(
+            ks, keyLabel, password, certChain);
+        if (sigAlgo == null) {
+          KeySpec keySpec = keypairWithCert.certChain()[0].subjectPublicKeyInfo().keySpec();
+          sigAlgo = SignAlgo.getDefaultSignAlgo(keySpec, conf.mode());
+          conf.setAlgo(sigAlgo);
         }
+
+        // by the algorithm OID: Key.getAlgorithm() is provider-specific (the JDK returns "XDH")
+        EcCurveEnum curve = KeyInfoUtil.getCurve(keypairWithCert.getKey());
+        if (curve == EcCurveEnum.X25519 || curve == EcCurveEnum.X448) {
+          P12XdhMacSignerBuilder signerBuilder =
+              getP12XdhMacContentSignerBuilder(conf, keypairWithCert);
+          return signerBuilder.createSigner(parallelism);
+        }
+
+        if (sigAlgo == null) {
+          // ML-KEM, composite ML-KEM: proof of possession with the KEM challenge (kemc)
+          throw new XiSecurityException("the key cannot sign");
+        }
+
+        P12ContentSignerBuilder signerBuilder = new P12ContentSignerBuilder(keypairWithCert);
+        return signerBuilder.createSigner(sigAlgo, parallelism);
       }
-    } catch (CertificateEncodingException | XiSecurityException | IOException
-             | InvalidConfException | CodecException ex) {
+    } catch (XiSecurityException | IOException | InvalidConfException ex) {
       throw new GenerationException(String.format(
           "%s: %s", ex.getClass().getName(), ex.getMessage()), ex);
     }
@@ -203,8 +152,8 @@ public class P12SignerFactory implements SignerFactory {
     return alias != null && ks.getC509Certificate(alias) != null;
   }
 
-  private static X509P12XdhMacSignerBuilder getP12XdhMacContentSignerBuilder(
-      SignerConf conf, X509KeypairWithCert keypairWithCert)
+  private static P12XdhMacSignerBuilder getP12XdhMacContentSignerBuilder(
+      SignerConf conf, KeypairWithCert keypairWithCert)
       throws GenerationException, XiSecurityException {
     // peer certificate is needed
     List<CertVariant> peerCerts = conf.peerCertificates();
@@ -212,14 +161,24 @@ public class P12SignerFactory implements SignerFactory {
       throw new GenerationException("no peer certificate is specified");
     }
 
-    X509Cert myCert = keypairWithCert.certChain()[0];
-    X509Cert peerCert = null;
+    CertVariant myCert = keypairWithCert.certChain()[0];
+    CertVariant peerCert = null;
 
-    AlgorithmIdentifier myKeyAlg = myCert.subjectPublicKeyInfo().getAlgorithm();
-    for (CertVariant m : peerCerts) {
-      if (m.x509Cert().subjectPublicKeyInfo().getAlgorithm().equals(myKeyAlg)) {
-        peerCert = m.x509Cert();
-        break;
+    if (myCert.hasX509()) {
+      AlgorithmIdentifier myKeyAlg = myCert.x509().subjectPublicKeyInfo().getAlgorithm();
+      for (CertVariant m : peerCerts) {
+        if (m.x509().subjectPublicKeyInfo().getAlgorithm().equals(myKeyAlg)) {
+          peerCert = m;
+          break;
+        }
+      }
+    } else {
+      int myKeyAlg = myCert.subjectPublicKeyInfo().c509().algorithm();
+      for (CertVariant m : peerCerts) {
+        if (m.c509().subjectPublicKeyInfo().algorithm() == myKeyAlg) {
+          peerCert = m;
+          break;
+        }
       }
     }
 
@@ -227,34 +186,7 @@ public class P12SignerFactory implements SignerFactory {
       throw new GenerationException("could not find peer certificate");
     }
 
-    return new X509P12XdhMacSignerBuilder(keypairWithCert, peerCert);
-  }
-
-  private static C509P12XdhMacSignerBuilder getP12XdhMacContentSignerBuilder(
-      SignerConf conf, C509KeypairWithCert keypairWithCert)
-      throws GenerationException, XiSecurityException {
-    // peer certificate is needed
-    List<CertVariant> peerCerts = conf.peerCertificates();
-    if (peerCerts == null || peerCerts.isEmpty()) {
-      throw new GenerationException("no peer certificate is specified");
-    }
-
-    C509Cert myCert = keypairWithCert.certChain()[0];
-    C509Cert peerCert = null;
-
-    int myKeyAlg = myCert.subjectPublicKeyInfo().algorithm();
-    for (CertVariant m : peerCerts) {
-      if (m.c509Cert().subjectPublicKeyInfo().algorithm() == myKeyAlg) {
-        peerCert = m.c509Cert();
-        break;
-      }
-    }
-
-    if (peerCert == null) {
-      throw new GenerationException("could not find peer certificate");
-    }
-
-    return new C509P12XdhMacSignerBuilder(keypairWithCert, peerCert);
+    return new P12XdhMacSignerBuilder(keypairWithCert, peerCert);
   }
 
   private char[] getPassword(String passwordHint) throws GenerationException {

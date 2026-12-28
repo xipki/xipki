@@ -7,9 +7,7 @@ import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.util.exception.NoIdleSignerException;
 
 import java.security.Key;

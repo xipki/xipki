@@ -5,9 +5,9 @@ package org.xipki.pkix.sign;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
-import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 

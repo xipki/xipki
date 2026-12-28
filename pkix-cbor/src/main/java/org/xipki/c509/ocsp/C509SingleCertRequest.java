@@ -49,7 +49,16 @@ public final class C509SingleCertRequest extends C509CborItem {
 
   static C509SingleCertRequest read(CborDecoder in) throws CodecException {
     return new C509SingleCertRequest(
-        new BigInteger(1, in.readByteString()), C509Extensions.read(in));
+        readSerialNumber(in), C509Extensions.read(in));
+  }
+
+  /** Reads a serialNumber: 1 to 20 bytes without leading zero byte. */
+  static BigInteger readSerialNumber(CborDecoder in) throws CodecException {
+    byte[] bytes = in.readByteString();
+    if (bytes.length == 0 || bytes.length > 20 || bytes[0] == 0) {
+      throw new CodecException("invalid serialNumber: not 1 to 20 bytes without leading zero");
+    }
+    return new BigInteger(1, bytes);
   }
 
   @Override

@@ -16,7 +16,6 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +55,49 @@ public class FileMacAuditServiceTest {
     assertMacChain(lines, PASSWORD, KEY_ID);
 
     Assert.assertTrue("integrity file", Files.exists(dir.resolve("audit.integrity")));
+  }
+
+  /** The service creates the log file of the day at the start, also if nothing is logged. */
+  @Test
+  public void restartWithEmptyLogFile() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-audit-");
+    log(conf(dir));
+    Assert.assertEquals(0, Files.size(logFile(dir)));
+    log(conf(dir));
+    log(conf(dir), "a", "b");
+    assertMacChain(logLines(dir), PASSWORD, KEY_ID);
+
+    // two days later: the entries are in an older file, the files after it are empty
+    Path today = logFile(dir);
+    List<String> lines = logLines(dir);
+    Files.move(today, dir.resolve("audit_2026.01.01.log"));
+    Files.createFile(dir.resolve("audit_2026.01.02.log"));
+    log(conf(dir));
+    Assert.assertEquals(0, Files.size(today));
+    log(conf(dir), "c");
+
+    // the chain is continued
+    lines.addAll(Files.readAllLines(today));
+    Assert.assertEquals(3, lines.size());
+    assertMacChain(lines, PASSWORD, KEY_ID);
+  }
+
+  /** An emptied log file is not the same as a day without entries. */
+  @Test
+  public void emptiedLogFileDetected() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-audit-");
+    log(conf(dir), "a");
+    Path today = logFile(dir);
+    Files.write(today, new byte[0]);
+    assertRestartFails("only log file emptied", dir, conf(dir));
+
+    dir = Files.createTempDirectory("xipki-audit-");
+    log(conf(dir), "a");
+    today = logFile(dir);
+    Files.move(today, dir.resolve("audit_2026.01.01.log"));
+    log(conf(dir), "b");
+    Files.write(today, new byte[0]);
+    assertRestartFails("latest log file emptied", dir, conf(dir));
   }
 
   @Test

@@ -4,14 +4,14 @@
 package org.xipki.pkix.sign;
 
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.c509.BytesSignatureValue;
 import org.xipki.codec.c509.SignatureValue;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.SignatureOutputStream;
-import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.util.KeyUtil;

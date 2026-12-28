@@ -6,7 +6,6 @@ package org.xipki.c509.ocsp;
 import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
-import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.registry.ConstRegistry;
 import org.xipki.c509.sign.C509ExtendedSigner;
@@ -94,13 +93,13 @@ public final class C509BasicOCSPRequest extends C509CborItem implements C509OCSP
       C509Hasher hasher, byte[] nonce, C509Extensions extensions,
       List<C509PerIssuerOCSPRequest> requests,
       C509ExtendedSigner signer, EmbedCertsMode embedCertsMode) throws SignatureException {
-    CoseC509 certs = signer.certificates();
+    C509CertChainVariant certs = signer.requireCertChain();
     this.hashAlgorithm = hasher.algorithm();
     this.nonce = C509Cbor.copy(nonce);
     this.extensions = extensions == null ? C509Extensions.EMPTY : extensions;
     this.requests = C509Cbor.nonEmpty(C509Cbor.frozen(requests, "requests"), "requests");
     this.signatureAlgorithm = signer.c509Algorithm();
-    this.requestorHash = hasher.hashedIdForCert(certs.first());
+    this.requestorHash = hasher.hashedIdForCert(certs.firstEncoded());
     this.requestorCerts = C509CertChainVariant.select(embedCertsMode, certs);
 
     byte[] tbs = getEncodedTbs();

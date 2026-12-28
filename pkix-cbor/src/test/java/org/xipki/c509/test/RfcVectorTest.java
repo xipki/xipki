@@ -8,8 +8,8 @@ import org.junit.Test;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.ext.C509KeyUsage;
 import org.xipki.codec.Hex;
-import org.xipki.codec.c509.C509ECSubjectPublicKey;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.C509ECSubjectPublicKeyInfo;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 
 import java.math.BigInteger;
@@ -52,7 +52,7 @@ public class RfcVectorTest {
     Assert.assertEquals("CN=RFC test CA", cert.issuer().getNameText());
     Assert.assertTrue(cert.extensions().hasKeyUsage(C509KeyUsage.DIGITAL_SIGNATURE));
 
-    PublicKey caKey = TestKeys.toJca(new C509ECSubjectPublicKey(
+    PublicKey caKey = TestKeys.toJca(new C509ECSubjectPublicKeyInfo(
         ConstPublicKeyAlgorithm.ec_secp256r1, Hex.decode(CA_POINT)));
     ContentVerifierFactory cvf = new TestKeys.MyContentVerifierFactory(caKey);
     Assert.assertTrue("signature", cert.verify(cvf));

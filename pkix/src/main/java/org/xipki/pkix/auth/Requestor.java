@@ -69,6 +69,15 @@ public interface Requestor {
   }
 
   /**
+   * Returns whether the requestor may revoke and unsuspend the certificates of the given CA. The
+   * permissions {@link Permission#REVOKE_CERT} and {@link Permission#UNSUSPEND_CERT} are checked
+   * separately.
+   * @param caName the CA name.
+   * @return true if allowed, false otherwise.
+   */
+  boolean isRevokeCaPermitted(String caName);
+
+  /**
    * Returns whether the requested permissions is allowed.
    * @param permission the permission.
    *

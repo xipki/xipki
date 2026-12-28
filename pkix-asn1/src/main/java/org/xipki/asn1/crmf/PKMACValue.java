@@ -8,10 +8,10 @@ import org.xipki.codec.asn1.Asn1BitString;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.CmpOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.asn1.x509.id.CmpOIDs;
 
 /**
  * <pre>

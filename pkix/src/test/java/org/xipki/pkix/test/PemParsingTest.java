@@ -8,6 +8,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.xipki.codec.Base64;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.CertUtil;
@@ -45,10 +46,25 @@ public class PemParsingTest {
         .keystoreObject().getC509Certificate("main").getEncoded();
     byte[] pem = PemEncoder.encode(c509, PemEncoder.PemLabel.C509_CERTIFICATE);
 
-    Assert.assertArrayEquals(c509, CertUtil.parseCert(pem).c509Cert().getEncoded());
+    Assert.assertArrayEquals(c509, CertUtil.parseCert(pem).c509().getEncoded());
     Assert.assertArrayEquals(c509, C509Util.parseCert(pem).getEncoded());
     Assert.assertArrayEquals(c509, CertUtil.parseCerts(new ByteArrayInputStream(pem)).get(0)
-        .c509Cert().getEncoded());
+        .c509().getEncoded());
+  }
+
+  /** The PEM label of an encoded certificate is the one of its format. */
+  @Test
+  public void toPemCertUsesTheLabelOfTheFormat() throws Exception {
+    String pem = CertUtil.toPemCert(CertUtil.parseCert(der));
+    Assert.assertTrue(pem, pem.startsWith("-----BEGIN CERTIFICATE-----"));
+    Assert.assertArrayEquals(der, X509Util.parseCert(ascii(pem)).getEncoded());
+
+    C509Cert c509 = new C509Cert(KeyUtil.generateC509KeyPair3(KeySpec.P256,
+            new KeystoreGenerationParameters("pwd".toCharArray()))
+        .keystoreObject().getC509Certificate("main"));
+    pem = C509Util.toPemCert(c509);
+    Assert.assertTrue(pem, pem.startsWith("-----BEGIN C509 CERTIFICATE-----"));
+    Assert.assertEquals(c509, C509Util.parseCert(ascii(pem)));
   }
 
   @Test

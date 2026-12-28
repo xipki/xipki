@@ -7,14 +7,12 @@ import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
 import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.codec.asn1.Asn1Decoder;
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.cbor.CborType;
 import org.xipki.codec.exception.CodecException;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;

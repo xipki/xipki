@@ -4,13 +4,13 @@
 package org.xipki.asn1.cmp;
 
 import org.xipki.asn1.crmf.CertReqMessages;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Null;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 /**
  * PKIBody ::= CHOICE {       -- message-specific body elements
@@ -95,7 +95,7 @@ public class PKIBody extends Asn1Encodable {
   private CertRepMessage cp;
 
   // *     p10cr    [4]  CertificationRequest,   --imported from [PKCS10]
-  private CertificationRequest p10cr;
+  private X509CertificationRequest p10cr;
 
   // *     popdecc  [5]  POPODecKeyChallContent, --pop Challenge
   private POPODecKeyChallContent popdecc;
@@ -208,7 +208,7 @@ public class PKIBody extends Asn1Encodable {
       case tag_cp:
         return ofCp(CertRepMessage.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_p10cr:
-        return ofP10cr(CertificationRequest.fromAsn1(asn1.getExplicitSequenceBase()));
+        return ofP10cr(X509CertificationRequest.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_popdecc:
         return ofPopdecc(POPODecKeyChallContent.fromAsn1(asn1.getExplicitSequenceBase()));
       case tag_popdecr:
@@ -280,7 +280,7 @@ public class PKIBody extends Asn1Encodable {
     return r;
   }
 
-  public static PKIBody ofP10cr(CertificationRequest p10cr) {
+  public static PKIBody ofP10cr(X509CertificationRequest p10cr) {
     PKIBody r = new PKIBody(tag_p10cr);
     r.p10cr = Args.notNull(p10cr, "p10cr");
     return r;
@@ -452,7 +452,7 @@ public class PKIBody extends Asn1Encodable {
       case tag_pollReq: return pollReq;
       case tag_pollRep: return pollRep;
       default:
-        throw new IllegalStateException("unkown tag " + tagNo);
+        throw new IllegalStateException("unknown tag " + tagNo);
     }
   }
 
@@ -472,7 +472,7 @@ public class PKIBody extends Asn1Encodable {
     return cp;
   }
 
-  public CertificationRequest getP10cr() {
+  public X509CertificationRequest getP10cr() {
     return p10cr;
   }
 

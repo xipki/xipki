@@ -5,17 +5,11 @@ package org.xipki.pkix.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.codec.c509.BytesSignatureValue;
 import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.crypto.ContentVerifierFactory;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.KemUtil;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.crypto.core.SecretKeyWithAlias;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.sign.HmacSigner;
-import org.xipki.pkix.sign.KemHmacSignature;
-import org.xipki.pkix.sign.KemHmacSigner;
 import org.xipki.pkix.sign.SignatureSigner;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.util.KeyUtil;
@@ -54,53 +48,18 @@ public class SoftwareSignerTest {
     ContentSigner contentSigner = signer.contentSigner();
     Assert.assertArrayEquals(expected, contentSigner.atomicX509Sign(DATA));
     Assert.assertArrayEquals(expected, signer.x509Sign(DATA));
+    // hmacWithSHA256 is also a C509 signature algorithm (KEM proof of possession)
+    Assert.assertArrayEquals(expected,
+        ((BytesSignatureValue) contentSigner.atomicC509Sign(DATA)).value());
+
+    // HMAC-SHA1 has no C509 signature algorithm
+    ContentSigner sha1Signer = new HmacSigner(SignAlgo.HMAC_SHA1,
+        new SecretKeySpec(keyValue, "HMAC-SHA1")).contentSigner();
+    Assert.assertThrows(Exception.class, () -> sha1Signer.atomicC509Sign(DATA));
     for (int i = 0; i < 2; i++) {
       contentSigner.getOutputStream().write(DATA);
       Assert.assertArrayEquals("streaming " + i, expected, contentSigner.getX509Signature());
     }
-  }
-
-  @Test
-  public void kemHmac() throws Exception {
-    byte[] macKey = new byte[32];
-    RND.nextBytes(macKey);
-
-    Signer signer = new KemHmacSigner("key-1", new SecretKeySpec(macKey, "HMAC-SHA256"));
-    assertAlgId(SignAlgo.KEM_HMAC_SHA256, signer);
-
-    Mac mac = Mac.getInstance("HmacSHA256");
-    mac.init(new SecretKeySpec(macKey, "HmacSHA256"));
-    byte[] expected = new KemHmacSignature("key-1", mac.doFinal(DATA)).getEncoded();
-
-    ContentSigner contentSigner = signer.contentSigner();
-    Assert.assertArrayEquals(expected, contentSigner.atomicX509Sign(DATA));
-    for (int i = 0; i < 2; i++) {
-      contentSigner.getOutputStream().write(DATA);
-      Assert.assertArrayEquals("streaming " + i, expected, contentSigner.getX509Signature());
-    }
-
-    KemHmacSignature decoded = KemHmacSignature.decode(expected);
-    Assert.assertEquals("key-1", decoded.id());
-  }
-
-  @Test
-  public void kemHmacPop() throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(KeySpec.MLKEM768);
-    SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromPublicKey(kp.getPublic());
-    byte[] masterKeyValue = new byte[32];
-    RND.nextBytes(masterKeyValue);
-    SecretKeyWithAlias masterKey = new SecretKeyWithAlias("mk-1",
-        new SecretKeySpec(masterKeyValue, "HMAC-SHA256"));
-    KemEncapKey encapKey = KemUtil.generateKemEncapKey(spki, masterKey);
-
-    byte[] macKey = KemUtil.mlkemDecryptSecret(kp.getPrivate(), encapKey.encapulation());
-    ContentSigner signer = new KemHmacSigner(encapKey.id(),
-        new SecretKeySpec(macKey, "HMAC-SHA256")).contentSigner();
-
-    ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(
-        kp.getPublic(), null, masterKey.secretKey());
-    Assert.assertTrue(cvp.get(SignAlgo.KEM_HMAC_SHA256.algorithmIdentifier())
-        .atomicX509Verify(DATA, signer.atomicX509Sign(DATA)));
   }
 
   @Test
@@ -111,6 +70,17 @@ public class SoftwareSignerTest {
   @Test
   public void signatureRsa() throws Exception {
     testSignature(KeySpec.RSA2048, SignAlgo.RSA_SHA256, "SHA256withRSA");
+  }
+
+  @Test
+  public void signatureEcdsaP384() throws Exception {
+    testSignature(KeySpec.P384, SignAlgo.ECDSA_SHA384, "SHA384withECDSA");
+  }
+
+  /** SHA-224 based algorithms have no C509 identifier. */
+  @Test
+  public void signatureRsaSha224() throws Exception {
+    testSignature(KeySpec.RSA2048, SignAlgo.RSA_SHA224, "SHA224withRSA");
   }
 
   @Test
@@ -141,6 +111,9 @@ public class SoftwareSignerTest {
       otherData[0] ^= 1;
       Assert.assertFalse("other data",
           verify(jdkName, kp, otherData, contentSigner.atomicX509Sign(DATA)));
+
+      C509TestUtil.assertSignAndVerify(algo, contentSigner,
+          KeyUtil.getContentVerifierFactory(kp.getPublic()), DATA);
     }
   }
 

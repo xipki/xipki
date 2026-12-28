@@ -11,14 +11,14 @@ import org.xipki.asn1.cms.OriginatorPublicKey;
 import org.xipki.asn1.cms.PasswordRecipientInfo;
 import org.xipki.asn1.cms.RecipientEncryptedKey;
 import org.xipki.asn1.cms.RecipientIdentifier;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.util.exception.PkixException;
 
 import javax.crypto.Cipher;
@@ -102,7 +102,7 @@ public class CmsRecipient {
    * @param cert the certificate.
    * @return true if the certificate is identified by this recipient, false otherwise.
    */
-  boolean matches(Certificate cert) {
+  boolean matches(X509Certificate cert) {
     return CmsSigner.matches(issuerAndSerialNumber, subjectKeyIdentifier, cert);
   }
 

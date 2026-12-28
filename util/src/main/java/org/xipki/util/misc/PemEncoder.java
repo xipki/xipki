@@ -7,8 +7,6 @@ import org.xipki.codec.Base64;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.util.XiArrays;
 
-import java.nio.charset.StandardCharsets;
-
 /**
  * Pem Encoder.
  *
@@ -65,6 +63,16 @@ public class PemEncoder {
      */
     PUBLIC_KEY("PUBLIC KEY"),
 
+    /**
+     * draft-ietf-tls-trust-anchor-ids CertificatePropertyList.
+     */
+    CERTIFICATE_PROPERTIES("CERTIFICATE PROPERTIES"),
+
+    /**
+     * draft-ietf-plants-merkle-tree-certs TBSCertificateLogEntry.
+     */
+    TBS_CERTIFICATE_LOG_ENTRY("TBS CERTIFICATE LOG ENTRY"),
+
     // C509: https://datatracker.ietf.org/doc/draft-liao-cose-c509-additions/
     //
     /**
@@ -76,6 +84,11 @@ public class PemEncoder {
      * COSE_C509
      */
     COCE_C509("COSE C509"),
+
+    /**
+     * C509ChainWithProperties.
+     */
+    C509_CHAIN_WITH_PROPERTIES("C509 CHAIN WITH PROPERTIES"),
 
     /**
      * C509 CertificationRequest.
@@ -135,13 +148,6 @@ public class PemEncoder {
   public static byte[] encode(byte[] data, PemLabel pemLabel) {
     byte[] base64 = Base64.encodeToPemByte(data);
     return XiArrays.concatenate(pemLabel.prefix, base64, pemLabel.postfix);
-  }
-
-  public static byte[] encode(byte[] data, String type) {
-    byte[] base64 = Base64.encodeToPemByte(data);
-    byte[] prefix = ("-----BEGIN " + type + "-----\r\n").getBytes(StandardCharsets.UTF_8);
-    byte[] suffix = ("\r\n-----END " + type + "-----\r\n").getBytes(StandardCharsets.UTF_8);
-    return XiArrays.concatenate(prefix, base64, suffix);
   }
 
 }

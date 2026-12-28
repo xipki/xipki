@@ -110,6 +110,8 @@ public class ResultRow {
       return (int) ((long) obj);
     } else if (obj instanceof Boolean) {
       return ((boolean) obj) ? 1 : 0;
+    } else if (obj instanceof BigDecimal) { // e.g. NUMBER of Oracle
+      return ((BigDecimal) obj).intValueExact();
     } else {
       throw new IllegalArgumentException("cannot convert " + obj.getClass().getName() + " to int");
     }
@@ -127,6 +129,8 @@ public class ResultRow {
       return ((int) obj) != 0;
     } else if (obj instanceof Long) {
       return ((long) obj) != 0;
+    } else if (obj instanceof BigDecimal) {
+      return ((BigDecimal) obj).signum() != 0;
     } else {
       throw new IllegalArgumentException(
           "cannot convert " + obj.getClass().getName() + " to boolean");
@@ -145,6 +149,8 @@ public class ResultRow {
       return (long) ((int) obj);
     } else if (obj instanceof Boolean) {
       return ((boolean) obj) ? 1 : 0;
+    } else if (obj instanceof BigDecimal) {
+      return ((BigDecimal) obj).longValueExact();
     } else {
       throw new IllegalArgumentException("cannot convert " + obj.getClass().getName() + " to long");
     }

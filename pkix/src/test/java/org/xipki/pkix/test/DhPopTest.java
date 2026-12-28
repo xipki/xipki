@@ -6,17 +6,20 @@ package org.xipki.pkix.test;
 import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.crypto.ContentVerifierFactory;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.pkcs12.X509P12XdhMacSignerBuilder;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.P12XdhMacSignerBuilder;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.util.KeyUtil;
+import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
+import org.xipki.pkix.util.KeyUtil;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -50,24 +53,23 @@ public class DhPopTest {
     KeyPair issuerKp = KeyUtil.generateKeyPair(KeySpec.ED25519);
     KeyPair caDhKp = KeyUtil.generateKeyPair(keySpec);
 
-    X500Name issuer = new X500Name("CN=DH POP issuer");
     Instant now = Instant.now();
-    Certificate asn1Cert = new Certificate.V3CertBuilder(issuer, BigInteger.ONE,
+    X509Certificate asn1Cert = new X509Certificate.V3CertBuilder(BigInteger.ONE,
         now, now.plus(1, ChronoUnit.DAYS), new X500Name("CN=DH POP " + keySpec),
         SubjectPublicKeyInfo.fromPublicKey(caDhKp.getPublic()))
         .build(KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner());
-    X509Cert caDhCert = new X509Cert(asn1Cert);
+    CertVariant caDhCert = CertVariant.ofX509(new X509Cert(asn1Cert));
 
     // the requestor: MAC with the key agreed with the static DH key of the CA
     KeyPair kp = KeyUtil.generateKeyPair(keySpec);
-    ConcurrentSigner signer = new X509P12XdhMacSignerBuilder(caDhCert, kp.getPrivate(),
+    ConcurrentSigner signer = new P12XdhMacSignerBuilder(caDhCert, kp.getPrivate(),
         kp.getPublic()).createSigner(1);
     Assert.assertEquals(keySpec + ": POP algorithm", popAlgo, signer.algorithm());
     byte[] signature = signer.atomicX509Sign(DATA);
 
     // the CA: verifies the POP
     ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(kp.getPublic(),
-        new DHSigStaticKeyCertPair.X509(caDhKp.getPrivate(), caDhCert), null);
+        new DHSigStaticKeyCertPair(caDhKp.getPrivate(), caDhCert));
     Assert.assertTrue(keySpec + ": verifier " + cvp.getClass().getName(),
         cvp instanceof XDHContentVerifierFactory);
 
@@ -78,6 +80,29 @@ public class DhPopTest {
     otherData[0] ^= 1;
     Assert.assertFalse(keySpec + ": POP over other data",
         cvp.get(popAlgo.algorithmIdentifier()).atomicX509Verify(otherData, signature));
+
+    testC509DhPop(keySpec, popAlgo, caDhKp, issuerKp);
+  }
+
+  private static void testC509DhPop(
+      KeySpec keySpec, SignAlgo popAlgo, KeyPair caDhKp, KeyPair issuerKp) throws Exception {
+    CertVariant caDhCert = CertVariant.ofC509(
+        new C509Cert(
+            C509TestUtil.newCert("CN=DH POP " + keySpec, caDhKp.getPublic(), issuerKp)));
+
+    KeyPair kp = KeyUtil.generateKeyPair(keySpec);
+    ConcurrentSigner signer = new P12XdhMacSignerBuilder(caDhCert, kp.getPrivate(),
+        kp.getPublic()).createSigner(1);
+    Assert.assertEquals(keySpec + ": C509 POP algorithm", popAlgo, signer.algorithm());
+
+    ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(kp.getPublic(),
+        new DHSigStaticKeyCertPair(caDhKp.getPrivate(), caDhCert));
+    Signer signer0 = signer.borrowSigner();
+    try {
+      C509TestUtil.assertSignAndVerify(popAlgo, signer0.contentSigner(), cvp, DATA);
+    } finally {
+      signer.requiteSigner(signer0);
+    }
   }
 
 }

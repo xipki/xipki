@@ -7,27 +7,30 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.pkcs11.wrapper.spec.PKCS11KeyPairSpec;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.pkcs11.wrapper.spec.PKCS11KeyPairSpec;
+import org.xipki.pkix.SecurityFactoryImpl;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
+import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.pkcs11.P11CryptServiceFactory;
 import org.xipki.pkix.pkcs11.P11Module;
 import org.xipki.pkix.pkcs11.P11SignerFactory;
 import org.xipki.pkix.pkcs11.P11Slot;
 import org.xipki.pkix.pkcs11.P11SystemConf;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
+import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.SignerConf;
-import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
+import org.xipki.pkix.test.C509TestUtil;
+import org.xipki.pkix.util.KeyUtil;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -87,11 +90,14 @@ public class P11DhPopSignerTest {
     KeyPair issuerKp = KeyUtil.generateKeyPair(KeySpec.ED25519);
     KeyPair caDhKp = KeyUtil.generateKeyPair(keySpec);
     Instant now = Instant.now();
-    X509Cert caDhCert = new X509Cert(new Certificate.V3CertBuilder(
-        new X500Name("CN=DH POP issuer"), BigInteger.ONE, now, now.plus(1, ChronoUnit.DAYS),
-        new X500Name("CN=DH POP " + keySpec),
-        SubjectPublicKeyInfo.fromPublicKey(caDhKp.getPublic()))
-        .build(KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner()));
+
+    X509Certificate.V3CertBuilder certBuilder = new X509Certificate.V3CertBuilder(
+            BigInteger.ONE, now, now.plus(1, ChronoUnit.DAYS),
+            new X500Name("CN=DH POP " + keySpec),
+            SubjectPublicKeyInfo.fromPublicKey(caDhKp.getPublic()));
+
+    X509Cert caDhCert = new X509Cert(certBuilder.build(
+        KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner()));
 
     // the requestor: the key in the token
     P11Module module = p11Factory.getP11Module(MODULE);
@@ -113,7 +119,7 @@ public class P11DhPopSignerTest {
 
       // the CA: verifies the POP
       ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(signer.publicKey(),
-          new DHSigStaticKeyCertPair.X509(caDhKp.getPrivate(), caDhCert), null);
+          new DHSigStaticKeyCertPair(caDhKp.getPrivate(), CertVariant.ofX509(caDhCert)));
       Assert.assertTrue(keySpec + ": verifier", cvp instanceof XDHContentVerifierFactory);
       Assert.assertTrue(keySpec + ": valid POP",
           cvp.get(popAlgo.algorithmIdentifier()).atomicX509Verify(DATA, signature));
@@ -122,6 +128,24 @@ public class P11DhPopSignerTest {
       otherData[0] ^= 1;
       Assert.assertFalse(keySpec + ": POP over other data",
           cvp.get(popAlgo.algorithmIdentifier()).atomicX509Verify(otherData, signature));
+
+      // the same with the C509 certificate of the static DH key
+      C509Cert c509DhCert = new C509Cert(
+          C509TestUtil.newCert("CN=DH POP " + keySpec, caDhKp.getPublic(), issuerKp));
+      SignerConf c509Conf = new SignerConf().setModule(MODULE).setSlot(0).setKeyLabel(label);
+      c509Conf.setPeerCertificates(Collections.singletonList(CertVariant.ofC509(c509DhCert)));
+      ConcurrentSigner c509Signer = signerFactory.newSigner(
+          new SecurityFactoryImpl(), "PKCS11", c509Conf, null);
+      Assert.assertEquals(keySpec + ": C509 POP algorithm", popAlgo, c509Signer.algorithm());
+
+      ContentVerifierFactory c509Cvp = KeyUtil.getContentVerifierFactory(c509Signer.publicKey(),
+          new DHSigStaticKeyCertPair(caDhKp.getPrivate(), CertVariant.ofC509(c509DhCert)));
+      Signer signer0 = c509Signer.borrowSigner();
+      try {
+        C509TestUtil.assertSignAndVerify(popAlgo, signer0.contentSigner(), c509Cvp, DATA);
+      } finally {
+        c509Signer.requiteSigner(signer0);
+      }
     } finally {
       slot.destroyObjectsByIdLabel(null, label);
     }

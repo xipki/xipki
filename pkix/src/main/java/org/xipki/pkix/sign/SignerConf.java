@@ -3,15 +3,15 @@
 
 package org.xipki.pkix.sign;
 
-import org.xipki.crypto.core.SignAlgoMode;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.Hex;
+import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.ConfPairs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.SignAlgoMode;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.codec.util.ConfPairs;
-import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.util.misc.CollectionUtil;
 
 import java.security.NoSuchAlgorithmException;

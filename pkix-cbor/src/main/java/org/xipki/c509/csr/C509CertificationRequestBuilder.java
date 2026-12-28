@@ -9,9 +9,9 @@ import org.xipki.c509.attr.C509ExtensionRequest;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
-import org.xipki.c509.registry.ConstAttributeType;
 import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.c509.registry.ConstAttributeType;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.codec.util.Args;
 
@@ -29,19 +29,19 @@ public final class C509CertificationRequestBuilder {
 
   private final C509Name subject;
 
-  private final C509SubjectPublicKey publicKey;
+  private final C509SubjectPublicKeyInfo publicKey;
 
   private final List<C509Attribute> attributes = new ArrayList<>();
 
   private final List<C509Extension> extensions = new ArrayList<>();
 
-  private C509CertificationRequestBuilder(C509Name subject, C509SubjectPublicKey publicKey) {
+  private C509CertificationRequestBuilder(C509Name subject, C509SubjectPublicKeyInfo publicKey) {
     this.subject = Args.notNull(subject, "subject");
     this.publicKey = Args.notNull(publicKey, "publicKey");
   }
 
   public static C509CertificationRequestBuilder of(
-      C509Name subject, C509SubjectPublicKey publicKey) {
+      C509Name subject, C509SubjectPublicKeyInfo publicKey) {
     return new C509CertificationRequestBuilder(subject, publicKey);
   }
 

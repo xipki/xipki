@@ -4,16 +4,16 @@
 package org.xipki.pkix.cert;
 
 import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.KeyUsage;
-import org.xipki.asn1.x509.TBSCertificate;
+import org.xipki.asn1.x509.X509TBSCertificate;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.SignAlgo;
 
 import javax.security.auth.x500.X500Principal;
@@ -30,7 +30,6 @@ import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateNotYetValidException;
-import java.security.cert.X509Certificate;
 import java.security.spec.InvalidKeySpecException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -43,9 +42,9 @@ import java.util.Set;
  *
  * @author Lijun Liao (xipki)
  */
-public class JceX509Certificate extends X509Certificate {
+public class JceX509Certificate extends java.security.cert.X509Certificate {
 
-  private final Certificate cert;
+  private final X509Certificate cert;
 
   private final byte[] encoded;
 
@@ -65,10 +64,10 @@ public class JceX509Certificate extends X509Certificate {
 
   private final Set<String> nonCriticalExtensionOIDs;
 
-  public JceX509Certificate(Certificate cert) throws CertificateEncodingException {
+  public JceX509Certificate(X509Certificate cert) throws CertificateEncodingException {
     this.cert = Args.notNull(cert, "cert");
     try {
-      TBSCertificate tbs = cert.getTBSCertificate();
+      X509TBSCertificate tbs = cert.getTBSCertificate();
       // X509Certificate.getVersion(): 3 for v3, the ASN.1 value is 2
       this.version = tbs.version() + 1;
       this.encoded = cert.getEncoded();

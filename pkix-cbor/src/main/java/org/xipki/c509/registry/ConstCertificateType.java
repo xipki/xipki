@@ -23,7 +23,11 @@ public final class ConstCertificateType {
   /** IEEE 1609.2 certificates (RFC 8902). */
   public static final int ieee1609Dot2 = 3;
 
-  /** C509 certificates (draft-ietf-cose-cbor-encoded-cert). */
+  /**
+   * C509 certificates (draft-ietf-cose-cbor-encoded-cert).
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. The value is TBD5 there.
+   */
   public static final int c509 = 4;
 
   private static final ConstRegistry NAMES = new ConstRegistry("certificate type")

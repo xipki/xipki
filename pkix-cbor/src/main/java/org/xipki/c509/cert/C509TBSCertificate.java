@@ -7,10 +7,10 @@ import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509TextTree;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstRegistry;
 import org.xipki.c509.sign.C509SignedBody;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
@@ -50,7 +50,7 @@ public final class C509TBSCertificate extends C509SignedBody {
 
   private final C509Name subject;
 
-  private final C509SubjectPublicKey subjectPublicKey;
+  private final C509SubjectPublicKeyInfo subjectPublicKey;
 
   private final C509Extensions extensions;
 
@@ -61,7 +61,7 @@ public final class C509TBSCertificate extends C509SignedBody {
   public C509TBSCertificate(
       int type, BigInteger serialNumber, int signatureAlgorithm,
       C509Name issuer, C509Name subject, Instant notBefore, Instant notAfter,
-      C509SubjectPublicKey subjectPublicKey, C509Extensions extensions) {
+      C509SubjectPublicKeyInfo subjectPublicKey, C509Extensions extensions) {
     this.type = Args.among(type, "certificate type", TYPE_NATIVE);
 
     if (Args.notNull(serialNumber, "serialNumber").signum() < 0) {
@@ -128,7 +128,7 @@ public final class C509TBSCertificate extends C509SignedBody {
     return notAfter.isBefore(NO_EXPIRY);
   }
 
-  public C509SubjectPublicKey subjectPublicKey() {
+  public C509SubjectPublicKeyInfo subjectPublicKey() {
     return subjectPublicKey;
   }
 
@@ -154,7 +154,7 @@ public final class C509TBSCertificate extends C509SignedBody {
     Instant notBefore = Instant.ofEpochSecond(in.readLong());
     Long notAfter = C509Cbor.orNull(in, CborDecoder::readLong);
     C509Name subject = C509Name.read(in);
-    C509SubjectPublicKey key = C509SubjectPublicKey.read(in);
+    C509SubjectPublicKeyInfo key = C509SubjectPublicKeyInfo.readInnerStruct(in);
     return new C509TBSCertificate(type, serial, sigAlg, issuer, subject, notBefore,
         notAfter == null ? null : Instant.ofEpochSecond(notAfter), key, C509Extensions.read(in));
   }
@@ -172,7 +172,7 @@ public final class C509TBSCertificate extends C509SignedBody {
       out.writeNull();
     }
     subject.encode(out);
-    subjectPublicKey.encode(out);
+    subjectPublicKey.encodeInnerStruct(out);
     extensions.encode(out);
   }
 

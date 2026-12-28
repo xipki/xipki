@@ -8,6 +8,7 @@ import org.xipki.asn1.ccc.InstanceCACertificateExtensionSchema;
 import org.xipki.asn1.ccc.SBxDKisCertificateExtensionSchema;
 import org.xipki.asn1.ccc.SimpleExtensionSchema;
 import org.xipki.asn1.cert.CtLog;
+import org.xipki.asn1.mtc.MTCCertificationAuthority;
 import org.xipki.asn1.cert.MicrosoftCertificateTemplate;
 import org.xipki.asn1.cert.TLSFeatures;
 import org.xipki.asn1.ocsp.CertHash;
@@ -21,9 +22,9 @@ import org.xipki.asn1.tcg.TcgUeid;
 import org.xipki.asn1.x509.qualified.BiometricSyntax;
 import org.xipki.asn1.x509.qualified.QCStatements;
 import org.xipki.codec.asn1.*;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 
 import java.math.BigInteger;
 import java.time.Instant;
@@ -248,6 +249,10 @@ public class Extension extends Asn1Encodable {
 
   // BRSKI
   private Asn1IA5String masaUrl;
+
+  // ----- Merkle Tree Certificates -----
+  // id_pe_mtcCertificationAuthority_SHA256 = new Asn1Oid("1.3.6.1.5.5.7.1.38")
+  private MTCCertificationAuthority mtcCertificationAuthority;
 
   private Extension(Asn1Oid extnId, boolean critical, byte[] value) {
     this.extnId = Args.notNull(extnId, "extnId");
@@ -803,6 +808,19 @@ public class Extension extends Asn1Encodable {
     return ofMasaUrl(critical, new Asn1IA5String(value));
   }
 
+  /**
+   * Creates the Merkle Tree CA extension (SHA-256). It is always marked as critical,
+   * as required by draft-ietf-plants-merkle-tree-certs.
+   * @param value the extension value.
+   * @return the extension.
+   */
+  public static Extension ofMtcCertificationAuthority(MTCCertificationAuthority value) {
+    Args.notNull(value, "value");
+    Extension extn = create2(ExtensionOIDs.id_pe_mtcCertificationAuthority_SHA256, true, value);
+    extn.mtcCertificationAuthority = value;
+    return extn;
+  }
+
   public Asn1Oid getExtnId() {
     return extnId;
   }
@@ -958,6 +976,8 @@ public class Extension extends Asn1Encodable {
       ocspNonce = Asn1OctetString.fromEncoded(octets);
     } else if (id.equals(ExtensionOIDs.id_pe_masa_url.getId())) {
       masaUrl = Asn1IA5String.fromEncoded(octets);
+    } else if (id.equals(ExtensionOIDs.id_pe_mtcCertificationAuthority_SHA256.getId())) {
+      mtcCertificationAuthority = MTCCertificationAuthority.fromEncoded(octets);
     }
 
     parsed = true;
@@ -1283,6 +1303,20 @@ public class Extension extends Asn1Encodable {
     return Asn1Util.fromAsn1(masaUrl);
   }
 
+  public MTCCertificationAuthority getMtcCertificationAuthority() {
+    return mtcCertificationAuthority;
+  }
+
+  /**
+   * Returns the parsed value.
+   * @return the parsed value, or {@code null} if the value has not been parsed, or if this class
+   *         does not parse extensions of its type.
+   */
+  public Asn1Encodable parsedValue() {
+    Asn1Encodable v = parsedExtnValue();
+    return v == value ? null : v;
+  }
+
   private Asn1Encodable parsedExtnValue() {
     if (!parsed) {
       return this.value;
@@ -1382,6 +1416,8 @@ public class Extension extends Asn1Encodable {
       return CCC_P_VehicleOEMEncCert;
     } else if (CCC_Q_VehicleOEMSigCert != null) {
       return CCC_Q_VehicleOEMSigCert;
+    } else if (CCC_R_CertificationBodyCert != null) {
+      return CCC_R_CertificationBodyCert;
     } else if (CCC_S_SBxDKisIntermediateCACert != null) {
       return CCC_S_SBxDKisIntermediateCACert;
     } else if (CCC_U_SBxDKisRootCACert != null) {
@@ -1416,6 +1452,8 @@ public class Extension extends Asn1Encodable {
       return certHash;
     } else if (masaUrl != null) {
       return masaUrl;
+    } else if (mtcCertificationAuthority != null) {
+      return mtcCertificationAuthority;
     } else {
       return value;
     }
@@ -1443,7 +1481,7 @@ public class Extension extends Asn1Encodable {
     }
 
     Extension b = (Extension) obj;
-    return extnId.equals(b.extnId) && value.equals(b.value);
+    return critical == b.critical && extnId.equals(b.extnId) && value.equals(b.value);
   }
 
   @Override

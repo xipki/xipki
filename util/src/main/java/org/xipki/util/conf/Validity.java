@@ -121,6 +121,18 @@ public class Validity implements Comparable<Validity> {
   } // method add
 
   /**
+   * Returns the notAfter of a certificate with the given notBefore and this validity. The
+   * validity period of a certificate includes both notBefore and notAfter (RFC 5280, section
+   * 4.1.2.5), hence notAfter is one second before {@link #add(Instant)}, e.g. a validity of
+   * 7 days is 604800 seconds as required for short-lived certificates of the CA/Browser Forum.
+   * @param notBefore the notBefore of the certificate.
+   * @return the notAfter of the certificate.
+   */
+  public Instant notAfter(Instant notBefore) {
+    return add(notBefore).minusSeconds(1);
+  }
+
+  /**
    * Returns the approximate duration in minutes, a year with 365.2425 days.
    * @return the approximate duration in minutes.
    */

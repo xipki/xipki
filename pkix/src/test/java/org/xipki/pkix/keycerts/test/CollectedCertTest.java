@@ -5,10 +5,9 @@ package org.xipki.pkix.keycerts.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.pkix.util.CertUtil;
 
 import java.net.URL;
 import java.nio.file.Files;
@@ -29,7 +28,7 @@ public class CollectedCertTest {
       try {
         byte[] encoded = IoUtil.read(path.toFile());
         encoded = CertUtil.toRawEncoded(encoded);
-        Certificate cert = Certificate.fromEncoded(encoded);
+        X509Certificate cert = X509Certificate.fromEncoded(encoded);
         System.out.println(cert);
       } catch (Exception e) {
         //System.err.println("error loading " + path + ": " + e.getMessage());

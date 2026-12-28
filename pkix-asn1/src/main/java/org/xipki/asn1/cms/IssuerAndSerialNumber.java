@@ -4,13 +4,13 @@
 package org.xipki.asn1.cms;
 
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Integer;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.math.BigInteger;
 
@@ -30,7 +30,7 @@ import java.math.BigInteger;
  */
 public class IssuerAndSerialNumber extends Asn1Encodable {
 
-  private final X500Name name;
+  private final X500Name issuer;
   private final Asn1Integer serialNumber;
 
   public static IssuerAndSerialNumber fromEncoded(byte[] encoded) throws CodecException {
@@ -44,23 +44,23 @@ public class IssuerAndSerialNumber extends Asn1Encodable {
     return new IssuerAndSerialNumber(name, serialNumber);
   }
 
-  public IssuerAndSerialNumber(Certificate certificate) {
-    this.name = Args.notNull(certificate, "certificate").getIssuer();
+  public IssuerAndSerialNumber(X509Certificate certificate) {
+    this.issuer = Args.notNull(certificate, "certificate").getIssuer();
     this.serialNumber = certificate.getTBSCertificate().getSerialNumber();
   }
 
-  public IssuerAndSerialNumber(X500Name name, BigInteger serialNumber) {
-    this.name = Args.notNull(name, "name");
+  public IssuerAndSerialNumber(X500Name issuer, BigInteger serialNumber) {
+    this.issuer = Args.notNull(issuer, "issuer");
     this.serialNumber = new Asn1Integer(Args.notNull(serialNumber, "serialNumber"));
   }
 
-  public IssuerAndSerialNumber(X500Name name, Asn1Integer serialNumber) {
-    this.name = Args.notNull(name, "name");
+  public IssuerAndSerialNumber(X500Name issuer, Asn1Integer serialNumber) {
+    this.issuer = Args.notNull(issuer, "issuer");
     this.serialNumber = Args.notNull(serialNumber, "serialNumber");
   }
 
-  public X500Name getName() {
-    return name;
+  public X500Name getIssuer() {
+    return issuer;
   }
 
   public Asn1Integer getSerialNumber() {
@@ -73,12 +73,12 @@ public class IssuerAndSerialNumber extends Asn1Encodable {
 
   @Override
   public Asn1Primitive toAsn1Primitive() {
-    return new Asn1Sequence(name, serialNumber);
+    return new Asn1Sequence(issuer, serialNumber);
   }
 
   @Override
   public StringBuilder toString(StringBuilder buf, int indentLevel) {
-    name.toStringNoLineSep(buf, indentLevel, "name", true);
+    issuer.toStringNoLineSep(buf, indentLevel, "issuer", true);
     serialNumber.toStringNoLineSep(buf, indentLevel, "serialNumber", true);
 
     return deleteLastNewLine(buf);

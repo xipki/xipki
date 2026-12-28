@@ -5,14 +5,14 @@ package org.xipki.pkix.pkcs12;
 
 import org.xipki.asn1.pkcs12.PKCS12PBEParams;
 import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.XiArrays;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PBMAC1Params;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.OiwOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.util.XiArrays;
-import org.xipki.codec.exception.CodecException;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.OiwOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.crypto.api.AlgorithmNames;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
@@ -67,7 +67,7 @@ public final class Pkcs12Pbe {
     CIPHERS.put(PkcsOIDs.pbeWithSHAAnd128BitRC2_CBC, new Object[]{"RC2/CBC/PKCS5Padding", 16, 8});
     CIPHERS.put(PkcsOIDs.pbeWithSHAAnd40BitRC2_CBC, new Object[]{"RC2/CBC/PKCS5Padding", 5, 8});
 
-    MAC_DIGESTS.put(OiwOIDs.idSHA1,          new Object[]{"SHA-1",       "HmacSHA1",   20,  64});
+    MAC_DIGESTS.put(OiwOIDs.id_sha1,          new Object[]{"SHA-1",       "HmacSHA1",   20,  64});
     MAC_DIGESTS.put(NistOIDs.id_sha224,      new Object[]{"SHA-224",     "HmacSHA224", 28,  64});
     MAC_DIGESTS.put(NistOIDs.id_sha256,      new Object[]{"SHA-256",     "HmacSHA256", 32,  64});
     MAC_DIGESTS.put(NistOIDs.id_sha384,      new Object[]{"SHA-384",     "HmacSHA384", 48, 128});

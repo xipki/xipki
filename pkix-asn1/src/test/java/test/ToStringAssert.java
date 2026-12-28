@@ -4,7 +4,7 @@
 package test;
 
 import org.junit.Assert;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 
@@ -37,7 +37,7 @@ class ToStringAssert {
 
     // only the classes of asn1 and of org.xipki.codec.x509 (codec)
     // are checked, no ASN.1 primitives.
-    boolean inScope = Certificate.class.getProtectionDomain().getCodeSource()
+    boolean inScope = X509Certificate.class.getProtectionDomain().getCodeSource()
         .equals(obj.getClass().getProtectionDomain().getCodeSource())
         || obj.getClass().getName().startsWith("org.xipki.codec.x509.");
     if (obj instanceof Asn1Primitive || !inScope) {

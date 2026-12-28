@@ -7,19 +7,15 @@ import org.xipki.codec.util.Args;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.crypto.core.composite.CompositeMLDSAPrivateKey;
 import org.xipki.crypto.core.composite.CompositeSigSuite;
-import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
 import org.xipki.pkix.sign.SignatureSigner;
 import org.xipki.pkix.sign.Signer;
-import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.KeyUtil;
-import org.xipki.pkix.util.X509Util;
 
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
@@ -50,16 +46,10 @@ public class P12ContentSignerBuilder {
     this.certChain = null;
   }
 
-  public P12ContentSignerBuilder(X509KeypairWithCert keypairWithCert) {
+  public P12ContentSignerBuilder(KeypairWithCert keypairWithCert) {
     this.key = Args.notNull(keypairWithCert, "keypairWithCert").getKey();
     this.publicKey = keypairWithCert.publicKey();
-    this.certChain = X509Util.toCertVariants(keypairWithCert.certChain());
-  }
-
-  public P12ContentSignerBuilder(C509KeypairWithCert keypairWithCert) {
-    this.key = Args.notNull(keypairWithCert, "keypairWithCert").getKey();
-    this.publicKey = keypairWithCert.publicKey();
-    this.certChain = C509Util.toCertVariants(keypairWithCert.certChain());
+    this.certChain = keypairWithCert.certChain();
   }
 
   public CertVariant certificate() {

@@ -9,8 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.datasource.DataAccessException.Reason;
+import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.util.misc.LruCache;
 
 import java.io.Closeable;
@@ -946,7 +946,7 @@ public abstract class DataSourceWrapper implements Closeable {
         " DROP CONSTRAINT ", notBlank(constraintName, "constraintName"));
   }
 
-  public void dropUniqueConstrain(Connection conn, String constraintName, String table)
+  public void dropUniqueConstraint(Connection conn, String constraintName, String table)
       throws DataAccessException {
     executeUpdate(conn, getSqlToDropUniqueConstraint(constraintName, table));
   }

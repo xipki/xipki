@@ -5,12 +5,12 @@ package org.xipki.pkix.pkcs11;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.XiArrays;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.util.XiArrays;
 import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.composite.CompositeKemSuite;
 import org.xipki.crypto.core.composite.CompositeSigSuite;

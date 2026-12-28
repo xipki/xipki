@@ -108,6 +108,14 @@ public final class ConstRDNAttributeType {
    */
   public static final long domainComponent = 22;
 
+  /**
+   * Trust Anchor ID, identifier {@code id-rdna-trustAnchorID}, OID {@code 1.3.6.1.5.5.7.25.3}.
+   * The value is always a byte string with the binary form of the trust anchor ID.
+   * <p>
+   * TODO: not registered yet; the value recommended for TBD27 in draft-liao-cose-c509-additions.
+   */
+  public static final long trustAnchorID = 23;
+
   /** Postal Address, OID {@code 2.5.4.16}. Not assigned in Figure 10. */
   // public static final long postalAddress = 24;
 
@@ -133,37 +141,41 @@ public final class ConstRDNAttributeType {
 
   private static final Map<Long, String> codeToName = new HashMap<>();
 
+  private static final Map<String, Long> oidToCode = new HashMap<>();
+
   static {
-    f(emailAddress,        "emailAddress");
-    f(commonName,          "commonName");
-    f(surname,             "surname");
-    f(serialNumber,        "serialNumber");
-    f(country,             "country");
-    f(locality,            "locality");
-    f(state,               "state");
-    f(street,              "street");
-    f(organization,        "organization");
-    f(organizationalUnit,  "organizationalUnit");
-    f(title,               "title");
-    f(businessCategory,    "businessCategory");
-    f(postalCode,          "postalCode");
-    f(givenName,           "givenName");
-    f(initials,            "initials");
-    f(generationQualifier, "generationQualifier");
-    f(dnQualifier,         "DNQualifier");
-    f(pseudonym,           "pseudonym");
-    f(organizationIdentifier, "organizationIdentifier");
-    f(jurisdictionLocalityName, "jurisdictionLocalityName");
-    f(jurisdictionStateOrProvinceName, "jurisdictionStateOrProvinceName");
-    f(jurisdictionCountryName, "jurisdictionCountryName");
-    f(domainComponent,     "domainComponent");
+    f(emailAddress,        "emailAddress", "1.2.840.113549.1.9.1");
+    f(commonName,          "commonName", "2.5.4.3");
+    f(surname,             "surname", "2.5.4.4");
+    f(serialNumber,        "serialNumber", "2.5.4.5");
+    f(country,             "country", "2.5.4.6");
+    f(locality,            "locality", "2.5.4.7");
+    f(state,               "state", "2.5.4.8");
+    f(street,              "street", "2.5.4.9");
+    f(organization,        "organization", "2.5.4.10");
+    f(organizationalUnit,  "organizationalUnit", "2.5.4.11");
+    f(title,               "title", "2.5.4.12");
+    f(businessCategory,    "businessCategory", "2.5.4.15");
+    f(postalCode,          "postalCode", "2.5.4.17");
+    f(givenName,           "givenName", "2.5.4.42");
+    f(initials,            "initials", "2.5.4.43");
+    f(generationQualifier, "generationQualifier", "2.5.4.44");
+    f(dnQualifier,         "DNQualifier", "2.5.4.46");
+    f(pseudonym,           "pseudonym", "2.5.4.65");
+    f(organizationIdentifier, "organizationIdentifier", "2.5.4.97");
+    f(jurisdictionLocalityName, "jurisdictionLocalityName", "1.3.6.1.4.1.311.60.2.1.1");
+    f(jurisdictionStateOrProvinceName, "jurisdictionStateOrProvinceName",
+        "1.3.6.1.4.1.311.60.2.1.2");
+    f(jurisdictionCountryName, "jurisdictionCountryName", "1.3.6.1.4.1.311.60.2.1.3");
+    f(domainComponent,     "domainComponent", "0.9.2342.19200300.100.1.25");
+    f(trustAnchorID,       "trustAnchorID", "1.3.6.1.5.5.7.25.3");
     // f(postalAddress,       "postalAddress");
-    f(name,                "name");
-    f(telephoneNumber,     "telephoneNumber");
-    f(dmdName,             "DMDName");
-    f(userid,              "userID");
-    f(unstructuredName,    "unstructuredName");
-    f(unstructuredAddress, "unstructuredAddress");
+    f(name,                "name", "2.5.4.41");
+    f(telephoneNumber,     "telephoneNumber", "2.5.4.20");
+    f(dmdName,             "DMDName", "2.5.4.54");
+    f(userid,              "userID", "0.9.2342.19200300.100.1.1");
+    f(unstructuredName,    "unstructuredName", "1.2.840.113549.1.9.2");
+    f(unstructuredAddress, "unstructuredAddress", "1.2.840.113549.1.9.8");
   }
 
   /** The registered names and the names of the constants, in canonical form. */
@@ -196,9 +208,10 @@ public final class ConstRDNAttributeType {
 
   /**
    * Returns the code for the name of the constant (e.g. {@code organizationalUnit}, case,
-   * spaces, dashes and underscores are ignored), the registered name, or the decimal code.
+   * spaces, dashes and underscores are ignored), the registered name, the OID in
+   * dotted form (e.g. {@code 2.5.4.11}), or the decimal code.
    *
-   * @param nameOrCode the name or the decimal code.
+   * @param nameOrCode the name, the OID or the decimal code.
    * @return the code, or {@code null} if the name is unknown.
    */
   public static Long code(String nameOrCode) {
@@ -206,15 +219,20 @@ public final class ConstRDNAttributeType {
     try {
       return Long.parseLong(text);
     } catch (NumberFormatException ex) {
-      return ALIASES.get(ConstRegistry.canonicalName(text));
+      Long code = oidToCode.get(text);
+      return code != null ? code : ALIASES.get(ConstRegistry.canonicalName(text));
     }
   }
 
-  private static void f(long code, String name) {
+  private static void f(long code, String name, String oid) {
     if (codeToName.containsKey(code)) {
       throw new IllegalArgumentException("duplicated code " + code);
     }
     codeToName.put(code, name);
+
+    if (oidToCode.put(oid, code) != null) {
+      throw new IllegalArgumentException("duplicated OID " + oid);
+    }
   }
 
   public static String describe(long code) {
@@ -273,6 +291,8 @@ public final class ConstRDNAttributeType {
       return "jurisdictionCountryName";
     } else if (code == domainComponent) {
       return "DC";
+    } else if (code == trustAnchorID) {
+      return "trustAnchorID";
     //} else if (code == postalAddress) {
     //  return "postalAddress";
     } else if (code == name) {
@@ -360,6 +380,8 @@ public final class ConstRDNAttributeType {
       case "domaincomponent":
       case "dc":
         return domainComponent;
+      case "trustanchorid":
+        return trustAnchorID;
       //case "postaladdress":
       //  return postalAddress;
       case "name":
@@ -371,11 +393,16 @@ public final class ConstRDNAttributeType {
       case "userid":
       case "uid":
         return userid;
-      case "unstructurenname":
+      case "unstructuredname":
         return unstructuredName;
       case "unstructuredaddress":
         return unstructuredAddress;
       default:
+        Long code = oidToCode.get(shortName);
+        if (code != null) {
+          return code;
+        }
+
         try {
           return Long.parseLong(shortName);
         } catch (Exception e) {

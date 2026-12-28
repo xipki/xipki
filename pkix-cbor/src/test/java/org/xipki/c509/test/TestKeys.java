@@ -6,21 +6,21 @@ package org.xipki.c509.test;
 import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.asn1.Asn1Util;
+import org.xipki.codec.c509.BytesSignatureValue;
+import org.xipki.codec.c509.C509ECSubjectPublicKeyInfo;
+import org.xipki.codec.c509.C509KeyPair;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
+import org.xipki.codec.c509.SignatureValue;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.codec.crypto.AtomicContentVerifier;
 import org.xipki.codec.crypto.ContentVerifier;
 import org.xipki.codec.crypto.ContentVerifierFactory;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.c509.BytesSignatureValue;
-import org.xipki.codec.c509.C509ECSubjectPublicKey;
-import org.xipki.codec.c509.C509KeyPair;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
-import org.xipki.codec.c509.SignatureValue;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
@@ -46,7 +46,7 @@ import java.util.Map;
 
 /**
  * Keys, signers and verifiers for the tests, all backed by the {@link CryptoApi} on the class
- * path (crypto-be-jdk).
+ * path (crypto-be-bc in the tests).
  *
  * @author Lijun Liao (xipki)
  */
@@ -190,31 +190,32 @@ final class TestKeys {
       throw new InvalidKeySpecException(e);
     }
 
-    C509SubjectPublicKey key = C509SubjectPublicKey.fromSubjectPublicKeyInfo(spki);
-    if (key instanceof C509ECSubjectPublicKey) {
+    C509SubjectPublicKeyInfo key = C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(spki);
+    if (key instanceof C509ECSubjectPublicKeyInfo) {
       byte[] point = spki.getSubjectPublicKey().getOctets();
       if (compressed) {
         // 04 || X || Y  ->  02/03 || X
         byte[] c = Arrays.copyOf(point, 1 + (point.length - 1) / 2);
         c[0] = ((point[point.length - 1] & 1) == 1)
-            ? C509ECSubjectPublicKey.COMPRESSED_ODD_Y : C509ECSubjectPublicKey.COMPRESSED_EVEN_Y;
+            ? C509ECSubjectPublicKeyInfo.COMPRESSED_ODD_Y
+            : C509ECSubjectPublicKeyInfo.COMPRESSED_EVEN_Y;
         point = c;
       }
-      key = new C509ECSubjectPublicKey(key.algorithm(), point);
+      key = new C509ECSubjectPublicKeyInfo(key.algorithm(), point);
     }
     return new C509KeyPair(kp.getPrivate(), kp.getPublic(), key);
   }
 
   /**
    * Converts a C509 public key into a JCA key. In contrast to
-   * {@link C509SubjectPublicKey#publicKey()} this handles all curves of the backend and
+   * {@link C509SubjectPublicKeyInfo#publicKey()} this handles all curves of the backend and
    * compressed points.
    */
-  static PublicKey toJca(C509SubjectPublicKey key) throws InvalidKeySpecException {
+  static PublicKey toJca(C509SubjectPublicKeyInfo key) throws InvalidKeySpecException {
     SubjectPublicKeyInfo spki = key.toX509SubjectPublicKey();
-    if (key instanceof C509ECSubjectPublicKey) {
+    if (key instanceof C509ECSubjectPublicKeyInfo) {
       byte[] point = spki.getSubjectPublicKey().getOctets();
-      if (point[0] != C509ECSubjectPublicKey.UNCOMPRESSED) {
+      if (point[0] != C509ECSubjectPublicKeyInfo.UNCOMPRESSED) {
         point = API.getByOID(ConstPublicKeyAlgorithm.curveOidForCode(key.algorithm()))
             .getCurve().decodePoint(point).getEncoded(false);
         spki = new SubjectPublicKeyInfo(spki.getAlgorithm(), point);

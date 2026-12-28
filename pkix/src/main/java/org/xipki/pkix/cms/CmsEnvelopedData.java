@@ -4,16 +4,16 @@
 package org.xipki.pkix.cms;
 
 import org.xipki.asn1.cms.*;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.CmsOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
+import org.xipki.asn1.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.util.exception.PkixException;
 
 import javax.crypto.Cipher;
@@ -36,7 +36,7 @@ public class CmsEnvelopedData {
     }
 
     private static final AlgorithmIdentifier RSA_PKCS15 =
-        AlgorithmIdentifier.ofNullParams(PkcsOIDs.rsaEncryption);
+        AlgorithmIdentifier.ofNullParams(PkcsOIDs.id_rsaEncryption);
 
     private final List<RecipientSpec> recipients = new ArrayList<>();
 
@@ -45,7 +45,7 @@ public class CmsEnvelopedData {
      * @param cert the certificate of the recipient.
      * @return this builder.
      */
-    public Builder addKeyTransRecipient(Certificate cert) {
+    public Builder addKeyTransRecipient(X509Certificate cert) {
       return addKeyTransRecipient(cert, RSA_PKCS15);
     }
 
@@ -57,7 +57,7 @@ public class CmsEnvelopedData {
      * @return this builder.
      */
     public Builder addKeyTransRecipient(
-        Certificate cert, AlgorithmIdentifier keyEncryptionAlgorithm) {
+        X509Certificate cert, AlgorithmIdentifier keyEncryptionAlgorithm) {
       Args.notNull(cert, "cert");
       Args.notNull(keyEncryptionAlgorithm, "keyEncryptionAlgorithm");
       recipients.add(cek -> {
@@ -81,7 +81,7 @@ public class CmsEnvelopedData {
      * @return this builder.
      */
     public Builder addKeyAgreeRecipient(
-        Certificate cert, Asn1Oid keyAgreementAlgorithm, Asn1Oid keyWrapAlgorithm,
+        X509Certificate cert, Asn1Oid keyAgreementAlgorithm, Asn1Oid keyWrapAlgorithm,
         KeyPair originatorKeyPair) {
       Args.notNull(cert, "cert");
       Args.notNull(keyAgreementAlgorithm, "keyAgreementAlgorithm");
@@ -263,7 +263,7 @@ public class CmsEnvelopedData {
    * @param cert the certificate of the recipient.
    * @return the matched recipient, or {@code null} if there is no such recipient.
    */
-  public CmsRecipient getRecipient(Certificate cert) {
+  public CmsRecipient getRecipient(X509Certificate cert) {
     Args.notNull(cert, "cert");
     for (CmsRecipient recipient : recipients) {
       if (recipient.matches(cert)) {

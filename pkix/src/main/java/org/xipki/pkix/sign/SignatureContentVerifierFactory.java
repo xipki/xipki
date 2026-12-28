@@ -5,14 +5,14 @@ package org.xipki.pkix.sign;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.crypto.ContentVerifier;
 import org.xipki.codec.crypto.ContentVerifierFactory;
+import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;
@@ -93,7 +93,7 @@ public class SignatureContentVerifierFactory implements ContentVerifierFactory {
 
   private final PublicKey verifyKey;
 
-  private final Certificate associatedCert;
+  private final X509Certificate associatedCert;
 
   public SignatureContentVerifierFactory(PublicKey verifyKey) {
     this(verifyKey, null);
@@ -104,7 +104,7 @@ public class SignatureContentVerifierFactory implements ContentVerifierFactory {
    * @param verifyKey the public key to verify the signature.
    * @param associatedCert the certificate of the public key, may be {@code null}.
    */
-  public SignatureContentVerifierFactory(PublicKey verifyKey, Certificate associatedCert) {
+  public SignatureContentVerifierFactory(PublicKey verifyKey, X509Certificate associatedCert) {
     this.verifyKey = Args.notNull(verifyKey, "verifyKey");
     this.associatedCert = associatedCert;
   }

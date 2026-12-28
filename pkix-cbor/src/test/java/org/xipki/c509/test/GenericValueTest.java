@@ -11,10 +11,10 @@ import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.csr.C509CertificationRequest;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509RawExtnValue;
-import org.xipki.codec.c509.C509KeyPair;
 import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
 import org.xipki.codec.Hex;
+import org.xipki.codec.c509.C509KeyPair;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
 import org.xipki.codec.cbor.CborMap;
 

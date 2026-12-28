@@ -23,9 +23,48 @@ public final class CoseC509 extends C509CborItem {
 
   private final List<C509Certificate> certificates;
 
+  /** The certificates as received. */
+  private final List<byte[]> encodedCertificates;
+
   public CoseC509(List<C509Certificate> certificates) {
+    this(certificates, null);
+  }
+
+  private CoseC509(List<C509Certificate> certificates, List<byte[]> encodedCertificates) {
     this.certificates = C509Cbor.nonEmpty(C509Cbor.frozen(certificates, "certificates"),
         "certificates");
+    if (encodedCertificates != null) {
+      this.encodedCertificates = encodedCertificates;
+    } else {
+      this.encodedCertificates = new ArrayList<>(certificates.size());
+      for (C509Certificate c : certificates) {
+        this.encodedCertificates.add(c.getEncoded());
+      }
+    }
+  }
+
+  /**
+   * Creates the chain of encoded certificates, their bytes are kept.
+   */
+  public static CoseC509 ofEncoded(List<byte[]> encodedCertificates) throws CodecException {
+    List<C509Certificate> certs = new ArrayList<>(encodedCertificates.size());
+    List<byte[]> bytes = new ArrayList<>(encodedCertificates.size());
+    for (byte[] encoded : encodedCertificates) {
+      certs.add(C509Certificate.parse(encoded));
+      bytes.add(encoded.clone());
+    }
+    return new CoseC509(certs, bytes);
+  }
+
+  /**
+   * Returns the encoded certificates, with the bytes as received.
+   */
+  public List<byte[]> encodedCertificates() {
+    List<byte[]> ret = new ArrayList<>(encodedCertificates.size());
+    for (byte[] encoded : encodedCertificates) {
+      ret.add(encoded.clone());
+    }
+    return ret;
   }
 
   public static CoseC509 of(C509Certificate... certificates) {
@@ -54,14 +93,14 @@ public final class CoseC509 extends C509CborItem {
 
   public static CoseC509 read(CborDecoder in) throws CodecException {
     if (!in.peekType().isArray()) {
-      return of(C509Certificate.parse(in.readByteString()));
+      return ofEncoded(List.of(in.readByteString()));
     }
     int n = in.readArrayLength();
-    List<C509Certificate> list = new ArrayList<>(n);
+    List<byte[]> list = new ArrayList<>(n);
     for (int i = 0; i < n; i++) {
-      list.add(C509Certificate.parse(in.readByteString()));
+      list.add(in.readByteString());
     }
-    return new CoseC509(list);
+    return ofEncoded(list);
   }
 
   @Override
@@ -69,8 +108,8 @@ public final class CoseC509 extends C509CborItem {
     if (certificates.size() > 1) {
       out.writeArrayStart(certificates.size());
     }
-    for (C509Certificate c : certificates) {
-      out.writeByteString(c.getEncoded());
+    for (byte[] encoded : encodedCertificates) {
+      out.writeByteString(encoded);
     }
   }
 

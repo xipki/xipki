@@ -58,6 +58,17 @@ public class ValidityTest {
   }
 
   @Test
+  public void notAfterIncludesTheLastSecond() {
+    Instant notBefore = Instant.parse("2026-12-20T19:28:11Z");
+    Instant notAfter = Validity.getInstance("7d").notAfter(notBefore);
+    Assert.assertEquals(Instant.parse("2026-12-27T19:28:10Z"), notAfter);
+    // notBefore and notAfter inclusive: 604800 seconds, a CA/B short-lived certificate
+    Assert.assertEquals(604800, notAfter.getEpochSecond() - notBefore.getEpochSecond() + 1);
+    Assert.assertEquals(Instant.parse("2027-12-20T19:28:10Z"),
+        Validity.getInstance("1y").notAfter(notBefore));
+  }
+
+  @Test
   public void addYearsTo29February() {
     Instant leap = Instant.parse("2024-02-29T10:00:00Z");
     // no 29 February in 2025: 28 February

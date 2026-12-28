@@ -5,16 +5,16 @@ package org.xipki.pkix.cms;
 
 import org.xipki.asn1.cms.*;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.crypto.ContentSigner;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.CmsOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.asn1.x509.id.CmsOIDs;
 import org.xipki.util.exception.PkixException;
 
 import java.security.SignatureException;
@@ -105,9 +105,9 @@ public class CmsSignedData {
     return signers;
   }
 
-  public List<Certificate> getCertificates() {
+  public List<X509Certificate> getCertificates() {
     CertificateChoice.Set0 choices = signedData.getCertificates();
-    List<Certificate> list = new ArrayList<>();
+    List<X509Certificate> list = new ArrayList<>();
     if (choices != null) {
       for (CertificateChoice choice : choices) {
         if (choice.hasV3Cert()) {
@@ -142,12 +142,12 @@ public class CmsSignedData {
 
     private static class SignerEntry {
       private final ContentSigner signer;
-      private final Certificate cert;
+      private final X509Certificate cert;
       private final AlgorithmIdentifier digestAlgorithm;
       private final Attributes signedAttributes;
       private final Attributes unsignedAttributes;
 
-      private SignerEntry(ContentSigner signer, Certificate cert,
+      private SignerEntry(ContentSigner signer, X509Certificate cert,
                           AlgorithmIdentifier digestAlgorithm,
                           Attributes signedAttributes, Attributes unsignedAttributes) {
         this.signer = signer;
@@ -186,12 +186,12 @@ public class CmsSignedData {
       return this;
     }
 
-    public Builder addCertificate(Certificate cert) {
+    public Builder addCertificate(X509Certificate cert) {
       certs.add(CertificateChoice.ofCertificate(Args.notNull(cert, "cert")));
       return this;
     }
 
-    public Builder addCRL(CertificateList crl) {
+    public Builder addCRL(X509CertificateList crl) {
       crls.add(RevocationInfoChoice.ofCrl(Args.notNull(crl, "crl")));
       return this;
     }
@@ -207,7 +207,7 @@ public class CmsSignedData {
      * @return this builder.
      */
     public Builder addSigner(
-        ContentSigner signer, Certificate signerCert, AlgorithmIdentifier digestAlgorithm,
+        ContentSigner signer, X509Certificate signerCert, AlgorithmIdentifier digestAlgorithm,
         Attributes signedAttributes, Attributes unsignedAttributes) {
       signers.add(new SignerEntry(Args.notNull(signer, "signer"),
           Args.notNull(signerCert, "signerCert"), Args.notNull(digestAlgorithm, "digestAlgorithm"),

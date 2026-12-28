@@ -7,13 +7,13 @@ import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8DecryptorProviderBuilder;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
 import org.xipki.codec.x509.PBES2Parameters;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.crypto.core.pem.PemHeader;
 import org.xipki.crypto.core.pem.PemObject;
 import org.xipki.crypto.core.pem.PemReader;
@@ -26,7 +26,6 @@ import java.io.StringReader;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
@@ -44,7 +43,7 @@ public class PkcsPemTest {
   public void testPkcs12ToJdk() throws Exception {
     for (TestUtil.KeyAndCert kc : new TestUtil.KeyAndCert[]{TestUtil.rsa(), TestUtil.ec()}) {
       Pkcs12KeyStore ks = new Pkcs12KeyStore();
-      ks.setKeyEntry("main", PrivateKeyInfo.fromPrivateKey(kc.keyPair.getPrivate()), kc.cert);
+      ks.setX509KeyEntry("main", PrivateKeyInfo.fromPrivateKey(kc.keyPair.getPrivate()), kc.cert);
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       ks.store(out, PASSWORD);
 
@@ -69,7 +68,7 @@ public class PkcsPemTest {
   @Test
   public void testPkcs12FromJdk() throws Exception {
     TestUtil.KeyAndCert kc = TestUtil.rsa();
-    X509Certificate jceCert = kc.jceCert();
+    java.security.cert.X509Certificate jceCert = kc.jceCert();
 
     KeyStore jdkKs = KeyStore.getInstance("PKCS12", "SUN");
     jdkKs.load(null, null);
@@ -84,7 +83,7 @@ public class PkcsPemTest {
     Assert.assertTrue(ks.isKeyEntry("main"));
     Assert.assertArrayEquals(kc.keyPair.getPrivate().getEncoded(), ks.getKey("main").getEncoded());
 
-    List<Certificate> chain = ks.getCertificateChain("main");
+    List<X509Certificate> chain = ks.getX509CertificateChain("main");
     Assert.assertEquals(1, chain.size());
     Assert.assertArrayEquals(jceCert.getEncoded(), chain.get(0).getEncoded());
   }

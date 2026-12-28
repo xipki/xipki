@@ -3,16 +3,16 @@
 
 package org.xipki.asn1.ocsp;
 
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.crypto.ContentVerifierFactory;
-import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.crypto.ContentVerifier;
-import org.xipki.codec.util.Args;
+import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.util.Args;
 
 import java.security.SignatureException;
 import java.util.List;
@@ -56,9 +56,9 @@ public class OCSPRequest extends Asn1Encodable {
     return optionalSignature;
   }
 
-  public List<Certificate> getCertificates() {
+  public List<X509Certificate> getCertificates() {
     if (optionalSignature != null) {
-      Certificate.Seq0 seq0 = optionalSignature.getCerts();
+      X509Certificate.Seq0 seq0 = optionalSignature.getCerts();
       return seq0 == null ? null : seq0.getEntries();
     }
     return null;

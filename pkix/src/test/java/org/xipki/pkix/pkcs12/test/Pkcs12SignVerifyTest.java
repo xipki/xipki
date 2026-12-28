@@ -9,11 +9,10 @@ import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.P12ContentSignerBuilder;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 
 import java.io.File;
 import java.io.InputStream;
@@ -52,12 +51,12 @@ public abstract class Pkcs12SignVerifyTest {
     }
 
     String certFile = getCertificateFile();
-    X509Cert cert = X509Util.parseCert(new File(certFile));
+    CertVariant cert = CertUtil.parseCert(new File(certFile));
 
-    X509KeypairWithCert keypairWithCert;
+    KeypairWithCert keypairWithCert;
     try (InputStream ks = Files.newInputStream(Paths.get(getPkcs12File()))) {
       char[] password = getPassword().toCharArray();
-      keypairWithCert = X509KeypairWithCert.fromPKCS12Keystore(ks, password, null, password, cert);
+      keypairWithCert = KeypairWithCert.fromPKCS12Keystore(ks, password, null, password, cert);
     }
     P12ContentSignerBuilder builder = new P12ContentSignerBuilder(keypairWithCert);
     signer = builder.createSigner(getSignatureAlgorithm(), 1);

@@ -3,13 +3,12 @@
 
 package org.xipki.c509.ocsp;
 
-import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.ext.C509AcceptableResponseTypes;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
-import org.xipki.c509.ext.C509PreferredSignatureAlgorithms;
 import org.xipki.c509.ext.C509PreferredSignatureAlgorithm;
+import org.xipki.c509.ext.C509PreferredSignatureAlgorithms;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.crypto.EmbedCertsMode;
@@ -98,7 +97,7 @@ public final class C509OCSPResponseBuilder {
     C509HashedId signerId = C509HashedId.truncate(
         signer.certHash(hashAlgorithm), issuerHash.length());
 
-    CoseC509 certs = signer.requireCertificates();
+    C509CertChainVariant certs = signer.requireCertChain();
     long base = producedAt.getEpochSecond();
     C509SingleCertResponse answer = new C509SingleCertResponse(serialNumber, status,
         thisUpdate.getEpochSecond() - base,
@@ -111,7 +110,7 @@ public final class C509OCSPResponseBuilder {
 
   public C509BasicOCSPResponse buildBasic(C509ExtendedSigner signer, EmbedCertsMode embed)
       throws SignatureException {
-    CoseC509 certs = signer.requireCertificates();
+    C509CertChainVariant certs = signer.requireCertChain();
     List<C509PerIssuerOCSPResponse> responses = new ArrayList<>(issuers.size());
     issuers.forEach(b -> responses.add(b.build()));
     C509Extensions thisExtns = extensions.isEmpty() ? C509Extensions.EMPTY

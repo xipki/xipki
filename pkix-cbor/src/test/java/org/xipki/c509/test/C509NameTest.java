@@ -59,6 +59,21 @@ public class C509NameTest {
 
   // ---------------- Name ----------------
 
+  /** The attribute types may be given as dotted OIDs, as in X.500 names. */
+  @Test
+  public void dottedOids() {
+    Assert.assertEquals(new C509Name("CN=a,organizationIdentifier=VATDE-123456789,O=myorg,C=DE"),
+        new C509Name("2.5.4.3=a,2.5.4.97=VATDE-123456789,2.5.4.10=myorg,2.5.4.6=DE"));
+    Assert.assertEquals(Long.valueOf(ConstRDNAttributeType.organizationIdentifier),
+        ConstRDNAttributeType.code("2.5.4.97"));
+    Assert.assertEquals(ConstRDNAttributeType.unstructuredName,
+        ConstRDNAttributeType.getCode("unstructuredName"));
+
+    // no C509 attribute type for this OID
+    Assert.assertNull(ConstRDNAttributeType.code("1.2.3.4"));
+    Assert.assertThrows(IllegalArgumentException.class, () -> new C509Name("1.2.3.4=a"));
+  }
+
   @Test
   public void singleCommonNameIsSpecialText() throws Exception {
     C509Name name = new C509Name("CN=Test");

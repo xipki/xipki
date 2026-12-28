@@ -3,15 +3,15 @@
 
 package org.xipki.pkix.sign;
 
-import org.xipki.pkcs11.wrapper.PKCS11T;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.composite.CompositeSigSuite;
 import org.xipki.crypto.core.SignAlgoMode;
+import org.xipki.crypto.core.composite.CompositeSigSuite;
+import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkix.pkcs11.P11CompositeKey;
 import org.xipki.pkix.pkcs11.P11Key;
-import org.xipki.codec.exception.InvalidConfException;
 
 import java.security.Key;
 import java.security.NoSuchAlgorithmException;
@@ -85,10 +85,7 @@ public class SignAlgos {
 
       return SignAlgo.checkMLDSASignAlgo(algo, hashAlgo, paramSpec);
     } else if (keyType == PKCS11T.CKK_ML_KEM) {
-      if (algo != null && algo != SignAlgo.KEM_HMAC_SHA256) {
-        throw new NoSuchAlgorithmException(algo + " != KEM_HMAC_SHA256");
-      }
-      return SignAlgo.KEM_HMAC_SHA256;
+      throw new NoSuchAlgorithmException("an ML-KEM key cannot sign");
     } else {
       throw new NoSuchAlgorithmException("Unknown key type " + PKCS11T.ckkCodeToName(keyType));
     }

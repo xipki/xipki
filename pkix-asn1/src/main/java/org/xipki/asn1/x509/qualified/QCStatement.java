@@ -12,9 +12,9 @@ import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.x509.id.QCStatementOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.QCStatementOIDs;
 
 import java.math.BigInteger;
 import java.util.List;
@@ -73,6 +73,8 @@ public class QCStatement extends Asn1Encodable {
   private QcType qcType;
 
   private QcCClegislation qcCClegislation;
+
+  private QcPSB qcPSB;
 
   public static QCStatement fromEncoded(byte[] encoded) throws CodecException {
     return fromAsn1(Asn1Sequence.fromEncoded(encoded));
@@ -165,6 +167,13 @@ public class QCStatement extends Asn1Encodable {
     return r;
   }
 
+  public static QCStatement ofQcPSB(QcPSB value) {
+    Args.notNull(value, "value");
+    QCStatement r = create2(QCStatementOIDs.id_etsi_qcs_QcPSB, value);
+    r.qcPSB = value;
+    return r;
+  }
+
   public Asn1Oid getStatementId() {
     return statementId;
   }
@@ -197,6 +206,10 @@ public class QCStatement extends Asn1Encodable {
     return qcCClegislation;
   }
 
+  public QcPSB getQcPSB() {
+    return qcPSB;
+  }
+
   @Override
   public Asn1Primitive toAsn1Primitive() {
     return Asn1Sequence.buildIgnoreNull(statementId, statementInfo);
@@ -222,6 +235,11 @@ public class QCStatement extends Asn1Encodable {
       qcType = QcType.fromAsn1(statementInfo.asSequence());
     } else if (id.equals(QCStatementOIDs.id_etsi_qcs_QcCClegislation.getId())) {
       qcCClegislation = QcCClegislation.fromAsn1(statementInfo.asSequence());
+    } else if (id.equals(QCStatementOIDs.id_etsi_qcs_QcPSB.getId())) {
+      if (statementInfo == null) {
+        throw new CodecException("QcPSB: statementInfo is absent");
+      }
+      qcPSB = QcPSB.fromAsn1(statementInfo.asSequence());
     }
 
     parsed = true;
@@ -242,6 +260,8 @@ public class QCStatement extends Asn1Encodable {
       return qcType;
     } else if (qcCClegislation != null) {
       return qcCClegislation;
+    } else if (qcPSB != null) {
+      return qcPSB;
     }
 
     return statementInfo;

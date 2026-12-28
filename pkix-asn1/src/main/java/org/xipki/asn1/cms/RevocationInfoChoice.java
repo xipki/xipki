@@ -3,7 +3,7 @@
 
 package org.xipki.asn1.cms;
 
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.asn1.AbstractAsn1Collection;
 import org.xipki.codec.asn1.AbstractSet0;
 import org.xipki.codec.asn1.Asn1Encodable;
@@ -11,8 +11,8 @@ import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Set;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.util.List;
 
@@ -65,7 +65,7 @@ public class RevocationInfoChoice extends Asn1Encodable {
 
   }
 
-  private final CertificateList crl;
+  private final X509CertificateList crl;
 
   private final OtherRevocationInfoFormat other;
 
@@ -75,7 +75,7 @@ public class RevocationInfoChoice extends Asn1Encodable {
     OtherRevocationInfoFormat other = null;
 
     if (asn1 instanceof Asn1Sequence) {
-      return ofCrl(CertificateList.fromAsn1((Asn1Sequence) asn1));
+      return ofCrl(X509CertificateList.fromAsn1((Asn1Sequence) asn1));
     } else if (asn1 instanceof Asn1TaggedObject) {
       Asn1TaggedObject t = (Asn1TaggedObject) asn1;
       int tagNo = t.getTagNo();
@@ -87,12 +87,12 @@ public class RevocationInfoChoice extends Asn1Encodable {
     throw new CodecException("invalid asn1 element");
   }
 
-  private RevocationInfoChoice(CertificateList crl, OtherRevocationInfoFormat other) {
+  private RevocationInfoChoice(X509CertificateList crl, OtherRevocationInfoFormat other) {
     this.crl = crl;
     this.other = other;
   }
 
-  public static RevocationInfoChoice ofCrl(CertificateList crl) {
+  public static RevocationInfoChoice ofCrl(X509CertificateList crl) {
     return new RevocationInfoChoice(Args.notNull(crl, "crl"), null);
   }
 
@@ -104,7 +104,7 @@ public class RevocationInfoChoice extends Asn1Encodable {
     return other != null;
   }
 
-  public CertificateList getCrl() {
+  public X509CertificateList getCrl() {
     return crl;
   }
 

@@ -4,11 +4,11 @@
 package org.xipki.c509.name;
 
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncodable;
 import org.xipki.codec.cbor.CborEncoder;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ToStringUtil;
 
 import java.math.BigInteger;

@@ -4,8 +4,8 @@
 package org.xipki.util.http;
 
 import org.xipki.codec.util.StringUtil;
-import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.conf.FileOrBinary;
+import org.xipki.util.misc.CollectionUtil;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;

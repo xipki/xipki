@@ -7,9 +7,9 @@ import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
-import org.xipki.c509.sign.C509Signed;
 import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.c509.sign.C509Signed;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.c509.SignatureValue;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.exception.CodecException;
@@ -70,7 +70,7 @@ public final class C509Certificate extends C509Signed<C509TBSCertificate> {
     return body.type();
   }
 
-  public C509SubjectPublicKey subjectPublicKey() {
+  public C509SubjectPublicKeyInfo subjectPublicKey() {
     return body.subjectPublicKey();
   }
 

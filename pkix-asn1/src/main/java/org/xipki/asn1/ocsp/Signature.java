@@ -3,15 +3,15 @@
 
 package org.xipki.asn1.ocsp;
 
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1BitString;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 
 /**
  * Produce an object suitable for an ASN1OutputStream.
@@ -28,14 +28,14 @@ public class Signature extends Asn1Encodable {
 
   private final AlgorithmIdentifier signatureAlgorithm;
   private final Asn1BitString signature;
-  private final Certificate.Seq0 certs;
+  private final X509Certificate.Seq0 certs;
 
   public Signature(AlgorithmIdentifier signatureAlgorithm, Asn1BitString signature) {
     this(signatureAlgorithm, signature, null);
   }
 
   public Signature(AlgorithmIdentifier signatureAlgorithm,
-                   Asn1BitString signature, Certificate.Seq0 certs) {
+                   Asn1BitString signature, X509Certificate.Seq0 certs) {
     this.signatureAlgorithm = Args.notNull(signatureAlgorithm, "signatureAlgorithm");
     this.signature = Args.notNull(signature, "signature");
     this.certs = certs;
@@ -45,8 +45,8 @@ public class Signature extends Asn1Encodable {
     int size = Args.sequenceSizeRange(seq, "seq", 2, 3);
     AlgorithmIdentifier signatureAlgorithm = AlgorithmIdentifier.fromAsn1(seq.getSequenceAt(0));
     Asn1BitString signature = seq.getBitStringAt(1);
-    Certificate.Seq0 certs = (size == 2) ? null
-        : Certificate.Seq0.fromAsn1(seq.getTaggedAt(2, 0).getExplicitSequenceBase());
+    X509Certificate.Seq0 certs = (size == 2) ? null
+        : X509Certificate.Seq0.fromAsn1(seq.getTaggedAt(2, 0).getExplicitSequenceBase());
     return new Signature(signatureAlgorithm, signature, certs);
   }
 
@@ -58,7 +58,7 @@ public class Signature extends Asn1Encodable {
     return signature;
   }
 
-  public Certificate.Seq0 getCerts() {
+  public X509Certificate.Seq0 getCerts() {
     return certs;
   }
 

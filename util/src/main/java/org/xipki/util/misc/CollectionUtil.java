@@ -39,10 +39,6 @@ public class CollectionUtil {
     return col != null && !col.isEmpty();
   }
 
-  public static boolean isNotEmpty(Object[] arrays) {
-    return arrays != null && arrays.length > 0;
-  }
-
   public static boolean isNotEmpty(Map<?, ?> map) {
     return map != null && !map.isEmpty();
   }
@@ -57,10 +53,6 @@ public class CollectionUtil {
       upperList.add(s.toLowerCase());
     }
     return upperList;
-  }
-
-  public static <T> Set<T> unmodifiableSet(Set<? extends T> set) {
-    return (set == null) ? Collections.emptySet() : Collections.unmodifiableSet(set);
   }
 
   public static <T> List<T> unmodifiableList(List<? extends T> list) {
@@ -78,16 +70,6 @@ public class CollectionUtil {
       return Collections.emptySet();
     }
     return new HashSet<>(Arrays.asList(list));
-  }
-
-  public static <T extends Comparable<? super T>> List<T> sort(Collection<T> col) {
-    if (col == null) {
-      return null;
-    } else {
-      List<T> list = new ArrayList<>(col);
-      Collections.sort(list);
-      return list;
-    }
   }
 
 }

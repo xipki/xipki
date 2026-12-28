@@ -3,12 +3,14 @@
 
 package org.xipki.pkix.sign;
 
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
 import org.xipki.codec.Hex;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.BytesSignatureValue;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.SignatureValue;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.NopOutputStream;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
 
 import java.io.OutputStream;
 import java.security.SignatureException;
@@ -55,6 +57,11 @@ public class UnsignedSigner implements Signer {
       @Override
       public byte[] atomicX509Sign(byte[] toBeSignData) throws SignatureException {
         return new byte[0];
+      }
+
+      @Override
+      public SignatureValue atomicC509Sign(byte[] toBeSignData) throws SignatureException {
+        return new BytesSignatureValue(new byte[0]);
       }
 
     };

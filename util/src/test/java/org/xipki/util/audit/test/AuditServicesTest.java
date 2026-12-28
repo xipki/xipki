@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -150,6 +152,48 @@ public class AuditServicesTest {
       }
     }
     Assert.assertEquals(300, allLines(dir).size());
+  }
+
+  /** No entry is lost or damaged if several threads log while the log files are rotated. */
+  @Test(timeout = 60000)
+  public void embedServiceConcurrentEvents() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-embed-audit-");
+    EmbedAuditService service = new EmbedAuditService();
+    service.init(new ConfPairs(EmbedAuditService.KEY_FILE, dir.resolve("audit.log").toString())
+        .putPair(EmbedAuditService.KEY_SIZE, "1mb"), null);
+
+    int numThreads = 8;
+    int numEvents = 250;
+    String padding = "x".repeat(5000);
+    Thread[] threads = new Thread[numThreads];
+    Set<String> expected = new TreeSet<>();
+    for (int i = 0; i < numThreads; i++) {
+      String prefix = "<" + i + "-";
+      for (int j = 0; j < numEvents; j++) {
+        expected.add(prefix + j + ">" + padding + "<end>");
+      }
+      threads[i] = new Thread(() -> {
+        for (int j = 0; j < numEvents; j++) {
+          service.logEvent(event(prefix + j + ">" + padding + "<end>"));
+        }
+      });
+    }
+    for (Thread thread : threads) {
+      thread.start();
+    }
+    for (Thread thread : threads) {
+      thread.join();
+    }
+    service.close();
+
+    try (Stream<Path> files = Files.list(dir)) {
+      Assert.assertTrue("rotated files", files.count() > 5);
+    }
+    List<String> lines = allLines(dir);
+    Assert.assertEquals(numThreads * numEvents, lines.size());
+    Set<String> actual = lines.stream()
+        .map(l -> l.substring(Math.max(0, l.indexOf('<')))).collect(Collectors.toSet());
+    Assert.assertTrue("entries", expected.equals(actual));
   }
 
   @Test

@@ -4,11 +4,11 @@
 package org.xipki.c509.name;
 
 import org.xipki.c509.registry.ConstRDNAttributeType;
-import org.xipki.codec.cbor.CborEncodable;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.cbor.CborDecoder;
+import org.xipki.codec.cbor.CborEncodable;
 import org.xipki.codec.cbor.CborEncoder;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ToStringUtil;
 
 import java.util.Objects;
@@ -35,12 +35,18 @@ public class C509RdnAttribute extends CborEncodable {
   private final SpecialText attributeValue;
 
   public C509RdnAttribute(long attributeType, String attributeValue) {
-    this(attributeType, SpecialText.ofText(attributeValue));
+    this(attributeType, attributeType == ConstRDNAttributeType.trustAnchorID
+        ? SpecialText.ofBytes(TrustAnchorIdValue.ofText(
+            Args.notBlank(attributeValue, "attributeValue").trim()).getOctets())
+        : SpecialText.ofText(attributeValue));
   }
 
   public C509RdnAttribute(long attributeType, SpecialText attributeValue) {
     this.attributeType = Args.notNegative(attributeType, "attributeType");
     this.attributeValue = Args.notNull(attributeValue, "attributeValue");
+    if (attributeType == ConstRDNAttributeType.trustAnchorID) {
+      TrustAnchorIdValue.ofOctets(attributeValue.bytes()); // must be ~pen
+    }
   }
 
   public long attributeType() {
@@ -63,13 +69,22 @@ public class C509RdnAttribute extends CborEncodable {
     return ret * 31 + attributeValue.hashCode();
   }
 
+  /**
+   * Returns the value as text, for trustAnchorID the dotted decimal form, e.g. {@code 32473.1}.
+   */
   public String attributeValueAsText() {
-    return attributeValue.asText();
+    return attributeType == ConstRDNAttributeType.trustAnchorID
+        ? TrustAnchorIdValue.ofOctets(attributeValue.bytes()).getId() : attributeValue.asText();
   }
 
   public static C509RdnAttribute read(CborDecoder decoder) throws CodecException {
     long attributeType = decoder.readLong();
-    return new C509RdnAttribute(attributeType, SpecialText.read(decoder));
+    SpecialText value = SpecialText.read(decoder);
+    try {
+      return new C509RdnAttribute(attributeType, value);
+    } catch (IllegalArgumentException ex) {
+      throw new CodecException("invalid RDNAttribute: " + ex.getMessage(), ex);
+    }
   }
 
   @Override

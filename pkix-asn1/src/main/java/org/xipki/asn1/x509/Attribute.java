@@ -13,10 +13,10 @@ import org.xipki.asn1.tcg.TCGSpecificationVersion;
 import org.xipki.asn1.tcg.Traits;
 import org.xipki.asn1.x500.DirectoryString;
 import org.xipki.codec.asn1.*;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.TcgOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.TcgOIDs;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -341,6 +341,11 @@ public class Attribute extends Asn1Encodable {
    * jurisdictionOfIncorporationCountryName. PrintableSting SIZE(2)
    */
   private Asn1PrintableString jurIncorporationCountry;
+
+  /**
+   * trustAnchorID. RELATIVE-OID
+   */
+  private Asn1RelativeOid trustAnchorID;
   // ------ END DN -----
 
   /**
@@ -933,6 +938,13 @@ public class Attribute extends Asn1Encodable {
     Args.notNull(value, "value");
     Attribute r = create2(AttributeOIDs.jurIncorporationCountry, value);
     r.jurIncorporationCountry = value;
+    return r;
+  }
+
+  public static Attribute ofTrustAnchorID(Asn1RelativeOid value) {
+    Args.notNull(value, "value");
+    Attribute r = create2(AttributeOIDs.trustAnchorID, value);
+    r.trustAnchorID = value;
     return r;
   }
 
@@ -1565,6 +1577,10 @@ public class Attribute extends Asn1Encodable {
     return jurIncorporationCountry;
   }
 
+  public Asn1RelativeOid getTrustAnchorID() {
+    return trustAnchorID;
+  }
+
   public DirectoryString getUnstructuredName() {
     return unstructuredName;
   }
@@ -1728,6 +1744,8 @@ public class Attribute extends Asn1Encodable {
       jurIncorporationState = DirectoryString.fromAsn1(getFirstAttrValue());
     } else if (id.equals(AttributeOIDs.jurIncorporationCountry.getId())) {
       jurIncorporationCountry = getFirstAttrValue().asPrintableString();
+    } else if (id.equals(AttributeOIDs.trustAnchorID.getId())) {
+      trustAnchorID = getFirstAttrValue().asRelativeOid();
     } else if (id.equals(AttributeOIDs.unstructuredName.getId())) {
       unstructuredName = DirectoryString.fromAsn1(getFirstAttrValue());
     } else if (id.equals(AttributeOIDs.unstructuredAddress.getId())) {
@@ -1831,6 +1849,7 @@ public class Attribute extends Asn1Encodable {
         : jurIncorporationLocality != null ? jurIncorporationLocality
         : jurIncorporationState != null ? jurIncorporationState
         : jurIncorporationCountry != null ? jurIncorporationCountry
+        : trustAnchorID != null ? trustAnchorID
         : unstructuredName != null ? unstructuredName
         : unstructuredAddress != null ? unstructuredAddress
         : changeSubjectName != null ? changeSubjectName

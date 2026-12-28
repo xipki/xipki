@@ -7,8 +7,8 @@ import org.xipki.asn1.cms.IssuerAndSerialNumber;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 /**
  * RFC 9883:
@@ -31,9 +31,9 @@ public class PrivateKeyPossessionStatement extends Asn1Encodable {
 
   private final IssuerAndSerialNumber signer;
 
-  private final Certificate cert;
+  private final X509Certificate cert;
 
-  public PrivateKeyPossessionStatement(IssuerAndSerialNumber signer, Certificate cert) {
+  public PrivateKeyPossessionStatement(IssuerAndSerialNumber signer, X509Certificate cert) {
     this.signer = Args.notNull(signer, "signer");
     this.cert = cert;
   }
@@ -41,7 +41,7 @@ public class PrivateKeyPossessionStatement extends Asn1Encodable {
   public static PrivateKeyPossessionStatement fromAsn1(Asn1Sequence seq) throws CodecException {
     int size = Args.sequenceSizeRange(seq, "seq", 1, 2);
     IssuerAndSerialNumber signer = IssuerAndSerialNumber.fromAsn1(seq.getSequenceAt(0));
-    Certificate cert = size == 1 ? null : Certificate.fromAsn1(seq.getSequenceAt(1));
+    X509Certificate cert = size == 1 ? null : X509Certificate.fromAsn1(seq.getSequenceAt(1));
     return new PrivateKeyPossessionStatement(signer, cert);
   }
 
@@ -53,7 +53,7 @@ public class PrivateKeyPossessionStatement extends Asn1Encodable {
     return signer;
   }
 
-  public Certificate getCert() {
+  public X509Certificate getCert() {
     return cert;
   }
 

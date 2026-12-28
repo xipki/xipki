@@ -8,9 +8,9 @@ import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
 import org.xipki.c509.ext.C509KeyUsage;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.name.C509NameVariant;
 import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.c509.name.C509Name;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.codec.util.Args;
 
@@ -55,7 +55,7 @@ public final class C509CRLBuilder {
     this.crlNumber = crlNumber;
     this.authority = Args.notNull(authority, "authority");
     this.thisUpdate = Args.notNull(thisUpdate, "thisUpdate");
-    this.nextUpdate = nextUpdate;
+    this.nextUpdate = Args.notNull(nextUpdate, "nextUpdate");
     if (!authority.extensions().hasKeyUsage(C509KeyUsage.CRL_SIGN)) {
       throw new IllegalArgumentException("the authority certificate lacks key usage cRLSign");
     }

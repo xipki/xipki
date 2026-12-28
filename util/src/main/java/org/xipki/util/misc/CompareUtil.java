@@ -24,18 +24,4 @@ public class CompareUtil {
     return Objects.deepEquals(a, b);
   }
 
-  public static boolean contains(int[] array, int value) {
-    for (int v : array) {
-      if (v == value) return true;
-    }
-    return false;
-  }
-
-  public static boolean contains(long[] array, long value) {
-    for (long v : array) {
-      if (v == value) return true;
-    }
-    return false;
-  }
-
 }

@@ -22,7 +22,7 @@ import org.junit.Test;
 import org.xipki.asn1.cms.Attributes;
 import org.xipki.asn1.cms.CMSAlgorithmProtection;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.x509.AlgorithmIdentifier;
@@ -40,7 +40,6 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Collections;
 import java.util.Date;
@@ -64,17 +63,17 @@ public class CmsSignedDataTest {
 
   private static KeyPair ecKey;
 
-  private static X509Certificate ecJceCert;
+  private static java.security.cert.X509Certificate ecJceCert;
 
-  private static Certificate ecCert;
+  private static X509Certificate ecCert;
 
   private static KeyPair rsaKey;
 
-  private static Certificate rsaCert;
+  private static X509Certificate rsaCert;
 
   private static KeyPair edKey;
 
-  private static Certificate edCert;
+  private static X509Certificate edCert;
 
   @BeforeClass
   public static void init() throws Exception {
@@ -82,15 +81,15 @@ public class CmsSignedDataTest {
     ecGen.initialize(new ECGenParameterSpec("secp256r1"));
     ecKey = ecGen.generateKeyPair();
     ecJceCert = selfSigned("CN=ec", ecKey, "SHA256withECDSA");
-    ecCert = Certificate.fromEncoded(ecJceCert.getEncoded());
+    ecCert = X509Certificate.fromEncoded(ecJceCert.getEncoded());
 
     KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
     rsaGen.initialize(2048);
     rsaKey = rsaGen.generateKeyPair();
-    rsaCert = Certificate.fromEncoded(selfSigned("CN=rsa", rsaKey, "SHA256withRSA").getEncoded());
+    rsaCert = X509Certificate.fromEncoded(selfSigned("CN=rsa", rsaKey, "SHA256withRSA").getEncoded());
 
     edKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-    edCert = Certificate.fromEncoded(selfSigned("CN=ed", edKey, "Ed25519").getEncoded());
+    edCert = X509Certificate.fromEncoded(selfSigned("CN=ed", edKey, "Ed25519").getEncoded());
   }
 
   @Test
@@ -103,7 +102,7 @@ public class CmsSignedDataTest {
     for (Object[] c : cases) {
       SignAlgo algo = (SignAlgo) c[0];
       KeyPair kp = (KeyPair) c[1];
-      Certificate cert = (Certificate) c[2];
+      X509Certificate cert = (X509Certificate) c[2];
 
       CmsSignedData sd = new CmsSignedData.Builder()
           .setContent(ID_DATA, CONTENT, true)
@@ -260,8 +259,8 @@ public class CmsSignedDataTest {
     Assert.assertEquals("hello cms\n", new String(sd.getContent(), StandardCharsets.UTF_8));
 
     CmsSigner signer = sd.getSigners().get(0);
-    Certificate signerCert = null;
-    for (Certificate c : sd.getCertificates()) {
+    X509Certificate signerCert = null;
+    for (X509Certificate c : sd.getCertificates()) {
       if (signer.matches(c)) {
         signerCert = c;
       }
@@ -299,7 +298,7 @@ public class CmsSignedDataTest {
         .setProvider(new BouncyCastleProvider()).build(kp.getPublic()));
   }
 
-  private static X509Certificate selfSigned(String subject, KeyPair keyPair, String sigAlg)
+  private static java.security.cert.X509Certificate selfSigned(String subject, KeyPair keyPair, String sigAlg)
       throws Exception {
     org.bouncycastle.asn1.x500.X500Name name = new org.bouncycastle.asn1.x500.X500Name(subject);
     Date notBefore = new Date(System.currentTimeMillis() - 60_000);

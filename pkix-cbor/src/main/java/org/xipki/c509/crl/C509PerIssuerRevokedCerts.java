@@ -8,6 +8,7 @@ import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.name.C509NameVariant;
+import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
@@ -87,6 +88,9 @@ public final class C509PerIssuerRevokedCerts extends C509CborItem {
 
   private final C509RevokedCertsControl layout;
 
+  private static final String IDP_NOT_ALLOWED =
+      "issuingDistributionPoint is not allowed in the per-issuer extensions";
+
   private final C509Extensions extensions;
 
   private final byte[] revoked;
@@ -105,6 +109,9 @@ public final class C509PerIssuerRevokedCerts extends C509CborItem {
       C509Extensions extensions, byte[] revoked, byte[] removed) {
     this.issuer = issuer;
     this.extensions = extensions == null ? C509Extensions.EMPTY : extensions;
+    if (this.extensions.get(ConstExtensionId.issuingDistributionPoint) != null) {
+      throw new IllegalArgumentException(IDP_NOT_ALLOWED);
+    }
     this.revoked = C509Cbor.emptyToNull(revoked);
     this.removed = C509Cbor.emptyToNull(removed);
     if (this.revoked == null && this.removed == null) {
@@ -191,6 +198,9 @@ public final class C509PerIssuerRevokedCerts extends C509CborItem {
     C509NameVariant issuer = C509Cbor.orNull(in, C509NameVariant::read);
     C509RevokedCertsControl layout = C509Cbor.orNull(in, C509RevokedCertsControl::read);
     C509Extensions extensions = C509Extensions.read(in);
+    if (extensions.get(ConstExtensionId.issuingDistributionPoint) != null) {
+      throw new CodecException(IDP_NOT_ALLOWED);
+    }
     byte[] revoked = C509Cbor.readBytesOrNull(in);
     return new C509PerIssuerRevokedCerts(issuer, layout, extensions, revoked,
         C509Cbor.readBytesOrNull(in));

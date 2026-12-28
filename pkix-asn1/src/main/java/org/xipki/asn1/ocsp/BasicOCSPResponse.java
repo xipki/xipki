@@ -3,7 +3,7 @@
 
 package org.xipki.asn1.ocsp;
 
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.codec.asn1.Asn1BitString;
 import org.xipki.codec.asn1.Asn1Encodable;
@@ -11,12 +11,12 @@ import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.crypto.ContentVerifierFactory;
-import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.crypto.ContentVerifier;
-import org.xipki.codec.util.Args;
+import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 
 import java.security.SignatureException;
 import java.time.Instant;
@@ -38,10 +38,10 @@ public class BasicOCSPResponse extends Asn1Encodable {
   private final ResponseData tbsResponseData;
   private final AlgorithmIdentifier signatureAlgorithm;
   private final Asn1BitString signature;
-  private final Certificate.Seq0 certs;
+  private final X509Certificate.Seq0 certs;
 
   public BasicOCSPResponse(ResponseData tbsResponseData, AlgorithmIdentifier signatureAlgorithm,
-                           Asn1BitString signature, Certificate.Seq0 certs) {
+                           Asn1BitString signature, X509Certificate.Seq0 certs) {
     this.tbsResponseData = Args.notNull(tbsResponseData, "tbsResponseData");
     this.signatureAlgorithm = Args.notNull(signatureAlgorithm, "signatureAlgorithm");
     this.signature = Args.notNull(signature, "signature");
@@ -57,8 +57,8 @@ public class BasicOCSPResponse extends Asn1Encodable {
     ResponseData tbsResponseData = ResponseData.fromAsn1(seq.getSequenceAt(0));
     AlgorithmIdentifier signatureAlgorithm = AlgorithmIdentifier.fromAsn1(seq.getSequenceAt(1));
     Asn1BitString signature = seq.getBitStringAt(2);
-    Certificate.Seq0 certs = (size == 3) ? null
-        : Certificate.Seq0.fromAsn1(seq.getTaggedAt(3, 0).getExplicitSequenceBase());
+    X509Certificate.Seq0 certs = (size == 3) ? null
+        : X509Certificate.Seq0.fromAsn1(seq.getTaggedAt(3, 0).getExplicitSequenceBase());
     return new BasicOCSPResponse(tbsResponseData, signatureAlgorithm, signature, certs);
   }
 
@@ -74,7 +74,7 @@ public class BasicOCSPResponse extends Asn1Encodable {
     return signature;
   }
 
-  public Certificate.Seq0 getCerts() {
+  public X509Certificate.Seq0 getCerts() {
     return certs;
   }
 

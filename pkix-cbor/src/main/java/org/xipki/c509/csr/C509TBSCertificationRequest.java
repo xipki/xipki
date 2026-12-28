@@ -6,11 +6,10 @@ package org.xipki.c509.csr;
 import org.xipki.c509.attr.C509Attribute;
 import org.xipki.c509.attr.C509Attributes;
 import org.xipki.c509.base.C509TextTree;
-import org.xipki.c509.ext.C509Extension;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstRegistry;
 import org.xipki.c509.sign.C509SignedBody;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
@@ -35,13 +34,13 @@ public final class C509TBSCertificationRequest extends C509SignedBody {
 
   private final C509Name subject;
 
-  private final C509SubjectPublicKey subjectPublicKey;
+  private final C509SubjectPublicKeyInfo subjectPublicKey;
 
   private final C509Attributes attributes;
 
   public C509TBSCertificationRequest(
       int type, int signatureAlgorithm, C509Name subject,
-      C509SubjectPublicKey subjectPublicKey, C509Attributes attributes) {
+      C509SubjectPublicKeyInfo subjectPublicKey, C509Attributes attributes) {
     if (type != TYPE_NATIVE && type != TYPE_RECODED_X509) {
       throw new IllegalArgumentException("invalid request type " + type);
     }
@@ -65,7 +64,7 @@ public final class C509TBSCertificationRequest extends C509SignedBody {
     return subject;
   }
 
-  public C509SubjectPublicKey subjectPublicKey() {
+  public C509SubjectPublicKeyInfo subjectPublicKey() {
     return subjectPublicKey;
   }
 
@@ -90,7 +89,7 @@ public final class C509TBSCertificationRequest extends C509SignedBody {
     int type = in.readInt();
     int sigAlg = in.readInt();
     C509Name subject = C509Name.read(in);
-    C509SubjectPublicKey key = C509SubjectPublicKey.read(in);
+    C509SubjectPublicKeyInfo key = C509SubjectPublicKeyInfo.readInnerStruct(in);
     return new C509TBSCertificationRequest(type, sigAlg, subject, key, C509Attributes.read(in));
   }
 
@@ -99,7 +98,7 @@ public final class C509TBSCertificationRequest extends C509SignedBody {
     out.writeLong(type);
     out.writeInt(signatureAlgorithm);
     subject.encode(out);
-    subjectPublicKey.encode(out);
+    subjectPublicKey.encodeInnerStruct(out);
     attributes.encode(out);
   }
 

@@ -4,7 +4,7 @@
 package org.xipki.c509.registry;
 
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
+import org.xipki.codec.x509.OIDs;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -69,23 +69,23 @@ public final class ConstExtendedKeyUsage {
   private static final Map<Asn1Oid, Long> oidToCode = new HashMap<>();
 
   static {
-    oid(anyExtendedKeyUsage, KeyPurposeOIDs.anyExtendedKeyUsage);
-    oid(serverAuth,          KeyPurposeOIDs.id_kp_serverAuth);
-    oid(clientAuth,          KeyPurposeOIDs.id_kp_clientAuth);
-    oid(codeSigning,         KeyPurposeOIDs.id_kp_codeSigning);
-    oid(emailProtection,     KeyPurposeOIDs.id_kp_emailProtection);
-    oid(timeStamping,        KeyPurposeOIDs.id_kp_timeStamping);
-    oid(OCSPSigning,         KeyPurposeOIDs.id_kp_OCSPSigning);
-    oid(pkinit_KPClientAuth, KeyPurposeOIDs.id_kp_kerberosClientAuthentication);
-    oid(pkinit_KPKdc,        KeyPurposeOIDs.id_kp_kerberosKdc);
-    oid(secureShellClient,   KeyPurposeOIDs.id_kp_sshClient);
-    oid(secureShellServer,   KeyPurposeOIDs.id_kp_sshServer);
-    oid(bundleSecurity,      KeyPurposeOIDs.id_kp_bundleSecurity);
-    oid(cmcCA,               KeyPurposeOIDs.id_kp_cmcCA);
-    oid(cmcRA,               KeyPurposeOIDs.id_kp_cmcRA);
-    oid(cmcArchive,          KeyPurposeOIDs.id_kp_cmcArchive);
-    oid(cmKGA,               KeyPurposeOIDs.id_kp_cmKGA);
-    oid(wisun_fan_device,    KeyPurposeOIDs.id_kp_wisun_fan_device);
+    oid(anyExtendedKeyUsage, OIDs.anyExtendedKeyUsage);
+    oid(serverAuth,          OIDs.id_kp_serverAuth);
+    oid(clientAuth,          OIDs.id_kp_clientAuth);
+    oid(codeSigning,         OIDs.id_kp_codeSigning);
+    oid(emailProtection,     OIDs.id_kp_emailProtection);
+    oid(timeStamping,        OIDs.id_kp_timeStamping);
+    oid(OCSPSigning,         OIDs.id_kp_OCSPSigning);
+    oid(pkinit_KPClientAuth, OIDs.id_kp_kerberosClientAuthentication);
+    oid(pkinit_KPKdc,        OIDs.id_kp_kerberosKdc);
+    oid(secureShellClient,   OIDs.id_kp_sshClient);
+    oid(secureShellServer,   OIDs.id_kp_sshServer);
+    oid(bundleSecurity,      OIDs.id_kp_bundleSecurity);
+    oid(cmcCA,               OIDs.id_kp_cmcCA);
+    oid(cmcRA,               OIDs.id_kp_cmcRA);
+    oid(cmcArchive,          OIDs.id_kp_cmcArchive);
+    oid(cmKGA,               OIDs.id_kp_cmKGA);
+    oid(wisun_fan_device,    OIDs.id_kp_wisun_fan_device);
   }
 
   private ConstExtendedKeyUsage() {

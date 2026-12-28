@@ -6,22 +6,22 @@ package org.xipki.c509.test;
 import org.junit.Assert;
 import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
-import org.xipki.c509.cert.C509AkiMode;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.cert.C509CertificateBuilder;
+import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.c509.csr.C509CertificationRequestBuilder;
 import org.xipki.c509.ext.C509BasicConstraints;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509KeyUsage;
 import org.xipki.c509.ext.C509SubjectKeyIdentifier;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.c509.csr.C509CertificationRequest;
-import org.xipki.c509.csr.C509CertificationRequestBuilder;
 import org.xipki.c509.sign.C509Signed;
 import org.xipki.codec.c509.C509KeyPair;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
 
 import java.math.BigInteger;
 import java.security.MessageDigest;
@@ -76,7 +76,7 @@ final class Fixtures {
    */
   static C509Certificate issue(
       C509KeyPair issuerKey, C509Certificate issuerCert, C509Name subject,
-      C509SubjectPublicKey publicKey, Instant notAfter,
+      C509SubjectPublicKeyInfo publicKey, Instant notAfter,
       Consumer<C509CertificateBuilder> tune) throws Exception {
     int sigAlg = TestKeys.signatureAlgorithmFor(issuerKey.subjectPublicKey().algorithm());
     return issue(sigAlg, issuerKey, issuerCert, subject, publicKey, notAfter, tune);
@@ -87,14 +87,15 @@ final class Fixtures {
    */
   static C509Certificate issue(
       int sigAlg, C509KeyPair issuerKey, C509Certificate issuerCert,
-      C509Name subject, C509SubjectPublicKey publicKey, Instant notAfter,
+      C509Name subject, C509SubjectPublicKeyInfo publicKey, Instant notAfter,
       Consumer<C509CertificateBuilder> tune) throws Exception {
     Instant now = Instant.now();
     C509CertificateBuilder b = C509CertificateBuilder.of(subject, publicKey)
         .serialNumber(issuerCert == null ? BigInteger.ONE : new BigInteger(20 * 8, RANDOM))
         .validity(now, notAfter != null ? notAfter : now.plus(Duration.ofDays(365)))
         .issuedBy(issuerCert)
-        .akiMode(issuerCert == null ? C509AkiMode.NONE : C509AkiMode.KEY_ID)
+        .akiMode(issuerCert == null ? AuthorityKeyIdentifierMode.NONE
+            : AuthorityKeyIdentifierMode.KEY_ID)
         .extension(C509Extension.nonCritical(ConstExtensionId.subjectKeyIdentifier,
             new C509SubjectKeyIdentifier(sha256Prefix(publicKey.getEncoded(), 20))));
     if (tune != null) {

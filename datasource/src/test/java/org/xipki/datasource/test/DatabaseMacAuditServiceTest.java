@@ -119,7 +119,7 @@ public class DatabaseMacAuditServiceTest {
   @Test
   public void deletedIntegrityDetected() throws Exception {
     log(conf(), "a");
-    sql("UPDATE INTEGRITY SET TEXT='' WHERE SHARD_ID=0");
+    sql("UPDATE INTEGRITY SET TEXT='' WHERE ID=0");
     assertRestartFails("integrity text deleted", conf());
   }
 
@@ -127,7 +127,7 @@ public class DatabaseMacAuditServiceTest {
   @Test
   public void deletedIntegrityRowDetected() throws Exception {
     log(conf(), "a");
-    sql("DELETE FROM INTEGRITY WHERE SHARD_ID=0");
+    sql("DELETE FROM INTEGRITY WHERE ID=0");
     assertRestartFails("integrity row deleted", conf());
   }
 

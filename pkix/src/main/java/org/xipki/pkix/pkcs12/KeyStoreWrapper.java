@@ -3,8 +3,8 @@
 
 package org.xipki.pkix.pkcs12;
 
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
 
 import java.security.KeyStore;
 

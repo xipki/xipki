@@ -3,10 +3,10 @@
 
 package org.xipki.pkix.cert;
 
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonMap;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.util.misc.CompareUtil;

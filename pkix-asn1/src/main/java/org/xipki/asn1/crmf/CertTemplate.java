@@ -12,10 +12,10 @@ import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
 import org.xipki.codec.asn1.Asn1Util;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
 
 import java.math.BigInteger;
 import java.util.ArrayList;

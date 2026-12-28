@@ -6,22 +6,13 @@ package test;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.stir.JWTClaimConstraints;
 import org.xipki.asn1.stir.JWTClaimNames;
 import org.xipki.asn1.stir.JWTClaimPermittedValues;
 import org.xipki.asn1.stir.JWTClaimPermittedValuesList;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.AuthorityKeyIdentifier;
-import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.CertificateList;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.Extensions;
-import org.xipki.asn1.x509.GeneralName;
-import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.asn1.x509.KeyUsage;
+import org.xipki.asn1.x509.*;
 import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Oid;
@@ -30,7 +21,7 @@ import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
@@ -80,7 +71,7 @@ public class Asn1BuildersTest {
 
   @Test
   public void testCrlWithoutEntriesAndExtensions() throws Exception {
-    CertificateList crl = new CertificateList.V2CRLBuilder(NAME, TIME).build(new EcSigner());
+    X509CertificateList crl = new X509CertificateList.V2CRLBuilder(NAME, TIME).build(new EcSigner());
 
     // TBSCertList ::= SEQUENCE { version v2, signature, issuer, thisUpdate UTCTime }
     // revokedCertificates, nextUpdate and crlExtensions are absent
@@ -88,7 +79,7 @@ public class Asn1BuildersTest {
         + "300c310a300806035504030c0161" + "170d3330303130313030303030305a",
         Hex.encode(crl.getTBSCertList().getEncoded()));
 
-    CertificateList decoded = assertSignedCrl(crl);
+    X509CertificateList decoded = assertSignedCrl(crl);
     Assert.assertTrue("no entries", decoded.getRevokedCertificates().isEmpty());
     Assert.assertNull("nextUpdate", decoded.getNextUpdate());
     Assert.assertNull("extensions", decoded.getExtensions());
@@ -99,7 +90,7 @@ public class Asn1BuildersTest {
     Instant invalidityDate = TIME.minusSeconds(3600);
     Instant nextUpdate = TIME.plusSeconds(86400);
 
-    CertificateList.V2CRLBuilder builder = new CertificateList.V2CRLBuilder(NAME, TIME)
+    X509CertificateList.V2CRLBuilder builder = new X509CertificateList.V2CRLBuilder(NAME, TIME)
         .setNextUpdate(nextUpdate)
         // unspecified: no reasonCode extension (RFC 5280, section 5.3.1)
         .addCRLEntry(BigInteger.ONE, TIME, CRLReason.unspecified)
@@ -117,7 +108,7 @@ public class Asn1BuildersTest {
         () -> builder.addExtension(Extension.ofCRLNumber(false, 6)));
     builder.replaceExtension(Extension.ofCRLNumber(false, 7));
 
-    CertificateList decoded = assertSignedCrl(builder.build(new EcSigner()));
+    X509CertificateList decoded = assertSignedCrl(builder.build(new EcSigner()));
     Assert.assertEquals("version v2", 1, decoded.getVersion().intValueExact());
     Assert.assertEquals("nextUpdate", nextUpdate, decoded.getNextUpdate().time());
     Assert.assertEquals("cRLNumber", BigInteger.valueOf(7), decoded.getExtensions()
@@ -150,7 +141,7 @@ public class Asn1BuildersTest {
         CRLReason.certificateHold, CRLReason.removeFromCRL, CRLReason.privilegeWithdrawn,
         CRLReason.aACompromise};
 
-    CertificateList.V2CRLBuilder builder = new CertificateList.V2CRLBuilder(NAME, TIME);
+    X509CertificateList.V2CRLBuilder builder = new X509CertificateList.V2CRLBuilder(NAME, TIME);
     for (int i = 0; i < reasons.length; i++) {
       builder.addCRLEntry(BigInteger.valueOf(i + 1), TIME, reasons[i]);
     }
@@ -169,7 +160,7 @@ public class Asn1BuildersTest {
   public void testCsrBuilder() throws Exception {
     SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromPublicKey(keyPair.getPublic());
 
-    CertificationRequest.CsrBuilder builder = new CertificationRequest.CsrBuilder(NAME, spki)
+    X509CertificationRequest.CsrBuilder builder = new X509CertificationRequest.CsrBuilder(NAME, spki)
         .setAttribute(Attribute.ofChallengePassword("pwd"))
         .setAttribute(Attribute.ofExtensionRequest(new Extensions(
             Extension.ofKeyUsage(true, KeyUsage.digitalSignature),
@@ -179,9 +170,9 @@ public class Asn1BuildersTest {
     Assert.assertThrows(Exception.class,
         () -> builder.setAttribute(Attribute.ofChallengePassword("pwd2")));
 
-    CertificationRequest csr = builder.build(new EcSigner());
+    X509CertificationRequest csr = builder.build(new EcSigner());
     byte[] encoded = csr.getEncoded();
-    CertificationRequest decoded = CertificationRequest.fromEncoded(encoded);
+    X509CertificationRequest decoded = X509CertificationRequest.fromEncoded(encoded);
     Assert.assertArrayEquals("re-encoded", encoded, decoded.getEncoded());
     ToStringAssert.assertPrintable("CSR", decoded);
 
@@ -204,14 +195,14 @@ public class Asn1BuildersTest {
   @Test
   public void testCsrWithoutAttributes() throws Exception {
     SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.fromPublicKey(keyPair.getPublic());
-    CertificationRequest csr = new CertificationRequest.CsrBuilder(NAME, spki)
+    X509CertificationRequest csr = new X509CertificationRequest.CsrBuilder(NAME, spki)
         .build(new EcSigner());
 
     // attributes [0] IMPLICIT SET is present even if empty: A0 00 after the public key
     String info = Hex.encode(csr.getCertificationRequestInfo().getEncoded());
     Assert.assertTrue(info, info.endsWith(Hex.encode(spki.getEncoded()) + "a000"));
 
-    CertificationRequest decoded = CertificationRequest.fromEncoded(csr.getEncoded());
+    X509CertificationRequest decoded = X509CertificationRequest.fromEncoded(csr.getEncoded());
     Assert.assertArrayEquals("re-encoded", csr.getEncoded(), decoded.getEncoded());
     Assert.assertTrue("signature", verify(
         decoded.getCertificationRequestInfo().getEncoded(), decoded.getSignature().getOctets()));
@@ -261,9 +252,9 @@ public class Asn1BuildersTest {
   }
 
   /** Checks the re-encoding and the signature, and returns the decoded CRL. */
-  private static CertificateList assertSignedCrl(CertificateList crl) throws Exception {
+  private static X509CertificateList assertSignedCrl(X509CertificateList crl) throws Exception {
     byte[] encoded = crl.getEncoded();
-    CertificateList decoded = CertificateList.fromEncoded(encoded);
+    X509CertificateList decoded = X509CertificateList.fromEncoded(encoded);
     Assert.assertArrayEquals("re-encoded", encoded, decoded.getEncoded());
     ToStringAssert.assertPrintable("CRL", decoded);
 

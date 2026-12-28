@@ -3,8 +3,8 @@
 
 package org.xipki.util.audit;
 
-import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.ConfPairs;
 
 /**
  * Audit Service interface.
@@ -43,6 +43,15 @@ public interface AuditService {
    *          Audit event. Must not be {@code null}-
    */
   void logEvent(AuditEvent event);
+
+  /**
+   * Returns whether the audit service is healthy, e.g. whether the last audit entry could be
+   * stored.
+   * @return true if healthy, false otherwise.
+   */
+  default boolean healthy() {
+    return true;
+  }
 
   /**
    * Log PCI audit event.

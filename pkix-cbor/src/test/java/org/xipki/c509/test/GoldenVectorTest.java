@@ -7,90 +7,59 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.c509.attr.C509Attribute;
 import org.xipki.c509.attr.C509Attributes;
-import org.xipki.c509.attr.C509DateOfBirth;
 import org.xipki.c509.attr.C509ChallengePassword;
+import org.xipki.c509.attr.C509DateOfBirth;
 import org.xipki.c509.attr.C509PrivateKeyPossessionStatement;
 import org.xipki.c509.attr.C509TextAttrValue;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509ObjectId;
 import org.xipki.c509.base.C509OtherName;
-import org.xipki.c509.cert.C509AkiMode;
-import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.cert.C509CertificateBuilder;
-import org.xipki.c509.crl.C509CertificateList;
+import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.crl.C509CRLBuilder;
-import org.xipki.c509.crl.C509CRLInfoData;
 import org.xipki.c509.crl.C509CRLInfo;
+import org.xipki.c509.crl.C509CRLInfoData;
+import org.xipki.c509.crl.C509CertificateList;
 import org.xipki.c509.crl.C509PerIssuerRevokedCertsBuilder;
+import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.c509.csr.C509CertificationRequestBuilder;
+import org.xipki.c509.csrt.C509AlgorithmList;
+import org.xipki.c509.csrt.C509CertificationRequestTemplate;
+import org.xipki.c509.csrt.C509ExtensionTemplate;
+import org.xipki.c509.csrt.C509ExtensionsTemplate;
+import org.xipki.c509.csrt.C509NameTemplate;
+import org.xipki.c509.csrt.C509RDNAttributeTemplate;
 import org.xipki.c509.dump.C509Dumper;
-import org.xipki.c509.ext.C509AltName;
-import org.xipki.c509.ext.C509ASIdentifiers;
-import org.xipki.c509.ext.C509BasicConstraints;
-import org.xipki.c509.ext.C509CRLDistributionPoints;
-import org.xipki.c509.ext.C509DistributionPointName;
-import org.xipki.c509.ext.C509ExtKeyUsageSyntax;
-import org.xipki.c509.ext.C509Extension;
-import org.xipki.c509.ext.C509NullExtnValue;
-import org.xipki.c509.ext.C509Extensions;
-import org.xipki.c509.ext.C509InfoAccess;
-import org.xipki.c509.ext.C509AccessDescription;
-import org.xipki.c509.ext.C509InhibitAnyPolicy;
-import org.xipki.c509.ext.C509IPAddrBlocks;
-import org.xipki.c509.ext.C509KeyUsage;
-import org.xipki.c509.ext.C509NameConstraints;
-import org.xipki.c509.ext.C509CertificatePolicies;
-import org.xipki.c509.ext.C509PolicyQualifierInfo;
-import org.xipki.c509.ext.C509PolicyConstraints;
-import org.xipki.c509.ext.C509PolicyMappings;
-import org.xipki.c509.ext.C509PreferredSignatureAlgorithm;
-import org.xipki.c509.ext.C509SubjectDirectoryAttributes;
-import org.xipki.c509.ext.C509SubjectKeyIdentifier;
-import org.xipki.c509.ext.C509TLSFeatures;
+import org.xipki.c509.ext.*;
 import org.xipki.c509.ipres.C509ASIdOrRange;
-import org.xipki.c509.ipres.C509IpBits;
-import org.xipki.c509.ipres.C509IPAddressOrRange;
 import org.xipki.c509.ipres.C509IPAddressFamily;
+import org.xipki.c509.ipres.C509IPAddressOrRange;
+import org.xipki.c509.ipres.C509IpBits;
 import org.xipki.c509.name.C509GeneralName;
 import org.xipki.c509.name.C509GeneralNames;
+import org.xipki.c509.name.C509IssuerAndSerialNumber;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.name.C509NameVariant;
-import org.xipki.c509.ocsp.C509CertStatus;
-import org.xipki.c509.ocsp.C509ErrorOCSPResponse;
-import org.xipki.c509.ocsp.C509HashedId;
-import org.xipki.c509.ocsp.C509Hasher;
-import org.xipki.c509.ocsp.C509OCSPRequest;
-import org.xipki.c509.ocsp.C509OCSPRequestBuilder;
-import org.xipki.c509.ocsp.C509OCSPResponse;
-import org.xipki.c509.ocsp.C509OCSPResponseBuilder;
-import org.xipki.c509.ocsp.C509ResponseStatus;
-import org.xipki.c509.ocsp.C509SimpleOCSPRequest;
+import org.xipki.c509.name.SpecialText;
+import org.xipki.c509.ocsp.*;
 import org.xipki.c509.registry.ConstAccessMethod;
 import org.xipki.c509.registry.ConstAttributeType;
 import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.c509.csrt.C509AlgorithmList;
-import org.xipki.c509.csr.C509CertificationRequest;
-import org.xipki.c509.csr.C509CertificationRequestBuilder;
-import org.xipki.c509.csrt.C509ExtensionsTemplate;
-import org.xipki.c509.csrt.C509ExtensionTemplate;
-import org.xipki.c509.csrt.C509NameTemplate;
-import org.xipki.c509.csrt.C509RDNAttributeTemplate;
-import org.xipki.c509.csrt.C509CertificationRequestTemplate;
+import org.xipki.c509.registry.ConstRDNAttributeType;
 import org.xipki.c509.sign.C509ExtendedSigner;
+import org.xipki.codec.Hex;
+import org.xipki.codec.c509.BytesSignatureValue;
+import org.xipki.codec.c509.C509ECSubjectPublicKeyInfo;
+import org.xipki.codec.c509.SignatureValue;
+import org.xipki.codec.c509.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.codec.crypto.EmbedCertsMode;
-import org.xipki.codec.Hex;
-import org.xipki.codec.util.TripleState;
-import org.xipki.codec.c509.BytesSignatureValue;
-import org.xipki.codec.c509.C509ECSubjectPublicKey;
-import org.xipki.c509.name.C509IssuerAndSerialNumber;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.c509.registry.ConstRDNAttributeType;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
-import org.xipki.codec.c509.SignatureValue;
-import org.xipki.c509.name.SpecialText;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
+import org.xipki.codec.util.TripleState;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.HashAlgo;
 
@@ -125,7 +94,7 @@ public class GoldenVectorTest {
 
   private static final Instant T0 = Instant.ofEpochSecond(1700000000L);
 
-  private static final C509ECSubjectPublicKey KEY = new C509ECSubjectPublicKey(
+  private static final C509ECSubjectPublicKeyInfo KEY = new C509ECSubjectPublicKeyInfo(
       ConstPublicKeyAlgorithm.ec_secp256r1,
       Hex.decode("02AE4CDB01F614DEFC7121285FDC7F5C6D1D42C95647F061BA0080DF678867845E"));
 
@@ -313,7 +282,7 @@ public class GoldenVectorTest {
     C509CertificateBuilder b = C509CertificateBuilder.of(new C509Name("CN=Golden EE"), KEY)
         .serialNumber(new BigInteger("123456789abcdef", 16))
         .validity(T0, T0.plusSeconds(86400 * 365))
-        .issuedBy(ca).akiMode(C509AkiMode.ALL).issuerAltName(TripleState.optional);
+        .issuedBy(ca).akiMode(AuthorityKeyIdentifierMode.ALL).issuerAltName(TripleState.optional);
     for (C509Extension e : allExtensions()) {
       if (e.id() != ConstExtensionId.issuerAltName) {
         b.extension(e);
@@ -329,7 +298,7 @@ public class GoldenVectorTest {
     assertGolden("ee", ee(ca));
     assertGolden("kuOnly", C509CertificateBuilder.of(new C509Name("CN=KU only"), KEY)
         .serialNumber(BigInteger.TEN).validity(T0, T0.plusSeconds(1000))
-        .issuedBy(ca).akiMode(C509AkiMode.NONE)
+        .issuedBy(ca).akiMode(AuthorityKeyIdentifierMode.NONE)
         .extension(ConstExtensionId.keyUsage, false,
             C509KeyUsage.of(C509KeyUsage.DIGITAL_SIGNATURE))
         .build(fixedContentSigner()));
@@ -393,7 +362,7 @@ public class GoldenVectorTest {
     assertGolden("crl", crl);
     Assert.assertEquals(3, crl.body().groups().get(0).revoked().size());
 
-    b = new C509CRLBuilder(8, ca, T0, null).deltaOf(7);
+    b = new C509CRLBuilder(8, ca, T0, T0.plusSeconds(1800)).deltaOf(7);
     C509PerIssuerRevokedCertsBuilder g = b.group(false, true, true);
     g.revoked(BigInteger.valueOf(99), T0.minusSeconds(60), 4)
         .removed(BigInteger.valueOf(98), T0.minusSeconds(30))
@@ -527,6 +496,32 @@ public class GoldenVectorTest {
       Assert.assertEquals(name, a.hashCode(), b.hashCode());
     }
     Assert.assertNotEquals(parse.apply("ca"), parse.apply("ee"));
+  }
+
+  /** Extension IDs must be positive and attribute types not negative (draft, section 4.4). */
+  @Test
+  public void templateRejectsInvalidIds() throws CodecException {
+    // [0, undefined, undefined, undefined, undefined, undefined, [extnId, false, undefined]]
+    String extnPrefix = "8700f7f7f7f7f783";
+    Assert.assertNotNull(C509CertificationRequestTemplate.parse(
+        Hex.decode(extnPrefix + "03f4f7")));
+    for (String extnId : new String[]{"00", "22"}) { // 0 and -3
+      assertTemplateRejected(extnPrefix + extnId + "f4f7");
+    }
+
+    // [0, undefined, undefined, [type, 1, 1, undefined], undefined, undefined, undefined]
+    Assert.assertNotNull(C509CertificationRequestTemplate.parse(
+        Hex.decode("8700f7f784010101f7f7f7f7")));
+    assertTemplateRejected("8700f7f784200101f7f7f7f7"); // type -1
+  }
+
+  private static void assertTemplateRejected(String hex) {
+    try {
+      C509CertificationRequestTemplate.parse(Hex.decode(hex));
+      Assert.fail("template accepted: " + hex);
+    } catch (CodecException ex) {
+      // expected
+    }
   }
 
 }

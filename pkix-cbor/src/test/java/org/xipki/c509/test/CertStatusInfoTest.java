@@ -25,8 +25,8 @@ import org.xipki.c509.ocsp.C509SimpleOCSPResponse;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.c509.C509KeyPair;
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.crypto.EmbedCertsMode;
 
 import java.math.BigInteger;

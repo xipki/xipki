@@ -6,8 +6,8 @@ package org.xipki.c509.csrt;
 import org.xipki.c509.base.C509Cbor;
 import org.xipki.c509.base.C509CborItem;
 import org.xipki.c509.base.C509TextTree;
-import org.xipki.c509.registry.ConstRDNAttributeType;
 import org.xipki.c509.name.SpecialText;
+import org.xipki.c509.registry.ConstRDNAttributeType;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.exception.CodecException;
@@ -68,6 +68,9 @@ public final class C509RDNAttributeTemplate extends C509CborItem {
 
   static C509RDNAttributeTemplate read(CborDecoder in) throws CodecException {
     long type = in.readLong();
+    if (type < 0) {
+      throw new CodecException("negative attribute type " + type);
+    }
     int min = in.readInt();
     int max = in.readInt();
     return new C509RDNAttributeTemplate(

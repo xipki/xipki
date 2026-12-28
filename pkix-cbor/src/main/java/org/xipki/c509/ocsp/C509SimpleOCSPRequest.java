@@ -98,7 +98,7 @@ public final class C509SimpleOCSPRequest extends C509CborItem implements C509OCS
     int hashAlg = in.readInt();
     byte[] nonce = C509Cbor.readBytesOrNull(in);
     C509HashedId issuerHash = new C509HashedId(in.readByteString());
-    BigInteger serialNumber = new BigInteger(1, in.readByteString());
+    BigInteger serialNumber = C509SingleCertRequest.readSerialNumber(in);
     return new C509SimpleOCSPRequest(
         hashAlg, nonce, issuerHash, serialNumber, C509Extensions.read(in));
   }

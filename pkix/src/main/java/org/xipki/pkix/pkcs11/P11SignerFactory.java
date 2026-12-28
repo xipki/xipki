@@ -3,56 +3,39 @@
 
 package org.xipki.pkix.pkcs11;
 
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.c509.C509BytesSubjectPublicKey;
+import org.xipki.codec.Hex;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.DigestOutputStream;
 import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.util.XiArrays;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
-import org.xipki.pkcs11.wrapper.PKCS11T;
-import org.xipki.pkcs11.wrapper.TokenException;
-import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.pkix.SecurityFactory;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.composite.CompKemMlkemVariant;
-import org.xipki.crypto.core.composite.CompKemTradVariant;
-import org.xipki.crypto.core.composite.CompositeKemSuite;
-import org.xipki.crypto.core.composite.CompositeKemUtil;
+import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.crypto.core.composite.CompositeSigSuite;
 import org.xipki.crypto.core.composite.CompositeSigUtil;
-import org.xipki.crypto.core.KemUtil;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.pkcs11.wrapper.PKCS11T;
+import org.xipki.pkcs11.wrapper.TokenException;
+import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.pkcs12.C509P12XdhMacSignerBuilder;
-import org.xipki.pkix.pkcs12.X509P12XdhMacSignerBuilder;
+import org.xipki.pkix.pkcs12.P12XdhMacSignerBuilder;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.DfltConcurrentSigner;
-import org.xipki.pkix.sign.KemHmacSigner;
 import org.xipki.pkix.sign.SignAlgos;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.sign.SignerFactory;
-import org.xipki.crypto.core.EcCurveEnum;
-import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.pkix.util.C509Util;
-import org.xipki.pkix.util.X509Util;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.SignatureException;
-import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -179,10 +162,9 @@ public class P11SignerFactory implements SignerFactory {
           if (algo == null) {
             algo = SignAlgos.getInstance(compositeKey, conf);
           }
-        } else if (pqcKey.keySpec().isMlkem()) {
-          // composite MLKEM
-          compositeKey = new P11CompositeKey(pqcKey, tradKey, (CompositeKemSuite) null);
-          algo = SignAlgo.KEM_HMAC_SHA256;
+        } else {
+          // composite ML-KEM: proof of possession with the KEM challenge (kemc)
+          throw new XiSecurityException("the key cannot sign");
         }
       } else {
         key = getKey(slot, keyId, keyLabel);
@@ -205,19 +187,11 @@ public class P11SignerFactory implements SignerFactory {
       for (int i = 0; i < parallelism; i++) {
         Signer signer;
         if (compositeKey != null) {
-          if (compositeKey.sigAlgoSuite() != null) {
-            // Composite MLDSA
-            signer = P11CompositeMLDSASigner.newInstance(securityFactory,
-                compositeKey, conf, algo, publicKey);
-          } else {
-            SubjectPublicKeyInfo publicKeyInfo =
-                SubjectPublicKeyInfo.fromPublicKey(compositeKey.publicKey());
-            KemEncapKey encapKey =
-                securityFactory.csrControl().generateKemEncapKey(publicKeyInfo);
-            signer = new P11CompositeMLKEMSigner(compositeKey, algo, encapKey);
-          }
+          // Composite MLDSA
+          signer = P11CompositeMLDSASigner.newInstance(securityFactory,
+              compositeKey, conf, algo, publicKey);
         } else {
-          signer = P11Signer.newInstance(securityFactory, key, conf, algo, publicKey);
+          signer = P11Signer.newInstance(securityFactory, key, algo, publicKey);
         }
 
         signers.add(signer);
@@ -239,7 +213,7 @@ public class P11SignerFactory implements SignerFactory {
 
       return concurrentSigner;
     } catch (TokenException | NoSuchAlgorithmException | InvalidConfException |
-             XiSecurityException | CodecException ex) {
+             XiSecurityException ex) {
       throw new GenerationException(ex.getMessage(), ex);
     }
   } // method newSigner
@@ -285,27 +259,15 @@ public class P11SignerFactory implements SignerFactory {
       publicKey = key.publicKey();
     }
 
-    byte[] peerPublicKey;
-    if (peerCert.hasX509()) {
-      peerPublicKey = peerCert.x509Cert().subjectPublicKeyInfo().subjectPublicKey();
-    } else {
-      peerPublicKey = ((C509BytesSubjectPublicKey) peerCert.c509Cert().subjectPublicKeyInfo())
-          .publicKeyData();
-    }
+    // the raw public key, from the X.509 or C509 certificate
+    byte[] peerPublicKey = peerCert.subjectPublicKeyInfo().publicKeyData();
 
     byte[] zz = key.deriveKey(PKCS11T.CKM_ECDH1_DERIVE,
         new P11Params.P11Ecdh1DeriveParams(PKCS11T.CKD_NULL, null, peerPublicKey), zzLen);
 
     try {
-      if (peerCert.hasC509()) {
-        return new C509P12XdhMacSignerBuilder(curve, zz, peerCert.c509Cert(), publicKey,
-            C509Util.extractCerts(certChain, "certChain")).createSigner(parallelism);
-      } else {
-        return new X509P12XdhMacSignerBuilder(curve, zz, peerCert.x509Cert(), publicKey,
-            X509Util.extractCerts(certChain, "certChain")).createSigner(parallelism);
-      }
-    } catch (CertificateEncodingException e) {
-      throw new GenerationException(e);
+      return new P12XdhMacSignerBuilder(curve, zz, peerCert, publicKey, certChain)
+              .createSigner(parallelism);
     } finally {
       Arrays.fill(zz, (byte) 0);
     }
@@ -342,10 +304,10 @@ public class P11SignerFactory implements SignerFactory {
       this.encodedX509AlgId = algoSuite.algId().getEncoded();
 
       this.pqcSigner = P11Signer.newInstance(securityFactory,
-          identity.pqcKey(), conf, algoSuite.pqcVariant().signAlgo(),
+          identity.pqcKey(), algoSuite.pqcVariant().signAlgo(),
           identity.pqcKey().publicKey(), algoSuite.label());
       this.tradSigner = P11Signer.newInstance(securityFactory,
-          identity.tradKey(), conf, algoSuite.tradVariant().signAlgo(),
+          identity.tradKey(), algoSuite.tradVariant().signAlgo(),
           identity.tradKey().publicKey());
       this.x509Signer = new MyX509Signer();
     }
@@ -414,75 +376,6 @@ public class P11SignerFactory implements SignerFactory {
       }
       return new P11CompositeMLDSASigner(securityFactory, key, conf,
           signAlgo.compositeSigAlgoSuite(), null);
-    }
-
-  }
-
-  /**
-   * PKCS#11 {@link Signer} for composite KEM signers.
-   *
-   * @author Lijun Liao (xipki)
-   */
-  private static class P11CompositeMLKEMSigner implements Signer {
-
-    private final byte[] encodedX509AlgId;
-
-    private final KemHmacSigner kemHmacSigner;
-
-    public P11CompositeMLKEMSigner(
-        P11CompositeKey identity, SignAlgo signAlgo, KemEncapKey encapKey)
-        throws XiSecurityException {
-      this.encodedX509AlgId = signAlgo.algorithmIdentifier().getEncoded();
-
-      CompositeKemSuite algoSuite = identity.kemAlgoSuite();
-      CompKemMlkemVariant mlkemVariant = algoSuite.pqcVariant();
-      CompKemTradVariant tradVariant = algoSuite.tradVariant();
-
-      byte[] pk = identity.publicKeyData();
-      byte[] ct = encapKey.encapulation().encapKey();
-      byte[] mlkemCT  = Arrays.copyOfRange(ct, 0, mlkemVariant.ctSize());
-      byte[] tradCT  = Arrays.copyOfRange(ct, mlkemVariant.ctSize(), ct.length);
-      byte[] tradPk = Arrays.copyOfRange(pk, mlkemVariant.pkSize(), pk.length);
-      byte[] mlkemSS, tradSS;
-
-      try {
-        mlkemSS = identity.pqcKey().decapsulateKey(PKCS11T.CKM_ML_KEM, null, mlkemCT, 32);
-      } catch (TokenException ex) {
-        throw new XiSecurityException("could not compute mlkemSS", ex);
-      }
-
-      try {
-        if (tradVariant == CompKemTradVariant.RSA2048_OAEP ||
-            tradVariant == CompKemTradVariant.RSA3072_OAEP ||
-            tradVariant == CompKemTradVariant.RSA4096_OAEP) {
-          long ckm = PKCS11T.CKM_RSA_PKCS_OAEP;
-          P11Params params = new P11Params.P11RSAPkcsOaepParams(HashAlgo.SHA256, 0, null);
-          tradSS = identity.tradKey().decrypt(ckm, params, tradCT);
-        } else {
-          long ckm = PKCS11T.CKM_ECDH1_DERIVE;
-          P11Params params = new P11Params.P11Ecdh1DeriveParams(PKCS11T.CKD_NULL, null, tradCT);
-          tradSS = identity.tradKey().deriveKey(ckm, params, tradVariant.ecdhSize());
-        }
-      } catch (TokenException ex) {
-        throw new XiSecurityException("could not compute tradSS", ex);
-      }
-
-      byte[] decapKeyValue = CompositeKemUtil.sha3256Kdf(
-          mlkemSS, tradSS, tradCT, tradPk, algoSuite.label());
-
-      byte[] macKeyValue = KemUtil.doKemDecryptSecret(decapKeyValue, encapKey.encapulation());
-      SecretKey macKey = new SecretKeySpec(macKeyValue, "AES");
-      this.kemHmacSigner = new KemHmacSigner(encapKey.id(), macKey);
-    }
-
-    @Override
-    public final byte[] getEncodedX509AlgId() {
-      return Arrays.copyOf(encodedX509AlgId, encodedX509AlgId.length);
-    }
-
-    @Override
-    public ContentSigner contentSigner() {
-      return kemHmacSigner.contentSigner();
     }
 
   }

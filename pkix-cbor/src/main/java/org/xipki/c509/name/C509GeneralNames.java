@@ -42,6 +42,10 @@ public final class C509GeneralNames extends C509CborItem implements Iterable<C50
     return names.get(0);
   }
 
+  public C509GeneralName getAt(int index) {
+    return names.get(index);
+  }
+
   @Override
   public Iterator<C509GeneralName> iterator() {
     return names.iterator();

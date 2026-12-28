@@ -5,39 +5,37 @@ package org.xipki.pkix;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.crypto.ContentVerifierFactory;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
 import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.crypto.core.SignAlgo;
-import org.xipki.codec.util.Args;
-import org.xipki.crypto.api.CryptoApi;
-import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.IoUtil;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.api.CryptoApi;
+import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.crypto.core.KeyInfoUtil;
+import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.composite.CompositeMLDSAPublicKey;
 import org.xipki.crypto.core.composite.CompositeSigUtil;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.cert.SubjectPublicKeyInfoVariant;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.sign.AlgorithmValidator;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.CsrControl;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.sign.SignerFactoryRegister;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
 import org.xipki.pkix.util.KeyUtil;
-import org.xipki.pkix.sign.AlgorithmValidator;
 import org.xipki.util.misc.LogUtil;
-import org.xipki.codec.util.IoUtil;
 
-import javax.crypto.SecretKey;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -124,19 +122,9 @@ public class SecurityFactoryImpl implements SecurityFactory {
       conf.setPeerCertificates(csrControl().peerCerts());
     }
 
-    ConcurrentSigner signer;
-    if (certChain != null && certChain.length > 0 && certChain[0].hasC509()) {
-      signer = signerFactoryRegister.newSigner(this, type, conf, certChain);
-    } else {
-      signer = signerFactoryRegister.newSigner(this, type, conf, certChain);
-    }
+    ConcurrentSigner signer = signerFactoryRegister.newSigner(this, type, conf, certChain);
 
     if (signer.isMac()) {
-      return signer;
-    }
-
-    SignAlgo signAlgo = signer.algorithm();
-    if (signAlgo == SignAlgo.KEM_HMAC_SHA256) {
       return signer;
     }
 
@@ -150,20 +138,16 @@ public class SecurityFactoryImpl implements SecurityFactory {
 
   @Override
   public ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey)
+      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert)
       throws InvalidKeyException {
-    return KeyUtil.getContentVerifierFactory(publicKey, ownerKeyAndCert, ownerMasterKey);
+    return KeyUtil.getContentVerifierFactory(publicKey, ownerKeyAndCert);
   }
 
   @Override
   public PublicKey generatePublicKey(SubjectPublicKeyInfoVariant subjectPublicKeyInfo)
       throws InvalidKeyException {
     try {
-      if (subjectPublicKeyInfo.hasX509()) {
-        return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo.x509());
-      } else {
-        return KeyInfoUtil.getPublicKey(subjectPublicKeyInfo.c509().publicKeyInfo());
-      }
+      return subjectPublicKeyInfo.publicKey();
     } catch (InvalidKeySpecException ex) {
       throw new InvalidKeyException(ex.getMessage(), ex);
     }
@@ -172,13 +156,13 @@ public class SecurityFactoryImpl implements SecurityFactory {
   @Override
   public boolean verifyPop(
       CsrVariant csr, AlgorithmValidator algoValidator,
-      DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey) {
+      DHSigStaticKeyCertPair ownerKeyAndCert) {
     if (algoValidator == null) {
       algoValidator = AlgorithmValidator.INSTANCE;
     }
 
     if (csr.hasX509()) {
-      CertificationRequest x509Csr = csr.x509Csr();
+      X509CertificationRequest x509Csr = csr.x509();
       AlgorithmIdentifier algId = x509Csr.getSignatureAlgorithm();
 
       if (!algoValidator.isAlgorithmPermitted(algId)) {
@@ -197,14 +181,14 @@ public class SecurityFactoryImpl implements SecurityFactory {
 
       try {
         PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
-        ContentVerifierFactory cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
+        ContentVerifierFactory cvp = getContentVerifierFactory(pk, ownerKeyAndCert);
         return x509Csr.isSignatureValid(cvp);
       } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {
         LogUtil.error(LOG, ex, "could not validate POP of CSR");
         return false;
       }
     } else {
-      C509CertificationRequest c509Csr = csr.c509Csr();
+      C509CertificationRequest c509Csr = csr.c509();
       int algId = c509Csr.body().signatureAlgorithm();
       if (!algoValidator.isC509AlgorithmPermitted(algId)) {
         String algoName;
@@ -218,7 +202,7 @@ public class SecurityFactoryImpl implements SecurityFactory {
         return false;
       }
 
-      C509SubjectPublicKey pkInfo = c509Csr.body().subjectPublicKey();
+      C509SubjectPublicKeyInfo pkInfo = c509Csr.body().subjectPublicKey();
 
       try {
         PublicKey pk = KeyInfoUtil.getPublicKey(pkInfo);
@@ -231,7 +215,7 @@ public class SecurityFactoryImpl implements SecurityFactory {
           }
           cvp = new XDHContentVerifierFactory(pk, ownerKeyAndCert);
         } else {
-          cvp = getContentVerifierFactory(pk, ownerKeyAndCert, ownerMasterKey);
+          cvp = getContentVerifierFactory(pk, ownerKeyAndCert);
         }
         return c509Csr.verify(cvp);
       } catch (InvalidKeyException | InvalidKeySpecException | SignatureException ex) {

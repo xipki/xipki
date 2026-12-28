@@ -3,19 +3,19 @@
 
 package org.xipki.asn1.cert;
 
-import org.xipki.asn1.x509.TBSCertificate;
+import org.xipki.asn1.x509.X509TBSCertificate;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.x509.DssSigValue;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.util.Pack;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.util.ToStringUtil;
 import org.xipki.codec.json.JsonMap;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.Pack;
+import org.xipki.codec.util.ToStringUtil;
+import org.xipki.codec.x509.DssSigValue;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 
 import java.math.BigInteger;
 import java.security.Signature;
@@ -575,7 +575,7 @@ public class CtLog {
     }
   }
 
-  public static byte[] getPreCertTbsCert(TBSCertificate tbsCert) throws CodecException {
+  public static byte[] getPreCertTbsCert(X509TBSCertificate tbsCert) throws CodecException {
     List<Asn1Encodable> vec = new LinkedList<>();
     Asn1Sequence tbs = tbsCert.toAsn1Primitive().asSequence();
 

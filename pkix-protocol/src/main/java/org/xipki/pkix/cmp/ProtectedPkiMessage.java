@@ -10,7 +10,7 @@ import org.xipki.asn1.cmp.PKIBody;
 import org.xipki.asn1.cmp.PKIFreeText;
 import org.xipki.asn1.cmp.PKIHeader;
 import org.xipki.asn1.cmp.PKIMessage;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.codec.asn1.Asn1BitString;
 import org.xipki.codec.crypto.AtomicContentSigner;
@@ -19,7 +19,7 @@ import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.CmpOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.util.exception.PkixException;
@@ -199,7 +199,7 @@ public class ProtectedPkiMessage {
 
     private final List<InfoTypeAndValue> generalInfos = new ArrayList<>();
 
-    private final List<Certificate> extraCerts = new ArrayList<>();
+    private final List<X509Certificate> extraCerts = new ArrayList<>();
 
     public Builder(GeneralName sender, GeneralName recipient) {
       this(PKIHeader.CMP_2000, sender, recipient);
@@ -254,7 +254,7 @@ public class ProtectedPkiMessage {
       return this;
     }
 
-    public Builder addCMPCertificate(Certificate extraCert) {
+    public Builder addCMPCertificate(X509Certificate extraCert) {
       extraCerts.add(extraCert);
       return this;
     }

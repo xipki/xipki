@@ -3,7 +3,7 @@
 
 package org.xipki.asn1.cmp;
 
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.exception.CodecException;
 
@@ -14,13 +14,13 @@ import java.util.List;
  *
  * @author Lijun Liao (xipki)
  */
-public class CRLAnnContent extends CertificateList.Seq0 {
+public class CRLAnnContent extends X509CertificateList.Seq0 {
 
-  public CRLAnnContent(CertificateList... entries) {
+  public CRLAnnContent(X509CertificateList... entries) {
     super(entries);
   }
 
-  public CRLAnnContent(List<CertificateList> entries) {
+  public CRLAnnContent(List<X509CertificateList> entries) {
     super(entries);
   }
 

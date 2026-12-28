@@ -69,6 +69,8 @@ public class CompositeSigTest {
     ContentVerifier verifier = verifierFactory.get(signAlgo.algorithmIdentifier());
     boolean sigValid = verifier.atomicX509Verify(m, sigValue);
     Assert.assertTrue("message is not valid", sigValid);
+
+    C509TestUtil.assertSignAndVerify(signAlgo, signer.contentSigner(), verifierFactory, m);
   }
 
 }

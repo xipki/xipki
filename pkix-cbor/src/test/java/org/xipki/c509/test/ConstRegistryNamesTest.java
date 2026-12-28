@@ -5,19 +5,10 @@ package org.xipki.c509.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.c509.registry.ConstAccessMethod;
-import org.xipki.c509.registry.ConstAttributeType;
-import org.xipki.c509.registry.ConstCertificatePolicy;
-import org.xipki.c509.registry.ConstExtendedKeyUsage;
-import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.c509.registry.ConstGeneralNameTag;
-import org.xipki.c509.registry.ConstPolicyQualifier;
-import org.xipki.c509.registry.ConstPrivateKeyType;
-import org.xipki.c509.registry.ConstRDNAttributeType;
-import org.xipki.c509.registry.ConstRegistry;
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.c509.registry.*;
+import org.xipki.codec.c509.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;

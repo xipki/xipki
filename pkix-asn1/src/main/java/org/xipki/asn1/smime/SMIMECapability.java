@@ -9,10 +9,10 @@ import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 
 import java.util.List;
 
@@ -65,7 +65,7 @@ public class SMIMECapability extends Asn1Encodable {
    * encryption algorithms preferences
    */
   public static final Asn1Oid dES_CBC = new Asn1Oid("1.3.14.3.2.7");
-  public static final Asn1Oid dES_EDE3_CBC = PkcsOIDs.des_EDE3_CBC;
+  public static final Asn1Oid dES_EDE3_CBC = PkcsOIDs.id_DES_EDE3_CBC;
   public static final Asn1Oid aES128_CBC = NistOIDs.id_aes128_CBC;
   public static final Asn1Oid aES192_CBC = NistOIDs.id_aes192_CBC;
   public static final Asn1Oid aES256_CBC = NistOIDs.id_aes256_CBC;

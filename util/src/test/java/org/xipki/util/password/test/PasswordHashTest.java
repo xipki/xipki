@@ -4,7 +4,6 @@
 package org.xipki.util.password.test;
 
 import org.junit.Assert;
-import org.junit.Before;
 import org.junit.Test;
 import org.xipki.util.password.PasswordHash;
 

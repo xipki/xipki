@@ -6,26 +6,32 @@ package org.xipki.c509.test;
 import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.c509.base.C509Cbor;
+import org.xipki.c509.crl.C509CRLInfoData;
+import org.xipki.c509.crl.C509PerIssuerRevokedCerts;
 import org.xipki.c509.ext.C509AcceptableResponseTypes;
 import org.xipki.c509.ext.C509ExpiredCertsOnCRL;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
+import org.xipki.c509.ext.C509IssuingDistributionPoint;
 import org.xipki.c509.ext.C509PreferredSignatureAlgorithm;
 import org.xipki.c509.ext.C509PreferredSignatureAlgorithms;
+import org.xipki.c509.ext.C509ReasonFlags;
 import org.xipki.c509.ext.C509TNQuery;
+import org.xipki.c509.name.C509NameVariant;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.codec.Hex;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.exception.CodecException;
 
 import java.time.Instant;
 import java.util.List;
 
 /**
- * The extensions defined in draft-liao-cose-c509-revocation-01: expiredCertsOnCRL, Acceptable
- * Response Types, Preferred Signature Algorithms and TN Query.
+ * The extensions defined in draft-liao-cose-c509-revocation: expiredCertsOnCRL,
+ * issuingDistributionPoint, Acceptable Response Types, Preferred Signature Algorithms and
+ * TN Query.
  *
  * @author Lijun Liao (xipki)
  */
@@ -109,6 +115,62 @@ public class RevocationExtensionsTest {
     // "": empty text
     Assert.assertThrows(CodecException.class,
         () -> C509Cbor.parse(Hex.decode("60"), C509TNQuery::read));
+  }
+
+  @Test
+  public void issuingDistributionPoint() throws Exception {
+    C509IssuingDistributionPoint v = roundTrip(ConstExtensionId.issuingDistributionPoint,
+        new C509IssuingDistributionPoint("http://crl", false, true,
+            C509ReasonFlags.of(C509ReasonFlags.KEY_COMPROMISE, C509ReasonFlags.CA_COMPROMISE)),
+        C509IssuingDistributionPoint.class);
+    Assert.assertEquals("http://crl", v.distributionPoint());
+    Assert.assertFalse(v.onlyContainsUserCerts());
+    Assert.assertTrue(v.onlyContainsCACerts());
+    Assert.assertEquals(6, v.onlySomeReasons().bits());
+    Assert.assertEquals("IssuingDistributionPoint",
+        ConstExtensionId.name(ConstExtensionId.issuingDistributionPoint));
+
+    // [null, true, false, null]
+    C509IssuingDistributionPoint userOnly =
+        new C509IssuingDistributionPoint(null, true, false, null);
+    Assert.assertEquals("84f6f5f4f6", Hex.encode(userOnly.getEncoded()));
+    Assert.assertEquals(userOnly, C509Cbor.parse(Hex.decode("84f6f5f4f6"),
+        C509IssuingDistributionPoint::read));
+
+    Assert.assertThrows(IllegalArgumentException.class,
+        () -> new C509IssuingDistributionPoint(null, false, false, null));
+    Assert.assertThrows(IllegalArgumentException.class,
+        () -> new C509IssuingDistributionPoint("http://crl", true, true, null));
+    // [null, false, false, null]: empty
+    Assert.assertThrows(CodecException.class,
+        () -> C509Cbor.parse(Hex.decode("84f6f4f4f6"), C509IssuingDistributionPoint::read));
+    // [null, true, true, null]: both onlyContainsUserCerts and onlyContainsCACerts
+    Assert.assertThrows(CodecException.class,
+        () -> C509Cbor.parse(Hex.decode("84f6f5f5f6"), C509IssuingDistributionPoint::read));
+    // [null, false, false, 0]: no reason
+    Assert.assertThrows(Exception.class,
+        () -> C509Cbor.parse(Hex.decode("84f6f4f400"), C509IssuingDistributionPoint::read));
+  }
+
+  @Test
+  public void issuingDistributionPointPlacement() {
+    C509IssuingDistributionPoint idp = new C509IssuingDistributionPoint(null, true, false, null);
+    long id = ConstExtensionId.issuingDistributionPoint;
+    C509NameVariant authority = C509NameVariant.of(5, "text");
+    byte[] keyId = new byte[] {1, 2, 3};
+    Instant nextUpdate = Instant.ofEpochSecond(4600);
+
+    // critical in crlExtensions
+    new C509CRLInfoData(-1, authority, keyId, 1, Instant.ofEpochSecond(1000), nextUpdate, null,
+        C509Extensions.of(C509Extension.critical(id, idp)));
+    // non-critical in crlExtensions
+    Assert.assertThrows(IllegalArgumentException.class,
+        () -> new C509CRLInfoData(-1, authority, keyId, 1, Instant.ofEpochSecond(1000),
+            nextUpdate, null, C509Extensions.of(C509Extension.nonCritical(id, idp))));
+    // in the per-issuer extensions
+    Assert.assertThrows(IllegalArgumentException.class,
+        () -> new C509PerIssuerRevokedCerts(null, null,
+            C509Extensions.of(C509Extension.critical(id, idp)), null, null));
   }
 
 }

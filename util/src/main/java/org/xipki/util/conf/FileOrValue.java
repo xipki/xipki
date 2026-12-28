@@ -3,12 +3,12 @@
 
 package org.xipki.util.conf;
 
-import org.xipki.codec.util.IoUtil;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 
 import java.io.IOException;

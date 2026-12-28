@@ -14,9 +14,9 @@ import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PBMAC1Params;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.OiwOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.OiwOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.crypto.api.AlgorithmNames;
 import org.xipki.pkix.pkcs12.Pkcs12Pbe;
 import org.xipki.util.misc.RandomUtil;
@@ -57,7 +57,7 @@ public class Pkcs12PbeTest {
       PkcsOIDs.pbeWithSHAAnd128BitRC2_CBC, PkcsOIDs.pbeWithSHAAnd40BitRC2_CBC);
 
   private static final Set<Asn1Oid> BC_MAC_DIGESTS = Set.of(
-      OiwOIDs.idSHA1, NistOIDs.id_sha256);
+      OiwOIDs.id_sha1, NistOIDs.id_sha256);
 
   @BeforeClass
   public static void init() {
@@ -134,7 +134,7 @@ public class Pkcs12PbeTest {
 
   @Test
   public void testMac() throws Exception {
-    Asn1Oid[] digests = {OiwOIDs.idSHA1, NistOIDs.id_sha224, NistOIDs.id_sha256,
+    Asn1Oid[] digests = {OiwOIDs.id_sha1, NistOIDs.id_sha224, NistOIDs.id_sha256,
         NistOIDs.id_sha384, NistOIDs.id_sha512};
     char[][] passwords = {"1234".toCharArray(), new char[0]};
     for (Asn1Oid digest : digests) {

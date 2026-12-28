@@ -5,9 +5,7 @@ package org.xipki.pkix.sign;
 
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
 
 import java.util.Set;
 
@@ -42,7 +40,7 @@ public interface SignerFactory {
    * @param certificateChain
    *          Certificate chain of the signer. Could be {@code null}.
    * @param securityFactory
-   *          The SecuirtyFactory. Must not be {@code null}.
+   *          The SecurityFactory. Must not be {@code null}.
    *
    * @return new signer.
    * @throws GenerationException

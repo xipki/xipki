@@ -8,17 +8,17 @@ import org.slf4j.LoggerFactory;
 import org.xipki.asn1.cms.Attributes;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.IssuerAndSerialNumber;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.scep.IssuerAndSubject;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.CmsOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.X509Cert;
@@ -33,7 +33,6 @@ import org.xipki.pkix.scep.transaction.PkiStatus;
 import org.xipki.pkix.scep.transaction.TransactionId;
 import org.xipki.pkix.scep.util.ScepUtil;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.exception.PkixException;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
@@ -140,7 +139,7 @@ public class DecodedPkiMessage extends PkiMessage {
 
   public static DecodedPkiMessage decode(
       CmsSignedData pkiMessage, PrivateKey recipientKey, X509Cert recipientCert,
-      List<Certificate> certStore) throws CodecException {
+      List<X509Certificate> certStore) throws CodecException {
     EnvelopedDataDecryptorInstance decInstance =
         new EnvelopedDataDecryptorInstance(recipientCert, recipientKey);
     return decode(pkiMessage, new EnvelopedDataDecryptor(decInstance), certStore);
@@ -148,12 +147,12 @@ public class DecodedPkiMessage extends PkiMessage {
 
   public static DecodedPkiMessage decode(
       CmsSignedData pkiMessage, EnvelopedDataDecryptor recipient,
-      List<Certificate> certStore) throws CodecException {
+      List<X509Certificate> certStore) throws CodecException {
     Args.notNull(recipient, "recipient");
     Args.notNull(pkiMessage, "pkiMessage");
 
     CmsSigner signerInfo = ScepUtil.getOnlySigner(pkiMessage);
-    Certificate signerCert = ScepUtil.getSignerCert(pkiMessage, signerInfo, certStore);
+    X509Certificate signerCert = ScepUtil.getSignerCert(pkiMessage, signerInfo, certStore);
 
     Attributes signedAttrs = Optional.ofNullable(
         signerInfo.getSignedAttributes()).orElseThrow(
@@ -355,7 +354,7 @@ public class DecodedPkiMessage extends PkiMessage {
       switch (messageType) {
         case PKCSReq:
         case RenewalReq:
-          ret.setMessageData(CertificationRequest.fromEncoded(
+          ret.setMessageData(X509CertificationRequest.fromEncoded(
                 CertUtil.toRawEncoded(encodedMessageData)));
           break;
         case CertPoll:

@@ -4,7 +4,6 @@
 package org.xipki.pkix.util;
 
 import org.xipki.codec.util.Args;
-import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.HashAlgo;
 
 /**
@@ -15,19 +14,6 @@ import org.xipki.crypto.core.HashAlgo;
 public class FpIdCalculator {
 
   private FpIdCalculator() {
-  }
-
-  /**
-   * Hash the data.getBytes("UTF-8") and returns the first 8 bytes of the hash
-   * value.
-   *
-   * @param data data over which the hash value is calculated.
-   * @return long represented of the first 8 bytes
-   */
-  public static long hash(String data) {
-    byte[] encoded = StringUtil.toUtf8Bytes(Args.notNull(data, "data"));
-    byte[] bytes = HashAlgo.SHA1.hash(encoded);
-    return bytesToLong(bytes);
   }
 
   /**

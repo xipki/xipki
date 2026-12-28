@@ -16,8 +16,8 @@ package org.xipki.datasource;
  * detection, remove some ide warnings.
  */
 
-import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.util.conf.ConfigurableProperties;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -43,7 +43,7 @@ import java.util.regex.Pattern;
 /**
  * Script Runner.
  *
- * @author Apach project iBATIS
+ * @author Apache project iBATIS
  * @author Benoit Duffez
  * @author Lijun Liao (xipki)
  */

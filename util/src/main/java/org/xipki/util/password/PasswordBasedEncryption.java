@@ -3,8 +3,8 @@
 
 package org.xipki.util.password;
 
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;

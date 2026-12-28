@@ -13,6 +13,7 @@ import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
@@ -70,15 +71,15 @@ public class C509DhPopTestVectorsTest {
       throws Exception {
     CsrVariant csr = CsrVariant.ofC509(parseCsr(name));
     C509Cert cert = new C509Cert(C509Certificate.parse(read(peerCert + "/c509cert-t2.bin")));
-    DHSigStaticKeyCertPair.C509 owner =
-        new DHSigStaticKeyCertPair.C509(readPrivateKey(peerKey), cert);
+    DHSigStaticKeyCertPair owner =
+        new DHSigStaticKeyCertPair(readPrivateKey(peerKey), CertVariant.ofC509(cert));
 
     SecurityFactoryImpl securityFactory = new SecurityFactoryImpl();
-    Assert.assertTrue(name + ": valid POP", securityFactory.verifyPop(csr, null, owner, null));
+    Assert.assertTrue(name + ": valid POP", securityFactory.verifyPop(csr, null, owner));
     Assert.assertFalse(name + ": POP over other data",
-        securityFactory.verifyPop(CsrVariant.ofC509(tampered(csr.c509Csr())), null, owner, null));
+        securityFactory.verifyPop(CsrVariant.ofC509(tampered(csr.c509())), null, owner));
     Assert.assertFalse(name + ": POP without ownerKeyAndCert",
-        securityFactory.verifyPop(csr, null, null, null));
+        securityFactory.verifyPop(csr, null, null));
   }
 
   /**
@@ -124,17 +125,7 @@ public class C509DhPopTestVectorsTest {
     byte[] subject = C509Name.read(in).getEncoded();
     byte[] effectiveIssuer = (issuer.length == 1 && issuer[0] == (byte) 0xF6) ? subject : issuer;
 
-    return new DHSigStaticKeyCertPair(key, serial) {
-      @Override
-      public byte[] encodedIssuer() {
-        return effectiveIssuer.clone();
-      }
-
-      @Override
-      public byte[] encodedSubject() {
-        return subject.clone();
-      }
-    };
+    return new DHSigStaticKeyCertPair(key, serial, effectiveIssuer, subject);
   }
 
   private static C509CertificationRequest parseCsr(String name) throws Exception {

@@ -5,7 +5,7 @@ package test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.AbstractCollection;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
@@ -42,7 +42,7 @@ public class ToStringCoverageTest {
 
   @Test
   public void testAllClassesHaveToString() throws Exception {
-    CodeSource xiasn1 = Certificate.class.getProtectionDomain().getCodeSource();
+    CodeSource xiasn1 = X509Certificate.class.getProtectionDomain().getCodeSource();
     List<String> missing = new ArrayList<>();
     int checked = 0;
 

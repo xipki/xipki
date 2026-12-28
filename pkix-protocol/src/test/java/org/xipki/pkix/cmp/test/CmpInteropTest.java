@@ -25,8 +25,8 @@ import org.xipki.asn1.crmf.CertTemplate;
 import org.xipki.asn1.crmf.POPOSigningKey;
 import org.xipki.asn1.crmf.ProofOfPossession;
 import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.pkix.cmp.CertificateRequestMessage;
 import org.xipki.pkix.cmp.ProtectedPkiMessage;
 

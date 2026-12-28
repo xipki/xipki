@@ -3,41 +3,35 @@
 
 package org.xipki.pkix.util;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.spdm.DmtfDeviceInfo;
 import org.xipki.asn1.x500.AttributeTypeAndValue;
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.codec.asn1.*;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.SpdmOIDs;
-import org.xipki.codec.x509.id.TcgOIDs;
-import org.xipki.codec.x509.id.X509OIDs;
-import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.util.Args;
-import org.xipki.codec.Base64;
-import org.xipki.codec.exception.CodecException;
+import org.xipki.asn1.x509.*;
 import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.*;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.Args;
+import org.xipki.codec.util.ConfPairs;
+import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.SpdmOIDs;
+import org.xipki.asn1.x509.id.TcgOIDs;
+import org.xipki.asn1.x509.id.X509OIDs;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.asn1.x509.*;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.KeyUsage;
-import org.xipki.util.misc.PemEncoder;
 import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.cert.X509Crl;
-import org.xipki.codec.util.ConfPairs;
-import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.util.exception.PkixException;
 import org.xipki.util.conf.FileOrBinary;
+import org.xipki.util.exception.PkixException;
 import org.xipki.util.misc.CollectionUtil;
-import org.xipki.util.misc.LogUtil;
+import org.xipki.util.misc.PemEncoder;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -45,8 +39,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.security.cert.CRLException;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
@@ -67,8 +59,6 @@ import static org.xipki.codec.util.Args.notNull;
  */
 public class X509Util {
 
-  private static final Logger LOG = LoggerFactory.getLogger(X509Util.class);
-
   private X509Util() {
   }
 
@@ -80,12 +70,6 @@ public class X509Util {
   public static List<X509Cert> parseCerts(byte[] certsBytes)
       throws IOException, CertificateException {
     try (InputStream is = new ByteArrayInputStream(certsBytes)) {
-      return parseCerts(is);
-    }
-  }
-
-  public static List<X509Cert> parseCerts(File certsFile) throws IOException, CertificateException {
-    try (InputStream is = Files.newInputStream(certsFile.toPath())) {
       return parseCerts(is);
     }
   }
@@ -110,38 +94,18 @@ public class X509Util {
     return extractCert(cert, "bytes");
   }
 
-  public static CertificationRequest parseCsr(File file) throws IOException {
+  public static X509CertificationRequest parseCsr(File file) throws IOException, CodecException {
     CsrVariant csr = CertUtil.parseCsr(file);
     return extractCsr(csr, "file");
   }
 
-  public static CertificationRequest parseCsr(byte[] csrBytes) throws IOException {
+  public static X509CertificationRequest parseCsr(byte[] csrBytes) throws CodecException {
     CsrVariant csr = CertUtil.parseCsr(csrBytes);
     return extractCsr(csr, "csrBytes");
   }
 
   public static String toPemCert(X509Cert cert) {
     return CertUtil.toPemCert(CertVariant.ofX509(cert));
-  }
-
-  public static X509Crl parseCrl(File file) throws IOException, CRLException {
-    CrlVariant crl = CertUtil.parseCrl(file);
-    return extractCrl(crl, "file");
-  }
-
-  public static X509Crl parseCrl(byte[] encodedCrl) throws CRLException {
-    CrlVariant crl = CertUtil.parseCrl(encodedCrl);
-    return extractCrl(crl, "encodedCrl");
-  }
-
-  /**
-   * Build the certificate path. Cross certificate will not be considered.
-   * @param targetCert certificate for which the certificate path will be built
-   * @param certs collection of certificates.
-   * @return the certificate path
-   */
-  public static X509Cert[] buildCertPath(X509Cert targetCert, Collection<X509Cert> certs) {
-    return buildCertPath(targetCert, certs, true);
   }
 
   /**
@@ -153,21 +117,15 @@ public class X509Util {
    */
   public static X509Cert[] buildCertPath(
       X509Cert targetCert, Collection<X509Cert> certs, boolean includeTargetCert) {
-    return buildCertPath(targetCert, certs, null, includeTargetCert);
-  }
-
-  public static X509Cert[] buildCertPath(
-      X509Cert targetCert, Collection<X509Cert> certs,
-      Collection<X509Cert> trustanchors, boolean includeTargetCert) {
     CertVariant[] certchain = CertUtil.buildCertPath(CertVariant.ofX509(targetCert),
-        toCertVariants(certs), toCertVariants(trustanchors), includeTargetCert);
+        toCertVariants(certs), includeTargetCert);
     if (certchain == null) {
       return null;
     }
 
     X509Cert[] chain = new X509Cert[certchain.length];
     for (int i = 0; i < certchain.length; i++) {
-      chain[i] = certchain[i].x509Cert();
+      chain[i] = certchain[i].x509();
     }
     return chain;
   }
@@ -196,23 +154,12 @@ public class X509Util {
     return sb.toString();
   }
 
-  public static List<X509Cert> listPemCertificates(String encodedCerts)
-      throws CertificateException, IOException {
-    return extractCerts(CertUtil.listPemCertificates(encodedCerts), "encodedCerts");
-  }
-
   public static boolean issues(X509Cert issuerCert, X509Cert cert) {
     Args.notNull(cert, "cert");
     if (issuerCert == null) {
       return false;
     }
     return CertUtil.issues(CertVariant.ofX509(issuerCert), CertVariant.ofX509(cert));
-  }
-
-
-  public static List<X509Cert> parseCerts(List<FileOrBinary> certsConf)
-      throws InvalidConfException {
-    return parseCerts(certsConf, null);
   }
 
   /**
@@ -267,32 +214,20 @@ public class X509Util {
       throw new CertificateEncodingException(
           "given " + paramName + " does not represent an X.509 certificate");
     }
-    return cert.x509Cert();
+    return cert.x509();
   }
 
-  public static X509Crl extractCrl(CrlVariant crl, String paramName) throws CRLException {
-    if (crl == null) {
-      return null;
-    }
-
-    if (!crl.hasX509()) {
-      throw new CRLException(
-          "given " + paramName + " does not represent an X.509 CRL");
-    }
-    return crl.x509Crl();
-  }
-
-  public static CertificationRequest extractCsr(CsrVariant csr, String paramName)
-      throws IOException {
+  public static X509CertificationRequest extractCsr(CsrVariant csr, String paramName)
+      throws CodecException {
     if (csr == null) {
       return null;
     }
 
     if (!csr.hasX509()) {
-      throw new IOException(
+      throw new CodecException(
           "given " + paramName + " does not represent an X.509 CSR");
     }
-    return csr.x509Csr();
+    return csr.x509();
   }
 
   public static List<X509Cert> extractCerts(List<CertVariant> certs, String paramName)
@@ -310,7 +245,7 @@ public class X509Util {
 
     List<X509Cert> r = new LinkedList<>();
     for (CertVariant cert : certs) {
-      r.add(cert.x509Cert());
+      r.add(cert.x509());
     }
     return r;
   }
@@ -331,7 +266,7 @@ public class X509Util {
     X509Cert[] r = new X509Cert[certs.length];
     int i = 0;
     for (CertVariant cert : certs) {
-      r[i++] = cert.x509Cert();
+      r[i++] = cert.x509();
     }
     return r;
   }
@@ -372,17 +307,7 @@ public class X509Util {
     return null;
   } // method getCommonName
 
-  public static X500Name reverse(X500Name name) {
-    List<RDN> orig = notNull(name, "name").getRDNs();
-    final int n = orig.size();
-    RDN[] newRdn = new RDN[n];
-    for (int i = 0; i < n; i++) {
-      newRdn[i] = orig.get(n - 1 - i);
-    }
-    return new X500Name(newRdn);
-  }
-
-  public static String x500NameText(X500Name name) {
+  public static String nameText(X500Name name) {
     StringBuilder buf = new StringBuilder(20);
     notNull(name, "name").toString(buf, 0);
     return buf.toString();
@@ -486,13 +411,13 @@ public class X509Util {
     return StringUtil.concat(text.substring(0, maxLen - 13), "...skipped...");
   }
 
-  public static String cutX500Name(X500Name name, int maxLen) {
-    return cutText(x500NameText(name), maxLen);
+  public static String cutNameText(X500Name name, int maxLen) {
+    return cutText(nameText(name), maxLen);
   }
 
   public static Extension createExtnSubjectAltName(List<String> taggedValues, boolean critical)
       throws PkixException {
-    GeneralNames names = createGeneralNames(taggedValues);
+    org.xipki.asn1.x509.GeneralNames names = createGeneralNames(taggedValues);
     if (names == null) {
       return null;
     }
@@ -537,7 +462,7 @@ public class X509Util {
     return new AccessDescription(accessMethod, location);
   } // method createAccessDescription
 
-  private static GeneralNames createGeneralNames(List<String> taggedValues)
+  public static org.xipki.asn1.x509.GeneralNames createGeneralNames(List<String> taggedValues)
       throws PkixException {
     if (CollectionUtil.isEmpty(taggedValues)) {
       return null;
@@ -548,7 +473,7 @@ public class X509Util {
     for (int i = 0; i < len; i++) {
       names[i] = createGeneralName(taggedValues.get(i));
     }
-    return new GeneralNames(names);
+    return new org.xipki.asn1.x509.GeneralNames(names);
   } // method createGeneralNames
 
   /**
@@ -708,11 +633,7 @@ public class X509Util {
     }
   }
 
-  public static String formatCert(X509Cert cert, boolean verbose) {
-    return CertUtil.formatCert(CertVariant.ofX509(cert), verbose);
-  }
-
-  public static Attribute getAttribute(CertificationRequest csr, Asn1Oid type) {
+  public static Attribute getAttribute(X509CertificationRequest csr, Asn1Oid type) {
     Args.notNull(type, "type");
     Attribute.Set0 attrs = notNull(csr, "csr").getAttributes();
     for (int i = 0; i < attrs.size(); i++) {
@@ -725,7 +646,7 @@ public class X509Util {
   } // method getChallengePassword
 
   public static void assertCsrAndCertMatch(
-      CertificationRequest csr, Certificate targetCert, boolean caCertRequired)
+      X509CertificationRequest csr, X509Certificate targetCert, boolean caCertRequired)
       throws XiSecurityException {
     try {
       if (!Arrays.equals(csr.getSubject().getEncoded(), targetCert.getSubject().getEncoded())) {
@@ -749,14 +670,6 @@ public class X509Util {
     } catch (RuntimeException ex) {
       throw new XiSecurityException("error while encoding Subject or SubjectPublicKeyInfo");
     }
-  }
-
-  public static byte[] extractCertSubject(byte[] certBytes) {
-    return extractCertField(certBytes, "subject");
-  }
-
-  public static byte[] extractCertIssuer(byte[] certBytes) {
-    return extractCertField(certBytes, "issuer");
   }
 
   public static long extractCertNotAfter(byte[] certBytes) throws CodecException {

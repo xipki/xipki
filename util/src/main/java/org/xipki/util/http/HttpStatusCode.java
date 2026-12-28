@@ -242,6 +242,11 @@ public interface HttpStatusCode {
   int SC_EXPECTATION_FAILED = 417;
 
   /**
+   * Status code (429) indicating that the client has sent too many requests (RFC 6585).
+   */
+  int SC_TOO_MANY_REQUESTS = 429;
+
+  /**
    * Status code (500) indicating an error inside the HTTP server
    * which prevented it from fulfilling the request.
    */

@@ -7,9 +7,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.cert.CoseC509;
+import org.xipki.c509.ocsp.C509CertChainVariant;
 import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.c509.SignatureValue;
-import org.xipki.codec.c509.id.ConstHashAlgorithm;
+import org.xipki.codec.c509.ConstHashAlgorithm;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
@@ -66,6 +67,9 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
 
   private CoseC509 coseC509CertChain;
 
+  /** The X.509 or C509 certificate chain for C509 OCSP messages. */
+  private C509CertChainVariant c509OcspCertChain;
+
   private final MyC509Signer c509Signer = new MyC509Signer();
 
   private final Map<Integer, byte[]> ocspSignerIdMap = new HashMap<>();
@@ -95,6 +99,11 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
     @Override
     public CoseC509 certificates() {
       return coseC509CertChain;
+    }
+
+    @Override
+    public C509CertChainVariant certChain() {
+      return c509OcspCertChain;
     }
 
     @Override
@@ -237,6 +246,7 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
     if (CollectionUtil.isEmpty(certchain)) {
       this.certChain = null;
       this.coseC509CertChain = null;
+      this.c509OcspCertChain = null;
       this.ocspSignerIdMap.clear();
       return;
     }
@@ -246,18 +256,29 @@ public class DfltConcurrentSigner implements ConcurrentSigner {
       setPublicKey(certchain[0].publicKey());
     }
 
-    boolean isC509 = certchain[0].hasC509();
-    if (!isC509) {
-      return;
+    byte[] encodedCert;
+    if (certchain[0].hasC509()) {
+      List<C509Certificate> rawCerts = new ArrayList<>(certchain.length);
+      for (CertVariant cert : certchain) {
+        rawCerts.add(cert.c509().getCert());
+      }
+
+      this.coseC509CertChain = new CoseC509(rawCerts);
+      this.c509OcspCertChain = C509CertChainVariant.ofC509(coseC509CertChain);
+      encodedCert = rawCerts.get(0).getEncoded();
+    } else {
+      // without the self-signed root certificate
+      List<byte[]> derCerts = new ArrayList<>(certchain.length);
+      derCerts.add(certchain[0].getEncoded());
+      for (int i = 1; i < certchain.length && !certchain[i].isSelfSigned(); i++) {
+        derCerts.add(certchain[i].getEncoded());
+      }
+
+      this.coseC509CertChain = null;
+      this.c509OcspCertChain = C509CertChainVariant.ofX509(derCerts);
+      encodedCert = derCerts.get(0);
     }
 
-    List<C509Certificate> rawCerts = new ArrayList<>(certchain.length);
-    for (CertVariant cert : certchain) {
-      rawCerts.add(cert.c509Cert().getCert());
-    }
-
-    this.coseC509CertChain = new CoseC509(rawCerts);
-    byte[] encodedCert = rawCerts.get(0).getEncoded();
     for (HashAlgo ha : HashAlgo.values()) {
       Integer c509AlgId = ha.c509AlgId();
       if (c509AlgId != null) {

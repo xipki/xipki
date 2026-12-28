@@ -3,6 +3,7 @@
 
 package org.xipki.pkix.pkcs11;
 
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.pkcs11.wrapper.ExtraParams;
 import org.xipki.pkcs11.wrapper.params.ByteArrayParams;
 import org.xipki.pkcs11.wrapper.params.CkParams;
@@ -12,9 +13,9 @@ import org.xipki.pkcs11.wrapper.params.RSA_PKCS_OAEP_PARAMS;
 import org.xipki.pkcs11.wrapper.params.RSA_PKCS_PSS_PARAMS;
 import org.xipki.pkcs11.wrapper.params.SIGN_ADDITIONAL_CONTEXT;
 import org.xipki.pkcs11.wrapper.type.CkMechanism;
-import org.xipki.crypto.core.HashAlgo;
 
 import static org.xipki.pkcs11.wrapper.PKCS11T.*;
+
 /**
  * P11 Params.
  *

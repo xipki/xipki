@@ -24,7 +24,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.x509.AlgorithmIdentifier;
@@ -40,7 +40,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Provider;
-import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Date;
 
@@ -64,15 +63,15 @@ public class CmsEnvelopedDataTest {
 
   private static KeyPair rsaKey;
 
-  private static X509Certificate rsaJceCert;
+  private static java.security.cert.X509Certificate rsaJceCert;
 
-  private static Certificate rsaCert;
+  private static X509Certificate rsaCert;
 
   private static KeyPair ecKey;
 
-  private static X509Certificate ecJceCert;
+  private static java.security.cert.X509Certificate ecJceCert;
 
-  private static Certificate ecCert;
+  private static X509Certificate ecCert;
 
   private static KeyPair otherRsaKey;
 
@@ -83,11 +82,11 @@ public class CmsEnvelopedDataTest {
     rsaKey = rsaGen.generateKeyPair();
     otherRsaKey = rsaGen.generateKeyPair();
     rsaJceCert = selfSigned("CN=rsa", rsaKey, "SHA256withRSA");
-    rsaCert = Certificate.fromEncoded(rsaJceCert.getEncoded());
+    rsaCert = X509Certificate.fromEncoded(rsaJceCert.getEncoded());
 
     ecKey = ecKeyPair();
     ecJceCert = selfSigned("CN=ec", ecKey, "SHA256withECDSA");
-    ecCert = Certificate.fromEncoded(ecJceCert.getEncoded());
+    ecCert = X509Certificate.fromEncoded(ecJceCert.getEncoded());
   }
 
   // ---------------- content encryption ----------------
@@ -219,7 +218,7 @@ public class CmsEnvelopedDataTest {
     Assert.assertArrayEquals(CONTENT, decoded.getRecipients().get(2).decrypt(PASSWORD));
 
     // not a recipient
-    Certificate other = Certificate.fromEncoded(
+    X509Certificate other = X509Certificate.fromEncoded(
         selfSigned("CN=other", otherRsaKey, "SHA256withRSA").getEncoded());
     Assert.assertNull(decoded.getRecipient(other));
   }
@@ -240,6 +239,21 @@ public class CmsEnvelopedDataTest {
     // the recipient type and the decryption method do not match
     Assert.assertThrows(PkixException.class, () -> ktri.decrypt(PASSWORD));
     Assert.assertThrows(PkixException.class, () -> pwri.decrypt(rsaKey.getPrivate()));
+  }
+
+  /**
+   * The encrypted key is not less than the modulus of the wrong key: the RSA cipher may throw a
+   * RuntimeException.
+   */
+  @Test
+  public void wrongKeyWithSmallerModulusRejected() throws Exception {
+    KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
+    rsaGen.initialize(1024);
+    KeyPair smallRsaKey = rsaGen.generateKeyPair();
+    CmsRecipient recipient = new CmsEnvelopedData(new CmsEnvelopedData.Builder()
+        .addKeyTransRecipient(rsaCert).build(CmsAlgorithm.AES256_GCM, CONTENT).getEncoded())
+        .getRecipient(rsaCert);
+    Assert.assertThrows(PkixException.class, () -> recipient.decrypt(smallRsaKey.getPrivate()));
   }
 
   @Test
@@ -346,7 +360,7 @@ public class CmsEnvelopedDataTest {
     return ecGen.generateKeyPair();
   }
 
-  private static X509Certificate selfSigned(String subject, KeyPair keyPair, String sigAlg)
+  private static java.security.cert.X509Certificate selfSigned(String subject, KeyPair keyPair, String sigAlg)
       throws Exception {
     org.bouncycastle.asn1.x500.X500Name name = new org.bouncycastle.asn1.x500.X500Name(subject);
     Date notBefore = new Date(System.currentTimeMillis() - 60_000);

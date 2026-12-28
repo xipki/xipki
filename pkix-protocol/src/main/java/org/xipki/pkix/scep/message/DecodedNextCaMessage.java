@@ -9,13 +9,13 @@ import org.xipki.asn1.cms.Attributes;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.SignedData;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.AttributeOIDs;
-import org.xipki.codec.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.CmsOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.cert.X509Cert;
@@ -106,11 +106,11 @@ public class DecodedNextCaMessage {
 
   @SuppressWarnings("unchecked")
   public static DecodedNextCaMessage decode(
-      CmsSignedData pkiMessage, List<Certificate> certStore) throws CodecException {
+      CmsSignedData pkiMessage, List<X509Certificate> certStore) throws CodecException {
     Args.notNull(pkiMessage, "pkiMessage");
 
     CmsSigner signerInfo = ScepUtil.getOnlySigner(pkiMessage);
-    Certificate signerCert = ScepUtil.getSignerCert(pkiMessage, signerInfo, certStore);
+    X509Certificate signerCert = ScepUtil.getSignerCert(pkiMessage, signerInfo, certStore);
 
     Attributes signedAttrs = Optional.ofNullable(
         signerInfo.getSignedAttributes()).orElseThrow(

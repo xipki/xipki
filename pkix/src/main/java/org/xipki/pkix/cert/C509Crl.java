@@ -3,16 +3,10 @@
 
 package org.xipki.pkix.cert;
 
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificateList;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.Extensions;
 import org.xipki.c509.crl.C509CertificateList;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.name.C509NameVariant;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.ExtensionOIDs;
 import org.xipki.codec.util.Args;
 
 import java.math.BigInteger;

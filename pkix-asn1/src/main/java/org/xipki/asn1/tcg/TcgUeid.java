@@ -8,8 +8,8 @@ import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 /**
  * Defined in
@@ -17,7 +17,7 @@ import org.xipki.codec.exception.CodecException;
  *
  * 6.1.4 UEID Extension
  * This extension contains a UEID [9] that identifies the device containing
- * the private key and is identified by the ertificate’s subjectPublicKey. In
+ * the private key and is identified by the certificate’s subjectPublicKey. In
  * the case of its inclusion as a CRL extension, the device containing the
  * private key is identified by the certificate serial number, which
  * identifies the certificate containing the subjectPublicKey.

@@ -5,10 +5,10 @@ package org.xipki.c509.test;
 
 import org.junit.Assert;
 import org.junit.Test;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.name.C509NameVariant;
 import org.xipki.c509.registry.ConstCertificateType;
 import org.xipki.codec.Hex;
-import org.xipki.c509.name.C509Name;
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
 import org.xipki.codec.exception.CodecException;
 

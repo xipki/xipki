@@ -5,16 +5,7 @@ package test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.cmp.CertResponse;
-import org.xipki.asn1.cmp.CertifiedKeyPair;
-import org.xipki.asn1.cmp.Challenge;
-import org.xipki.asn1.cmp.ErrorMsgContent;
-import org.xipki.asn1.cmp.PBMParameter;
-import org.xipki.asn1.cmp.PKIBody;
-import org.xipki.asn1.cmp.PKIFreeText;
-import org.xipki.asn1.cmp.PKIHeader;
-import org.xipki.asn1.cmp.PKIStatus;
-import org.xipki.asn1.cmp.PKIStatusInfo;
+import org.xipki.asn1.cmp.*;
 import org.xipki.asn1.cms.SignedData;
 import org.xipki.asn1.crmf.EncKeyWithID;
 import org.xipki.asn1.crmf.EncryptedValue;
@@ -34,47 +25,19 @@ import org.xipki.asn1.tcg.StrengthOfFunction;
 import org.xipki.asn1.tcg.URIReference;
 import org.xipki.asn1.x500.AttributeTypeAndValue;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.DisplayText;
-import org.xipki.asn1.x509.DistributionPoint;
-import org.xipki.asn1.x509.DistributionPointName;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.GeneralName;
-import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.asn1.x509.IssuerSerial;
-import org.xipki.asn1.x509.NoticeReference;
-import org.xipki.asn1.x509.PolicyConstraints;
-import org.xipki.asn1.x509.PrivateKeyUsagePeriod;
-import org.xipki.asn1.x509.ReasonFlags;
-import org.xipki.asn1.x509.RoleSyntax;
-import org.xipki.asn1.x509.TBSCertList;
-import org.xipki.asn1.x509.UserNotice;
-import org.xipki.codec.asn1.Asn1BitString;
-import org.xipki.codec.asn1.Asn1Encodable;
-import org.xipki.codec.asn1.Asn1Integer;
-import org.xipki.codec.asn1.Asn1Null;
-import org.xipki.codec.asn1.Asn1OctetString;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.asn1.Asn1UtcTime;
-import org.xipki.codec.asn1.Asn1Utf8String;
-import org.xipki.codec.asn1.AbstractAsn1Time;
-import org.xipki.codec.asn1.Time;
-import org.xipki.codec.x509.CCMParameters;
+import org.xipki.asn1.x509.*;
+import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.*;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.CCMParameters;
 import org.xipki.codec.x509.DssSigValue;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.RSAPublicKey;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.NistOIDs;
-import org.xipki.codec.x509.id.X509OIDs;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.NistOIDs;
+import org.xipki.asn1.x509.id.X509OIDs;
 
 import java.io.InputStream;
 import java.math.BigInteger;
@@ -217,9 +180,9 @@ public class Asn1StructuresTest {
     AlgorithmIdentifier sigAlg = new AlgorithmIdentifier(new Asn1Oid("1.2.840.10045.4.3.2"));
     Time thisUpdate = new Time(Instant.parse("2026-01-01T00:00:00Z"));
 
-    TBSCertList withEmptyList = new TBSCertList(sigAlg, caSubject(), thisUpdate, null,
+    X509TBSCertList withEmptyList = new X509TBSCertList(sigAlg, caSubject(), thisUpdate, null,
         Collections.emptyList(), null);
-    TBSCertList withNullList = new TBSCertList(sigAlg, caSubject(), thisUpdate, null,
+    X509TBSCertList withNullList = new X509TBSCertList(sigAlg, caSubject(), thisUpdate, null,
         null, null);
     Assert.assertEquals("empty list must be omitted",
         Hex.encode(withNullList.getEncoded()), Hex.encode(withEmptyList.getEncoded()));
@@ -315,7 +278,7 @@ public class Asn1StructuresTest {
     //   authInfo CHOICE { sender [0] GeneralName, publicKeyMAC PKMACValue },
     //   publicKey SubjectPublicKeyInfo }
     // sender: [0] is EXPLICIT since GeneralName is a CHOICE.
-    SubjectPublicKeyInfo spki = Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"))
+    SubjectPublicKeyInfo spki = X509Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"))
         .getTBSCertificate().getSubjectPublicKeyInfo();
     POPOSigningKeyInput input = new POPOSigningKeyInput(GeneralName.ofDnsName("a"), spki);
     String spkiHex = Hex.encode(spki.getEncoded());
@@ -400,7 +363,7 @@ public class Asn1StructuresTest {
   // ---------------- helpers ----------------
 
   private static X500Name caSubject() throws Exception {
-    return Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der")).getSubject();
+    return X509Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der")).getSubject();
   }
 
   // ---------------- decoding of BouncyCastle encodings (regression tests) ----------------
@@ -503,7 +466,7 @@ public class Asn1StructuresTest {
     }
 
     Asn1Sequence seq = Asn1Sequence.fromEncoded(encoded);
-    assertDecodes("Certificate", Hex.encode(encoded), Certificate::fromEncoded);
+    assertDecodes("Certificate", Hex.encode(encoded), X509Certificate::fromEncoded);
 
     Asn1Encodable[] elements = new Asn1Encodable[seq.size() + 1];
     for (int i = 0; i < seq.size(); i++) {
@@ -511,7 +474,7 @@ public class Asn1StructuresTest {
     }
     elements[seq.size()] = Asn1Null.INSTANCE;
     assertRejected("Certificate with trailing element",
-        Hex.encode(new Asn1Sequence(elements).getEncoded()), Certificate::fromEncoded);
+        Hex.encode(new Asn1Sequence(elements).getEncoded()), X509Certificate::fromEncoded);
   }
 
   @Test
@@ -533,7 +496,7 @@ public class Asn1StructuresTest {
     String negativeSerialCert = Hex.encode(new Asn1Sequence(new Asn1Sequence(tbsElements),
         cert.getObjectAt(1), cert.getObjectAt(2)).getEncoded());
     assertRejected("Certificate with negative serial number", negativeSerialCert,
-        Certificate::fromEncoded);
+        X509Certificate::fromEncoded);
 
     // CRLEntry ::= SEQUENCE { userCertificate CertificateSerialNumber, revocationDate Time, ...}
     String revocationDate = Hex.encode(new Asn1UtcTime(Instant.parse("2026-01-01T00:00:00Z"))

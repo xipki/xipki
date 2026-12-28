@@ -5,42 +5,8 @@ package test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.cmp.CAKeyUpdAnnContent;
-import org.xipki.asn1.cmp.CMPCertificate;
-import org.xipki.asn1.cmp.CRLAnnContent;
-import org.xipki.asn1.cmp.CRLSource;
-import org.xipki.asn1.cmp.CRLStatus;
-import org.xipki.asn1.cmp.CertReqTemplateContent;
-import org.xipki.asn1.cmp.Challenge;
-import org.xipki.asn1.cmp.DHBMParameter;
-import org.xipki.asn1.cmp.KeyRecRepContent;
-import org.xipki.asn1.cmp.OOBCertHash;
-import org.xipki.asn1.cmp.PKIBody;
-import org.xipki.asn1.cmp.PKIFreeText;
-import org.xipki.asn1.cmp.PKIHeader;
-import org.xipki.asn1.cmp.PKIMessage;
-import org.xipki.asn1.cmp.PKIMessages;
-import org.xipki.asn1.cmp.PKIStatus;
-import org.xipki.asn1.cmp.PKIStatusInfo;
-import org.xipki.asn1.cmp.POPODecKeyChallContent;
-import org.xipki.asn1.cmp.POPODecKeyRespContent;
-import org.xipki.asn1.cmp.PollRepContent;
-import org.xipki.asn1.cmp.PollRepContentEntry;
-import org.xipki.asn1.cmp.RevAnnContent;
-import org.xipki.asn1.cmp.RevRepContent;
-import org.xipki.asn1.cmp.RootCaKeyUpdateContent;
-import org.xipki.asn1.cms.CMSAlgorithmProtection;
-import org.xipki.asn1.cms.CertificateChoice;
-import org.xipki.asn1.cms.ContentInfo;
-import org.xipki.asn1.cms.EnvelopedData;
-import org.xipki.asn1.cms.KEMRecipientInfo;
-import org.xipki.asn1.cms.OriginatorInfo;
-import org.xipki.asn1.cms.OtherKeyAttribute;
-import org.xipki.asn1.cms.OtherRecipientInfo;
-import org.xipki.asn1.cms.RecipientIdentifier;
-import org.xipki.asn1.cms.RecipientInfo;
-import org.xipki.asn1.cms.RecipientKeyIdentifier;
-import org.xipki.asn1.cms.RevocationInfoChoice;
+import org.xipki.asn1.cmp.*;
+import org.xipki.asn1.cms.*;
 import org.xipki.asn1.cms.ecc.EccCmsSharedInfo;
 import org.xipki.asn1.crmf.CertId;
 import org.xipki.asn1.crmf.CertTemplate;
@@ -62,24 +28,13 @@ import org.xipki.asn1.smime.SMIMECapability;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.AccessDescription;
 import org.xipki.asn1.x509.AuthorityInfoAccessSyntax;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.DistributionPointName;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.asn1.x509.GeneralNames;
 import org.xipki.codec.Hex;
-import org.xipki.codec.asn1.Asn1BitString;
-import org.xipki.codec.asn1.Asn1Encodable;
-import org.xipki.codec.asn1.Asn1GeneralizedTime;
-import org.xipki.codec.asn1.Asn1Integer;
-import org.xipki.codec.asn1.Asn1OctetString;
-import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.asn1.Asn1Primitive;
-import org.xipki.codec.asn1.Asn1Sequence;
-import org.xipki.codec.asn1.Asn1Set;
-import org.xipki.codec.asn1.Asn1Utf8String;
-import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.asn1.Time;
+import org.xipki.codec.asn1.*;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 
@@ -478,16 +433,16 @@ public class Asn1MessagesTest {
     return header;
   }
 
-  private static Certificate cert() throws Exception {
-    return Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"));
+  private static X509Certificate cert() throws Exception {
+    return X509Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"));
   }
 
   private static CMPCertificate cmpCert() throws Exception {
     return CMPCertificate.ofX509v3PKCert(cert());
   }
 
-  private static CertificateList crl() throws Exception {
-    return CertificateList.fromEncoded(Asn1VectorsTest.read("crl-empty.der"));
+  private static X509CertificateList crl() throws Exception {
+    return X509CertificateList.fromEncoded(Asn1VectorsTest.read("crl-empty.der"));
   }
 
   private static KEMRecipientInfo kemRecipientInfo(byte[] ukm) {

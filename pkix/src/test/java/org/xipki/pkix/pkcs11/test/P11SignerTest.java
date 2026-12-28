@@ -8,24 +8,21 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.json.JsonParser;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.KemUtil;
+import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.crypto.core.SecretKeyWithAlias;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkcs11.wrapper.PKCS11KeyId;
 import org.xipki.pkcs11.wrapper.PKCS11T;
 import org.xipki.pkcs11.wrapper.spec.PKCS11KeyPairSpec;
 import org.xipki.pkcs11.wrapper.spec.PKCS11SecretKeySpec;
+import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.SecurityFactoryImpl;
 import org.xipki.pkix.pkcs11.P11CompositeKey;
 import org.xipki.pkix.pkcs11.P11CryptServiceFactory;
 import org.xipki.pkix.pkcs11.P11Module;
@@ -33,14 +30,14 @@ import org.xipki.pkix.pkcs11.P11SignerFactory;
 import org.xipki.pkix.pkcs11.P11Slot;
 import org.xipki.pkix.pkcs11.P11SystemConf;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.sign.CsrControl;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.SignerConf;
+import org.xipki.pkix.test.C509TestUtil;
 import org.xipki.pkix.util.KeyUtil;
 
-import java.math.BigInteger;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PublicKey;
@@ -107,8 +104,8 @@ public class P11SignerTest {
       PublicKey publicKey = slot.getPublicKey(keyId.getPublicKeyHandle());
       KeyPair issuerKp = KeyUtil.generateKeyPair(KeySpec.ED25519);
       Instant now = Instant.now();
-      X509Cert cert = new X509Cert(new Certificate.V3CertBuilder(
-          new X500Name("CN=issuer"), BigInteger.ONE, now, now.plus(1, ChronoUnit.DAYS),
+      X509Cert cert = new X509Cert(new X509Certificate.V3CertBuilder(
+          BigInteger.ONE, now, now.plus(1, ChronoUnit.DAYS),
           new X500Name("CN=SM2"), SubjectPublicKeyInfo.fromPublicKey(publicKey))
           .build(KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner()));
       signAndVerify(label, SignAlgo.SM2_SM3, new CertVariant[]{CertVariant.ofX509(cert)});
@@ -192,7 +189,7 @@ public class P11SignerTest {
     slot.generateKeyPair(KeySpec.MLKEM768,
         new PKCS11KeyPairSpec().token(true).label(label).decapsulate(true));
     try {
-      kemSignAndVerify(label);
+      kemCannotSign(label);
     } finally {
       slot.destroyObjectsByIdLabel(null, label);
     }
@@ -209,67 +206,21 @@ public class P11SignerTest {
     slot.generateKeyPair(KeySpec.P256,
         new PKCS11KeyPairSpec().token(true).label(tradLabel).derive(true));
     try {
-      kemSignAndVerify(P11CompositeKey.COMPOSITE_LABEL_PREFIX + core);
+      kemCannotSign(P11CompositeKey.COMPOSITE_LABEL_PREFIX + core);
     } finally {
       slot.destroyObjectsByIdLabel(null, pqcLabel);
       slot.destroyObjectsByIdLabel(null, tradLabel);
     }
   }
 
-  private static void kemSignAndVerify(String label) throws Exception {
-    byte[] masterKeyValue = new byte[32];
-    new SecureRandom().nextBytes(masterKeyValue);
-    SecretKeyWithAlias masterKey = new SecretKeyWithAlias("mk-1",
-        new SecretKeySpec(masterKeyValue, "HMAC-SHA256"));
-
-    SecurityFactoryImpl securityFactory = new SecurityFactoryImpl() {
-      @Override
-      public CsrControl csrControl() {
-        return new CsrControl() {
-          @Override
-          public KemEncapKey generateKemEncapKey(SubjectPublicKeyInfo publicKey)
-              throws XiSecurityException {
-            return KemUtil.generateKemEncapKey(publicKey, masterKey);
-          }
-        };
-      }
-    };
-
+  /** A KEM key cannot sign: its proof of possession uses the KEM challenge (kemc). */
+  private static void kemCannotSign(String label) throws Exception {
     SignerConf conf = new SignerConf().setModule(MODULE).setSlot(0).setKeyLabel(label)
         .setParallelism(1);
     P11SignerFactory factory = new P11SignerFactory();
     factory.setP11CryptServiceFactory(p11Factory);
-    ConcurrentSigner concurrentSigner =
-        factory.newSigner(securityFactory, "PKCS11", conf, null);
-
-    SignAlgo algo = SignAlgo.KEM_HMAC_SHA256;
-    Assert.assertEquals(algo, concurrentSigner.algorithm());
-
-    ContentVerifierFactory cvp = KeyUtil.getContentVerifierFactory(
-        concurrentSigner.publicKey(), null, masterKey.secretKey());
-
-    Assert.assertTrue("atomic", cvp.get(algo.algorithmIdentifier())
-        .atomicX509Verify(DATA, concurrentSigner.atomicX509Sign(DATA)));
-
-    byte[] otherData = DATA.clone();
-    otherData[0] ^= 1;
-    Assert.assertFalse("other data", cvp.get(algo.algorithmIdentifier())
-        .atomicX509Verify(otherData, concurrentSigner.atomicX509Sign(DATA)));
-
-    Signer signer = concurrentSigner.borrowSigner();
-    try {
-      Assert.assertArrayEquals(algo.algorithmIdentifier().getEncoded(),
-          signer.getEncodedX509AlgId());
-      ContentSigner contentSigner = signer.contentSigner();
-      Assert.assertEquals(algo.algorithmIdentifier(), contentSigner.x509Algorithm());
-      for (int i = 0; i < 2; i++) {
-        contentSigner.getOutputStream().write(DATA);
-        Assert.assertTrue("streaming " + i, cvp.get(algo.algorithmIdentifier())
-            .atomicX509Verify(DATA, contentSigner.getX509Signature()));
-      }
-    } finally {
-      concurrentSigner.requiteSigner(signer);
-    }
+    Assert.assertThrows(GenerationException.class,
+        () -> factory.newSigner(new SecurityFactoryImpl(), "PKCS11", conf, null));
   }
 
   private static P11Slot slot() throws Exception {
@@ -324,7 +275,7 @@ public class P11SignerTest {
     Assert.assertEquals(algo, concurrentSigner.algorithm());
 
     ContentVerifierFactory cvp =
-        KeyUtil.getContentVerifierFactory(concurrentSigner.publicKey(), null, null);
+        KeyUtil.getContentVerifierFactory(concurrentSigner.publicKey(), null);
 
     // atomic
     byte[] signature = concurrentSigner.atomicX509Sign(DATA);
@@ -349,6 +300,8 @@ public class P11SignerTest {
         Assert.assertTrue(algo + ": streaming signature " + i,
             cvp.get(algo.algorithmIdentifier()).atomicX509Verify(DATA, signature));
       }
+
+      C509TestUtil.assertSignAndVerify(algo, contentSigner, cvp, DATA);
     } finally {
       concurrentSigner.requiteSigner(signer);
     }

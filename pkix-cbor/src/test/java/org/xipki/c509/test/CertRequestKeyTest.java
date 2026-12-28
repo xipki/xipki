@@ -4,11 +4,11 @@
 package org.xipki.c509.test;
 
 import org.junit.Test;
-import org.xipki.codec.c509.C509KeyPair;
 import org.xipki.c509.name.C509Name;
 import org.xipki.c509.name.C509RdnAttribute;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
 import org.xipki.c509.registry.ConstRDNAttributeType;
+import org.xipki.codec.c509.C509KeyPair;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 
 import java.security.spec.RSAKeyGenParameterSpec;
 

@@ -11,12 +11,13 @@ import org.xipki.c509.ext.C509ExtnValue;
 import org.xipki.c509.ext.C509SubjectKeyIdentifier;
 import org.xipki.c509.name.C509GeneralName;
 import org.xipki.c509.name.C509GeneralNames;
-import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.c509.registry.ConstExtensionId;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.crypto.AtomicContentSigner;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
+import org.xipki.codec.util.AuthorityKeyIdentifierMode;
 import org.xipki.codec.util.TripleState;
 
 import java.math.BigInteger;
@@ -43,7 +44,7 @@ public final class C509CertificateBuilder {
 
   private final C509Name subject;
 
-  private final C509SubjectPublicKey publicKey;
+  private final C509SubjectPublicKeyInfo publicKey;
 
   private final Map<Long, C509Extension> extensions = new LinkedHashMap<>();
 
@@ -55,18 +56,20 @@ public final class C509CertificateBuilder {
 
   private C509Certificate issuer;
 
-  private C509AkiMode akiMode = C509AkiMode.KEY_ID;
+  private AuthorityKeyIdentifierMode akiMode = AuthorityKeyIdentifierMode.KEY_ID;
 
   private TripleState issuerAltName = TripleState.forbidden;
 
+  private C509AltName issuerAltNameValue;
+
   private boolean autoSubjectKeyId = true;
 
-  private C509CertificateBuilder(C509Name subject, C509SubjectPublicKey publicKey) {
+  private C509CertificateBuilder(C509Name subject, C509SubjectPublicKeyInfo publicKey) {
     this.subject = Args.notNull(subject, "subject");
     this.publicKey = Args.notNull(publicKey, "publicKey");
   }
 
-  public static C509CertificateBuilder of(C509Name subject, C509SubjectPublicKey publicKey) {
+  public static C509CertificateBuilder of(C509Name subject, C509SubjectPublicKeyInfo publicKey) {
     return new C509CertificateBuilder(subject, publicKey);
   }
 
@@ -92,7 +95,7 @@ public final class C509CertificateBuilder {
     return this;
   }
 
-  public C509CertificateBuilder akiMode(C509AkiMode akiMode) {
+  public C509CertificateBuilder akiMode(AuthorityKeyIdentifierMode akiMode) {
     this.akiMode = Args.notNull(akiMode, "akiMode");
     return this;
   }
@@ -101,7 +104,20 @@ public final class C509CertificateBuilder {
    * Whether to copy the subject alternative name of the issuer as issuer alternative name.
    */
   public C509CertificateBuilder issuerAltName(TripleState mode) {
+    return issuerAltName(mode, null);
+  }
+
+  /**
+   * Whether to add the issuer alternative name.
+   *
+   * @param mode whether to add the issuer alternative name.
+   * @param value the issuer alternative name. If {@code null}, the subject alternative name of
+   *        the issuer certificate is used. Also used for a self-signed certificate.
+   * @return this builder.
+   */
+  public C509CertificateBuilder issuerAltName(TripleState mode, C509AltName value) {
     this.issuerAltName = Args.notNull(mode, "mode");
+    this.issuerAltNameValue = value;
     return this;
   }
 
@@ -152,13 +168,16 @@ public final class C509CertificateBuilder {
     }
 
     if (issuerAltName != TripleState.forbidden) {
-      C509AltName san = issuer == null ? null : issuer.extension(ConstExtensionId.subjectAltName,
-          C509AltName.class);
+      C509AltName san = issuerAltNameValue;
+      if (san == null && issuer != null) {
+        san = issuer.extension(ConstExtensionId.subjectAltName, C509AltName.class);
+      }
       if (san != null) {
         all.put(ConstExtensionId.issuerAltName,
             C509Extension.nonCritical(ConstExtensionId.issuerAltName, san));
       } else if (issuerAltName == TripleState.required) {
-        throw new CodecException("the issuer certificate has no subject alternative name");
+        throw new CodecException("could not add required extension IssuerAltName: "
+            + "the issuer has no subject alternative name");
       }
     }
 
@@ -175,19 +194,19 @@ public final class C509CertificateBuilder {
   }
 
   private C509Extension authorityKeyId() {
-    if (akiMode == C509AkiMode.NONE) {
+    if (akiMode == AuthorityKeyIdentifierMode.NONE) {
       return null;
     }
 
     byte[] keyId = null;
-    if (akiMode != C509AkiMode.ISSUER_AND_SERIAL) {
+    if (akiMode != AuthorityKeyIdentifierMode.ISSUER_AND_SERIAL) {
       keyId = issuer.extensions().subjectKeyId();
       if (keyId == null) {
         throw new IllegalStateException("the issuer certificate has no subject key identifier");
       }
     }
 
-    C509AuthorityKeyIdentifier value = (akiMode == C509AkiMode.KEY_ID)
+    C509AuthorityKeyIdentifier value = (akiMode == AuthorityKeyIdentifierMode.KEY_ID)
         ? C509AuthorityKeyIdentifier.ofKeyId(keyId)
         : C509AuthorityKeyIdentifier.ofIssuerAndSerial(keyId,
             C509GeneralNames.of(C509GeneralName.directory(issuer.subject())),

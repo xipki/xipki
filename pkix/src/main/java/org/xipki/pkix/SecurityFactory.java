@@ -6,16 +6,15 @@ package org.xipki.pkix;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.cert.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.sign.AlgorithmValidator;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.CsrControl;
 import org.xipki.pkix.sign.SignerConf;
-import org.xipki.pkix.sign.AlgorithmValidator;
 
-import javax.crypto.SecretKey;
 import java.security.InvalidKeyException;
 import java.security.PublicKey;
 import java.util.Set;
@@ -82,7 +81,7 @@ public interface SecurityFactory {
    */
   default ContentVerifierFactory getContentVerifierFactory(PublicKey publicKey)
       throws InvalidKeyException {
-    return getContentVerifierFactory(publicKey, null, null);
+    return getContentVerifierFactory(publicKey, null);
   }
 
   /**
@@ -93,15 +92,12 @@ public interface SecurityFactory {
    * @param ownerKeyAndCert
    *        The owner's key and certificate for the CSR with Diffie-Hellman PoP.
    *        May be {@code null}.
-   * @param ownerMasterKey
-   *        The owner's master key and certificate for the CSR with KEM PoP.
-   *        May be {@code null}.
    * @return the ContentVerifierProvider
    * @throws InvalidKeyException
    *         If the publicKey is invalid or unsupported.
    */
   ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey)
+      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert)
       throws InvalidKeyException;
 
   /**
@@ -135,7 +131,7 @@ public interface SecurityFactory {
    *         algorithm is accepted, false otherwise.
    */
   default boolean verifyPop(CsrVariant csr, AlgorithmValidator algoValidator) {
-    return verifyPop(csr, algoValidator, null, null);
+    return verifyPop(csr, algoValidator, null);
   }
 
   /**
@@ -149,14 +145,11 @@ public interface SecurityFactory {
    * @param ownerKeyAndCert
    *        The owner's key and certificate for the CSR with Diffie-Hellman PoP.
    *        May be {@code null}.
-   * @param ownerMasterKey
-   *        The ower's secret key for the CSR with KEM-MAC PoP.
-   *        May be {@code null}.
    * @return true if the signature is valid and the signature
    *         algorithm is accepted, false otherwise.
    */
   boolean verifyPop(CsrVariant csr, AlgorithmValidator algoValidator,
-                    DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey);
+                    DHSigStaticKeyCertPair ownerKeyAndCert);
 
   /**
    * Create PublicKey from the {@code subjectPublicKeyInfo}.

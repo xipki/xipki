@@ -5,7 +5,7 @@ package org.xipki.pkix.util;
 
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.ExtendedKeyUsage;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.KeyUsage;
@@ -14,51 +14,47 @@ import org.xipki.c509.cert.C509CertificateBuilder;
 import org.xipki.c509.ext.C509BasicConstraints;
 import org.xipki.c509.ext.C509ExtKeyUsageSyntax;
 import org.xipki.c509.ext.C509KeyUsage;
+import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.c509.C509ECSubjectPublicKey;
-import org.xipki.codec.c509.C509RSASubjectPublicKey;
+import org.xipki.codec.c509.C509ECSubjectPublicKeyInfo;
+import org.xipki.codec.c509.C509RSASubjectPublicKeyInfo;
 import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.KeyPurposeOIDs;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.crypto.ContentVerifierFactory;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.BigIntegers;
 import org.xipki.codec.util.XiArrays;
+import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.KeyPurposeOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.EcCurveEnum;
-import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.crypto.core.composite.CompositeMLDSAPublicKey;
 import org.xipki.pkcs11.wrapper.Functions;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.pkcs12.C509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.pkcs12.C509Pkcs12KeyStoreWrapper;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
 import org.xipki.pkix.pkcs12.KeyStoreWrapper;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.pkcs12.P12ContentSignerBuilder;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.pkcs12.X509Pkcs12KeyStoreWrapper;
+import org.xipki.pkix.pkcs12.Pkcs12KeyStoreWrapper;
+import org.xipki.pkix.sign.CompositeMLDSAContentVerifierFactory;
 import org.xipki.pkix.sign.ConcurrentSigner;
+import org.xipki.pkix.sign.SignatureContentVerifierFactory;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.UnsignedSigner;
-import org.xipki.pkix.sign.CompositeMLDSAContentVerifierFactory;
-import org.xipki.pkix.sign.KEMContentVerifierFactory;
-import org.xipki.pkix.sign.SignatureContentVerifierFactory;
 import org.xipki.pkix.sign.XDHContentVerifierFactory;
 import org.xipki.util.misc.RandomUtil;
 
@@ -164,24 +160,25 @@ public class KeyUtil {
     return KeyInfoUtil.generateKeyPair(keySpec);
   }
 
-  public static X509KeyPairWithSubjectPublicKeyInfo generateX509KeyPair2(KeySpec keySpec)
+  public static KeyPairWithSubjectPublicKeyInfo generateX509KeyPair2(KeySpec keySpec)
       throws Exception {
     KeyPair keypair = generateKeyPair(keySpec);
     SubjectPublicKeyInfo pkInfo = createX509SubjectPublicKeyInfo(keypair.getPublic());
-    return new X509KeyPairWithSubjectPublicKeyInfo(keypair, pkInfo);
+    return new KeyPairWithSubjectPublicKeyInfo(keypair, SubjectPublicKeyInfoVariant.ofX509(pkInfo));
   }
 
-  public static C509KeyPairWithSubjectPublicKeyInfo generateC509KeyPair2(KeySpec keySpec)
+  public static KeyPairWithSubjectPublicKeyInfo generateC509KeyPair2(KeySpec keySpec)
       throws Exception {
     KeyPair keypair = generateKeyPair(keySpec);
     SubjectPublicKeyInfo pkInfo = createX509SubjectPublicKeyInfo(keypair.getPublic());
-    return new C509KeyPairWithSubjectPublicKeyInfo(keypair,
-        C509SubjectPublicKey.fromSubjectPublicKeyInfo(pkInfo));
+    return new KeyPairWithSubjectPublicKeyInfo(keypair,
+        SubjectPublicKeyInfoVariant.ofC509(
+            C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(pkInfo)));
   }
 
-  public static X509Pkcs12KeyStoreWrapper generateX509KeyPair3(
+  public static Pkcs12KeyStoreWrapper generateX509KeyPair3(
       KeySpec keySpec, KeystoreGenerationParameters params) throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = generateX509KeyPair2(keySpec);
+    KeyPairWithSubjectPublicKeyInfo kp = generateX509KeyPair2(keySpec);
 
     // 10 minutes past
     Instant notBefore = Instant.now().minus(10, ChronoUnit.MINUTES);
@@ -189,7 +186,7 @@ public class KeyUtil {
 
     String dnStr = "CN=DUMMY";
     X500Name subjectDn = new X500Name(dnStr);
-    SubjectPublicKeyInfo subjectPublicKeyInfo = kp.subjectPublicKeyInfo();
+    SubjectPublicKeyInfo subjectPublicKeyInfo = kp.subjectPublicKeyInfo().x509();
     Signer signer;
     if (params.unsigned() != null && params.unsigned()) {
       signer = UnsignedSigner.INSTANCE;
@@ -198,23 +195,22 @@ public class KeyUtil {
     }
 
     // Generate keystore
-    Certificate.V3CertBuilder certGenerator = new Certificate.V3CertBuilder(
-        subjectDn, BigInteger.ONE, notBefore, notAfter, subjectDn, subjectPublicKeyInfo);
+    X509Certificate.V3CertBuilder certGenerator = new X509Certificate.V3CertBuilder(
+        BigInteger.ONE, notBefore, notAfter, subjectDn, subjectPublicKeyInfo);
 
-    byte[] encodedPkData = kp.subjectPublicKeyInfo().subjectPublicKey();
-    byte[] skiValue = HashAlgo.SHA1.hash(encodedPkData);
+    byte[] skiValue = kp.subjectPublicKeyInfo().computeDefaultSubjectKeyIdentifier();
     certGenerator.addExtension(Extension.ofSubjectKeyIdentifier(false, skiValue));
     certGenerator.addExtension(Extension.ofBasicConstraints(true, new BasicConstraints(false)));
     certGenerator.addExtension(Extension.ofKeyUsage(true, KeyUsage.digitalSignature));
     certGenerator.addExtension(Extension.ofExtendedKeyUsage(false,
         new ExtendedKeyUsage(KeyPurposeOIDs.id_kp_clientAuth, KeyPurposeOIDs.id_kp_serverAuth)));
 
-    Certificate cert = certGenerator.build(signer.contentSigner());
+    X509Certificate cert = certGenerator.build(signer.contentSigner());
 
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
     ks.load((byte[]) null, params.password());
 
-    ks.setKeyEntry("main", PrivateKeyInfo.fromPrivateKey(kp.keypair().getPrivate()), cert);
+    ks.setX509KeyEntry("main", PrivateKeyInfo.fromPrivateKey(kp.keypair().getPrivate()), cert);
 
     ByteArrayOutputStream ksStream = new ByteArrayOutputStream();
     try {
@@ -223,15 +219,15 @@ public class KeyUtil {
       ksStream.flush();
     }
 
-    X509Pkcs12KeyStoreWrapper result = new X509Pkcs12KeyStoreWrapper(ksStream.toByteArray());
+    Pkcs12KeyStoreWrapper result = new Pkcs12KeyStoreWrapper(ksStream.toByteArray());
     result.setKeystoreObject(ks);
     result.setSubjectPublicKeyInfo(kp.subjectPublicKeyInfo());
     return result;
   } // method generateX509KeyPair3
 
-  public static C509Pkcs12KeyStoreWrapper generateC509KeyPair3(
+  public static Pkcs12KeyStoreWrapper generateC509KeyPair3(
       KeySpec keySpec, KeystoreGenerationParameters params) throws Exception {
-    C509KeyPairWithSubjectPublicKeyInfo kp = generateC509KeyPair2(keySpec);
+    KeyPairWithSubjectPublicKeyInfo kp = generateC509KeyPair2(keySpec);
 
     // 10 minutes past
     Instant notBefore = Instant.now().minus(10, ChronoUnit.MINUTES);
@@ -239,7 +235,7 @@ public class KeyUtil {
 
     String dnStr = "CN=DUMMY";
     C509Name subjectDn = new C509Name(dnStr);
-    C509SubjectPublicKey subjectPublicKeyInfo = kp.subjectPublicKeyInfo();
+    C509SubjectPublicKeyInfo subjectPublicKeyInfo = kp.subjectPublicKeyInfo().c509();
     Signer signer;
     if (params.unsigned() != null && params.unsigned()) {
       signer = UnsignedSigner.INSTANCE;
@@ -273,7 +269,7 @@ public class KeyUtil {
       ksStream.flush();
     }
 
-    C509Pkcs12KeyStoreWrapper result = new C509Pkcs12KeyStoreWrapper(ksStream.toByteArray());
+    Pkcs12KeyStoreWrapper result = new Pkcs12KeyStoreWrapper(ksStream.toByteArray());
     result.setKeystoreObject(ks);
     result.setSubjectPublicKeyInfo(kp.subjectPublicKeyInfo());
     return result;
@@ -325,10 +321,10 @@ public class KeyUtil {
   public static C509SubjectPublicKeyInfo createC509SubjectPublicKeyInfo(PublicKey publicKey)
       throws InvalidKeyException {
     Args.notNull(publicKey, "publicKey");
-    C509SubjectPublicKey c509PublicKey;
+    C509SubjectPublicKeyInfo c509PublicKey;
     if (publicKey instanceof RSAPublicKey) {
       RSAPublicKey rsaPubKey = (RSAPublicKey) publicKey;
-      c509PublicKey = new C509RSASubjectPublicKey(
+      c509PublicKey = new C509RSASubjectPublicKeyInfo(
           rsaPubKey.getModulus(), rsaPubKey.getPublicExponent());
     } else if (publicKey instanceof ECPublicKey) {
       ECPublicKey ecPubKey = (ECPublicKey) publicKey;
@@ -336,33 +332,19 @@ public class KeyUtil {
       ECParameterSpec paramSpec = ecPubKey.getParams();
       Asn1Oid curveOid = detectCurveOid(paramSpec);
 
-      ECPoint pointW = ecPubKey.getW();
-      BigInteger wx = pointW.getAffineX();
-      if (wx.signum() != 1) {
-        throw new InvalidKeyException("Wx is not positive");
-      }
-
-      BigInteger wy = pointW.getAffineY();
-      if (wy.signum() != 1) {
-        throw new InvalidKeyException("Wy is not positive");
-      }
-
-      int keysize = (paramSpec.getCurve().getField().getFieldSize() + 7) / 8;
-      byte[] wxBytes = BigIntegers.asUnsignedByteArray(keysize, wx);
-      byte[] wyBytes = BigIntegers.asUnsignedByteArray(keysize, wy);
-      byte[] pubKey = XiArrays.concatenate(new byte[]{4}, wxBytes, wyBytes);
-      c509PublicKey = new C509ECSubjectPublicKey(
+      byte[] pubKey = encodeUncompressedEcPoint(ecPubKey);
+      c509PublicKey = new C509ECSubjectPublicKeyInfo(
           ConstPublicKeyAlgorithm.codeForCurveOid(curveOid), pubKey);
     } else {
       try {
-        c509PublicKey = C509SubjectPublicKey.fromSubjectPublicKeyInfo(
+        c509PublicKey = C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(
             SubjectPublicKeyInfo.fromPublicKey(publicKey));
       } catch (CodecException | InvalidKeySpecException e) {
         throw new InvalidKeyException("could not parse encoded PublicKey", e);
       }
     }
 
-    return new C509SubjectPublicKeyInfo(c509PublicKey);
+    return c509PublicKey;
   } // method createC509SubjectPublicKeyInfo
 
   public static SubjectPublicKeyInfo createX509SubjectPublicKeyInfo(PublicKey publicKey)
@@ -380,21 +362,7 @@ public class KeyUtil {
       ECParameterSpec paramSpec = ecPubKey.getParams();
       Asn1Oid curveOid = detectCurveOid(paramSpec);
 
-      ECPoint pointW = ecPubKey.getW();
-      BigInteger wx = pointW.getAffineX();
-      if (wx.signum() != 1) {
-        throw new InvalidKeyException("Wx is not positive");
-      }
-
-      BigInteger wy = pointW.getAffineY();
-      if (wy.signum() != 1) {
-        throw new InvalidKeyException("Wy is not positive");
-      }
-
-      int keysize = (paramSpec.getCurve().getField().getFieldSize() + 7) / 8;
-      byte[] wxBytes = BigIntegers.asUnsignedByteArray(keysize, wx);
-      byte[] wyBytes = BigIntegers.asUnsignedByteArray(keysize, wy);
-      byte[] pubKey = XiArrays.concatenate(new byte[]{4}, wxBytes, wyBytes);
+      byte[] pubKey = encodeUncompressedEcPoint(ecPubKey);
       AlgorithmIdentifier algId = new AlgorithmIdentifier(AlgorithmOIDs.id_ecPublicKey, curveOid);
       return new SubjectPublicKeyInfo(algId, pubKey);
     } else {
@@ -405,6 +373,25 @@ public class KeyUtil {
       }
     }
   } // method createX509SubjectPublicKeyInfo
+
+  private static byte[] encodeUncompressedEcPoint(ECPublicKey ecPubKey)
+      throws InvalidKeyException {
+    ECPoint pointW = ecPubKey.getW();
+    BigInteger wx = pointW.getAffineX();
+    if (wx.signum() != 1) {
+      throw new InvalidKeyException("Wx is not positive");
+    }
+
+    BigInteger wy = pointW.getAffineY();
+    if (wy.signum() != 1) {
+      throw new InvalidKeyException("Wy is not positive");
+    }
+
+    int keysize = (ecPubKey.getParams().getCurve().getField().getFieldSize() + 7) / 8;
+    byte[] wxBytes = BigIntegers.asUnsignedByteArray(keysize, wx);
+    byte[] wyBytes = BigIntegers.asUnsignedByteArray(keysize, wy);
+    return XiArrays.concatenate(new byte[]{4}, wxBytes, wyBytes);
+  }
 
   public static ECPublicKey createECPublicKey(EcCurveEnum curve, byte[] encodedPoint)
       throws InvalidKeySpecException {
@@ -426,11 +413,11 @@ public class KeyUtil {
 
   public static ContentVerifierFactory getContentVerifierFactory(PublicKey publicKey)
       throws InvalidKeyException {
-    return getContentVerifierFactory(publicKey, (DHSigStaticKeyCertPair.X509) null, null);
+    return getContentVerifierFactory(publicKey, (DHSigStaticKeyCertPair) null);
   }
 
   public static ContentVerifierFactory getContentVerifierFactory(
-      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert, SecretKey ownerMasterKey)
+      PublicKey publicKey, DHSigStaticKeyCertPair ownerKeyAndCert)
       throws InvalidKeyException {
     Args.notNull(publicKey, "publicKey");
 
@@ -454,10 +441,7 @@ public class KeyUtil {
 
         return new XDHContentVerifierFactory(publicKey, ownerKeyAndCert);
       } else if (keySpec.isMlkem() || keySpec.isCompositeMLKEM()) {
-        if (ownerMasterKey == null) {
-          throw new InvalidKeyException("ownerMasterKey is required but absent");
-        }
-        return new KEMContentVerifierFactory(publicKey, ownerMasterKey);
+        throw new InvalidKeyException("a KEM key cannot sign");
       } else if (keySpec.isCompositeMLDSA() && publicKey instanceof CompositeMLDSAPublicKey) {
         return new CompositeMLDSAContentVerifierFactory((CompositeMLDSAPublicKey) publicKey);
       }

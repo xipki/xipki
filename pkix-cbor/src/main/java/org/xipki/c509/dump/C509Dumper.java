@@ -4,8 +4,8 @@
 package org.xipki.c509.dump;
 
 import org.xipki.c509.base.C509CborItem;
-import org.xipki.c509.crl.C509RevokedCertsControl;
 import org.xipki.c509.crl.C509RevocationReason;
+import org.xipki.c509.crl.C509RevokedCertsControl;
 import org.xipki.c509.ext.C509KeyUsage;
 import org.xipki.c509.ext.C509ReasonFlags;
 import org.xipki.c509.ext.C509TLSFeatures;
@@ -16,17 +16,17 @@ import org.xipki.c509.ocsp.C509OCSPResponse;
 import org.xipki.c509.ocsp.C509ResponseStatus;
 import org.xipki.c509.registry.ConstAccessMethod;
 import org.xipki.c509.registry.ConstAttributeType;
+import org.xipki.c509.registry.ConstCertificatePolicy;
 import org.xipki.c509.registry.ConstCertificateType;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.registry.ConstGeneralNameTag;
-import org.xipki.c509.registry.ConstCertificatePolicy;
 import org.xipki.c509.registry.ConstPolicyQualifier;
 import org.xipki.c509.registry.ConstRegistry;
 import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.cbor.CborDiag;
 import org.xipki.codec.cbor.CborType;
 import org.xipki.codec.exception.CodecException;
@@ -121,6 +121,7 @@ public final class C509Dumper extends CborDiag {
     ext(this::dumpPolicies, ConstExtensionId.certificatePolicies);
     ext(this::dumpDistPoints, ConstExtensionId.cRLDistributionPoints, ConstExtensionId.freshestCRL);
     ext(this::dumpExtKeyUsage, ConstExtensionId.extKeyUsage);
+    ext(this::dumpIssuingDistPoint, ConstExtensionId.issuingDistributionPoint);
     ext(this::dumpIpAddrBlocks, ConstExtensionId.ipAddrBlocks, ConstExtensionId.ipAddrBlocks_v2);
     ext(this::dumpAltName, ConstExtensionId.subjectAltName, ConstExtensionId.issuerAltName);
     ext(this::dumpKeyUsage, ConstExtensionId.keyUsage);
@@ -128,6 +129,8 @@ public final class C509Dumper extends CborDiag {
     ext(this::dumpNameConstraints, ConstExtensionId.nameConstraints);
     ext(this::dumpPolicyConstraints, ConstExtensionId.policyConstraints);
     ext(this::dumpPolicyMappings, ConstExtensionId.policyMappings);
+    ext(this::dumpMtcCa, ConstExtensionId.mtcCertificationAuthority_SHA256);
+    ext(this::dumpMtcTlogPrefixUrls, ConstExtensionId.mtcTlogPrefixURLs);
     ext(this::dumpTlsFeatures, ConstExtensionId.tlsfeature);
     ext(this::dumpPreferredSigAlgs, ConstExtensionId.ocsp_pref_sig_algs);
     ext((level, label) -> printTextString(level, label), ConstExtensionId.ocsp_stir_tn);
@@ -727,6 +730,20 @@ public final class C509Dumper extends CborDiag {
     printLongObj(level + 1, "[1]. inhibitPolicyMapping");
   }
 
+  private void dumpMtcCa(int level, String label) throws CodecException {
+    printAndReadArrayLen(level, label);
+    dumpAlgorithm(level + 1, ConstRegistry.SIGNATURE_ALGORITHM, "[0]. sigAlg");
+    output(level + 1, "[1]. minSerial");
+    output(level + 1, "[2]. maxSerial");
+  }
+
+  private void dumpMtcTlogPrefixUrls(int level, String label) throws CodecException {
+    int n = printAndReadArrayLen(level, label);
+    for (int i = 0; i < n; i++) {
+      printTextString(level + 1, "[" + i + "]. URL");
+    }
+  }
+
   private void dumpNameConstraints(int level, String label) throws CodecException {
     printAndReadArrayLen(level, label);
     dumpNullableGeneralNames(level + 1, "[0]. permittedSubtrees");
@@ -760,6 +777,23 @@ public final class C509Dumper extends CborDiag {
       } else {
         dumpName(level + 2, "[2]. cRLIssuer");
       }
+    }
+  }
+
+  private void dumpIssuingDistPoint(int level, String label) throws CodecException {
+    printAndReadArrayLen(level, label);
+    if (peekType().isNull()) {
+      printNull(level + 1, "[0]. distributionPoint");
+    } else {
+      printTextString(level + 1, "[0]. distributionPoint");
+    }
+    note(level + 1, "[1]. onlyContainsUserCerts=" + readBoolean());
+    note(level + 1, "[2]. onlyContainsCACerts=" + readBoolean());
+    if (peekType().isNull()) {
+      printNull(level + 1, "[3]. onlySomeReasons");
+    } else {
+      int v = readInt();
+      note(level + 1, "[3]. onlySomeReasons=" + v + ": " + new C509ReasonFlags(v).names());
     }
   }
 

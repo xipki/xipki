@@ -133,7 +133,7 @@ public abstract class C509GeneralName extends C509CborItem {
   }
 
   public static C509GeneralName smtpUtf8Mailbox(String mailbox) {
-    return new Text(ConstGeneralNameTag.SmtpUTF8Mailbox, "SMTP", mailbox);
+    return new Text(ConstGeneralNameTag.smtpUTF8Mailbox, "SMTP", mailbox);
   }
 
   public static C509GeneralName directory(C509Name name) {
@@ -285,7 +285,7 @@ public abstract class C509GeneralName extends C509CborItem {
       case ConstGeneralNameTag.dNSName:
       case ConstGeneralNameTag.uniformResourceIdentifier:
       case ConstGeneralNameTag.rfc822Name:
-      case ConstGeneralNameTag.SmtpUTF8Mailbox:
+      case ConstGeneralNameTag.smtpUTF8Mailbox:
       case ConstGeneralNameTag.directoryName:
       case ConstGeneralNameTag.registeredID:
       case ConstGeneralNameTag.otherName:
@@ -307,7 +307,7 @@ public abstract class C509GeneralName extends C509CborItem {
         return uri(in.readTextString());
       case ConstGeneralNameTag.rfc822Name:
         return rfc822(in.readTextString());
-      case ConstGeneralNameTag.SmtpUTF8Mailbox:
+      case ConstGeneralNameTag.smtpUTF8Mailbox:
         return smtpUtf8Mailbox(in.readTextString());
       case ConstGeneralNameTag.directoryName:
         return directory(C509Name.read(in));

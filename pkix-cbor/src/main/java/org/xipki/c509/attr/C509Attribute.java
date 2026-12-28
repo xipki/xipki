@@ -28,8 +28,7 @@ import org.xipki.codec.util.Args;
 public final class C509Attribute extends C509CborItem implements Comparable<C509Attribute> {
 
   static final C509Catalog<C509AttrValue> CATALOG = new
-      C509Catalog<C509AttrValue>(C509RawAttrValue::read,
-      ConstAttributeType::describe)
+      C509Catalog<C509AttrValue>(C509RawAttrValue::read, ConstAttributeType::describe)
       .bind(C509ChallengePassword.class, C509ChallengePassword::read,
           ConstAttributeType.challengePassword)
       .bind(C509ExtensionRequest.class, C509ExtensionRequest::read,
@@ -38,7 +37,8 @@ public final class C509Attribute extends C509CborItem implements Comparable<C509
           ConstAttributeType.privateKeyPossessionStatement)
       .bind(C509ChangeSubjectName.class, C509ChangeSubjectName::read,
           ConstAttributeType.changeSubjectName)
-      .bind(C509DateOfBirth.class, C509DateOfBirth::read, ConstAttributeType.dateOfBirth)
+      .bind(C509KemPopNonce.class,   C509KemPopNonce::read,   ConstAttributeType.kemPopNonce)
+      .bind(C509DateOfBirth.class,   C509DateOfBirth::read,   ConstAttributeType.dateOfBirth)
       .bind(C509TextAttrValue.class, C509TextAttrValue::read, ConstAttributeType.placeOfBirth)
       .bind(C509TextAttrValue.class, C509TextAttrValue::read, ConstAttributeType.gender)
       .bind(C509TextAttrValue.class, C509TextAttrValue::read,

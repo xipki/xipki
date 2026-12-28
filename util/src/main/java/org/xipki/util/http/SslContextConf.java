@@ -3,11 +3,11 @@
 
 package org.xipki.util.http;
 
-import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.Base64;
+import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.util.misc.CompareUtil;
 import org.xipki.util.conf.FileOrBinary;
+import org.xipki.util.misc.CompareUtil;
 import org.xipki.util.password.Passwords;
 
 import javax.net.ssl.HostnameVerifier;

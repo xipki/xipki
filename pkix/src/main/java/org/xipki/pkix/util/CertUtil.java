@@ -5,18 +5,25 @@ package org.xipki.pkix.util;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificationRequest;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
+import org.xipki.asn1.x509.Extensions;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.crl.C509CertificateList;
 import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.c509.ext.C509Extensions;
 import org.xipki.codec.Base64;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
+import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.crypto.core.pem.PemObject;
 import org.xipki.crypto.core.pem.PemReader;
 import org.xipki.pkix.cert.C509Cert;
@@ -24,6 +31,8 @@ import org.xipki.pkix.cert.C509Crl;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.CsrVariant;
+import org.xipki.pkix.cert.ExtensionsVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509Crl;
 import org.xipki.util.conf.FileOrBinary;
@@ -87,16 +96,11 @@ public class CertUtil {
   }
 
   public static List<CertVariant> parseCerts(byte[] certsBytes)
-      throws IOException, CertificateException {
+      throws CertificateException {
     try (InputStream is = new ByteArrayInputStream(certsBytes)) {
       return parseCerts(is);
-    }
-  }
-
-  public static List<CertVariant> parseCerts(File certsFile)
-      throws IOException, CertificateException {
-    try (InputStream is = Files.newInputStream(certsFile.toPath())) {
-      return parseCerts(is);
+    } catch (IOException e) {
+      throw new CertificateException(e);
     }
   }
 
@@ -162,7 +166,7 @@ public class CertUtil {
       }
       int byte0 = 0xFF & rawBytes[0];
       if (byte0 == 0x30) {
-        return CertVariant.ofX509(new X509Cert(Certificate.fromEncoded(rawBytes), rawBytes));
+        return CertVariant.ofX509(new X509Cert(X509Certificate.fromEncoded(rawBytes), rawBytes));
       } else {
         return CertVariant.ofC509(new C509Cert(C509Certificate.parse(rawBytes), rawBytes));
       }
@@ -171,24 +175,56 @@ public class CertUtil {
     }
   }
 
-  public static CsrVariant parseCsr(File file) throws IOException {
+  public static CsrVariant parseCsr(File file) throws IOException, CodecException {
     return parseCsr(IoUtil.read(IoUtil.expandFilepath(notNull(file, "file"))));
   }
 
-  public static CsrVariant parseCsr(byte[] csrBytes) throws IOException {
-    try {
-      byte[] rawBytes = toRawEncoded(csrBytes);
-      if (rawBytes.length == 0) {
-        throw new IOException("empty CSR");
-      }
-      int byte0 = 0xFF & rawBytes[0];
-      if (byte0 == 0x30) {
-        return CsrVariant.ofX509(CertificationRequest.fromEncoded(rawBytes));
-      } else {
-        return CsrVariant.ofC509(C509CertificationRequest.parse(rawBytes));
-      }
-    } catch (CodecException ex) {
-      throw new IOException("invalid CSR bytes", ex);
+  public static CsrVariant parseCsr(byte[] csrBytes) throws CodecException {
+    byte[] rawBytes = toRawEncoded(csrBytes);
+    if (rawBytes.length == 0) {
+      throw new CodecException("empty CSR");
+    }
+    int byte0 = 0xFF & rawBytes[0];
+    if (byte0 == 0x30) {
+      return CsrVariant.ofX509(X509CertificationRequest.fromEncoded(rawBytes));
+    } else {
+      return CsrVariant.ofC509(C509CertificationRequest.parse(rawBytes));
+    }
+  }
+
+  public static NameVariant parseName(CertFormat certFormat, byte[] bytes)
+      throws CodecException {
+    byte[] rawBytes = toRawEncoded(bytes);
+    if (rawBytes.length == 0) {
+      throw new CodecException("empty extensions");
+    }
+    return NameVariant.parse(certFormat, rawBytes);
+  }
+
+  public static ExtensionsVariant parseExtensions(byte[] bytes) throws CodecException {
+    byte[] rawBytes = toRawEncoded(bytes);
+    if (rawBytes.length == 0) {
+      throw new CodecException("empty extensions");
+    }
+    int byte0 = 0xFF & rawBytes[0];
+    if (byte0 == 0x30) {
+      return ExtensionsVariant.ofX509(Extensions.fromEncoded(rawBytes));
+    } else {
+      return ExtensionsVariant.ofC509(C509Extensions.parse(rawBytes));
+    }
+  }
+
+  public static SubjectPublicKeyInfoVariant parseSubjectPKInfo(byte[] pkInfoBytes)
+      throws CodecException {
+    byte[] rawBytes = toRawEncoded(pkInfoBytes);
+    if (rawBytes.length == 0) {
+      throw new CodecException("empty SubjectPublicKeyInfo");
+    }
+    int byte0 = 0xFF & rawBytes[0];
+    if (byte0 == 0x30) {
+      return SubjectPublicKeyInfoVariant.ofX509(SubjectPublicKeyInfo.fromEncoded(rawBytes));
+    } else {
+      return SubjectPublicKeyInfoVariant.ofC509(C509SubjectPublicKeyInfo.parse(rawBytes));
     }
   }
 
@@ -266,8 +302,7 @@ public class CertUtil {
   } // method pemToDer
 
   public static String toPemCert(CertVariant cert) {
-    return StringUtil.toUtf8String(PemEncoder.encode(
-        notNull(cert, "cert").getEncoded(), PemEncoder.PemLabel.CERTIFICATE));
+    return StringUtil.toUtf8String(notNull(cert, "cert").pemEncode());
   }
 
   public static CrlVariant parseCrl(File file) throws IOException, CRLException {
@@ -280,12 +315,24 @@ public class CertUtil {
       byte[] rawBytes = toRawEncoded(encodedCrl);
       int byte0 = 0xFF & rawBytes[0];
       if (byte0 == 0x30) {
-        return CrlVariant.ofX509(new X509Crl(CertificateList.fromEncoded(encoded), encoded));
+        return CrlVariant.ofX509(new X509Crl(X509CertificateList.fromEncoded(encoded), encoded));
       } else {
         return CrlVariant.ofC509(new C509Crl(C509CertificateList.parse(rawBytes), encoded));
       }
     } catch (CodecException ex) {
       throw new CRLException("the given one is not a valid X.509 CRL");
+    }
+  }
+
+  public static void assertCsrAndCertMatch(
+      CsrVariant csr, CertVariant targetCert, boolean caCertRequired)
+      throws XiSecurityException {
+    if (csr.hasX509() && targetCert.hasX509()) {
+      X509Util.assertCsrAndCertMatch(csr.x509(), targetCert.x509().getCert(), caCertRequired);
+    } else if (csr.hasC509() && targetCert.hasC509()) {
+      C509Util.assertCsrAndCertMatch(csr.c509(), targetCert.c509().getCert(), caCertRequired);
+    } else {
+      throw new XiSecurityException("csr and targetCert have different certFormat");
     }
   }
 
@@ -374,12 +421,6 @@ public class CertUtil {
     return sb.toString();
   }
 
-
-  public static String encodePemCertificate(byte[] certBytes, PemEncoder.PemLabel pemLabel) {
-    Args.notNull(certBytes, "certBytes");
-    return StringUtil.toUtf8String(PemEncoder.encode(certBytes, pemLabel));
-  }
-
   public static String encodePemCertificates(byte[][] certchain, PemEncoder.PemLabel pemLabel) {
     if (CollectionUtil.isEmpty(certchain)) {
       return null;
@@ -465,11 +506,7 @@ public class CertUtil {
       }
     }
 
-    if (issuerCert.hasX509()) {
-      issues = issuerCert.x509Cert().subject().equals(cert.x509Cert().issuer());
-    } else {
-      issues = issuerCert.c509Cert().subject().equals(cert.c509Cert().issuer());
-    }
+    issues = issuerCert.subject().equals(cert.issuer());
 
     if (issues) {
       byte[] ski = issuerCert.subjectKeyId();
@@ -487,11 +524,6 @@ public class CertUtil {
       return text;
     }
     return StringUtil.concat(text.substring(0, maxLen - 13), "...skipped...");
-  }
-
-  public static List<CertVariant> parseCerts(List<FileOrBinary> certsConf)
-      throws InvalidConfException {
-    return parseCerts(certsConf, null);
   }
 
   /**

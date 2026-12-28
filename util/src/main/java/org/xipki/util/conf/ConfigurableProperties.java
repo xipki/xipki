@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Configurable Properties.
- * ${env:ENVIROMENT-NAME} for the environment, and ${sys:JAVA-PROPERTY-NAME}
+ * ${env:ENVIRONMENT-NAME} for the environment, and ${sys:JAVA-PROPERTY-NAME}
  * for the Java system property.
  *
  * @author Lijun Liao (xipki)

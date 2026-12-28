@@ -14,12 +14,12 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.codec.exception.GenerationException;
-import org.xipki.codec.x509.AlgorithmIdentifier;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.crypto.ContentSigner;
 import org.xipki.codec.crypto.ContentVerifier;
 import org.xipki.codec.crypto.ContentVerifierFactory;
+import org.xipki.codec.exception.GenerationException;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.SignAlgo;
 
 import java.io.ByteArrayOutputStream;
@@ -34,7 +34,6 @@ import java.security.PublicKey;
 import java.security.Security;
 import java.security.Signature;
 import java.security.SignatureException;
-import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.util.Date;
@@ -58,15 +57,15 @@ public class TestUtil {
   public static class KeyAndCert {
     public final KeyPair keyPair;
     public final X509CertificateHolder bcCert;
-    public final Certificate cert;
+    public final X509Certificate cert;
 
     KeyAndCert(KeyPair keyPair, X509CertificateHolder bcCert) throws Exception {
       this.keyPair = keyPair;
       this.bcCert = bcCert;
-      this.cert = Certificate.fromEncoded(bcCert.getEncoded());
+      this.cert = X509Certificate.fromEncoded(bcCert.getEncoded());
     }
 
-    public X509Certificate jceCert() throws Exception {
+    public java.security.cert.X509Certificate jceCert() throws Exception {
       return new JcaX509CertificateConverter()
           .setProvider(BC).getCertificate(bcCert);
     }
@@ -159,7 +158,7 @@ public class TestUtil {
    * A {@link ContentVerifierFactory} with JCA {@link Signature}, the algorithm name is
    * resolved by BouncyCastle.
    */
-  public static ContentVerifierFactory verifierProvider(PublicKey key, Certificate cert) {
+  public static ContentVerifierFactory verifierProvider(PublicKey key, X509Certificate cert) {
     return new ContentVerifierFactory() {
       @Override
       public boolean hasAssociatedCertificate() {

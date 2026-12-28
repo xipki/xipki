@@ -7,9 +7,9 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.cert.C509TBSCertificate;
-import org.xipki.codec.c509.C509KeyPair;
 import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.C509KeyPair;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.cbor.ByteArrayCborDecoder;
 import org.xipki.codec.cbor.CborDecoder;
 

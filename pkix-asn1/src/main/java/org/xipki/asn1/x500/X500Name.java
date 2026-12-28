@@ -3,20 +3,20 @@
 
 package org.xipki.asn1.x500;
 
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1GeneralizedTime;
 import org.xipki.codec.asn1.Asn1IA5String;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1PrintableString;
+import org.xipki.codec.asn1.Asn1RelativeOid;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Utf8String;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.id.X509OIDs;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ToStringUtil;
 
 import java.util.ArrayList;
@@ -49,154 +49,153 @@ public class X500Name extends Asn1Encodable {
   /**
    * country code - StringType(SIZE(2))
    */
-  public static final Asn1Oid C = oid("2.5.4.6", "C");
+  public static final Asn1Oid C = oid(AttributeOIDs.country, "C");
 
   /**
    * organization - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid O = oid("2.5.4.10", "O");
+  public static final Asn1Oid O = oid(AttributeOIDs.organization, "O");
 
   /**
    * organizational unit name - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid OU = oid("2.5.4.11", "OU");
+  public static final Asn1Oid OU = oid(AttributeOIDs.organizationalUnit, "OU");
 
   /**
    * Title
    */
-  public static final Asn1Oid T = oid("2.5.4.12", "T");
+  public static final Asn1Oid T = oid(AttributeOIDs.title, "T");
 
   /**
    * common name - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid CN = oid("2.5.4.3", "CN");
+  public static final Asn1Oid CN = oid(AttributeOIDs.commonName, "CN");
 
   /**
    * street - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid STREET = oid("2.5.4.9", "STREET");
+  public static final Asn1Oid STREET = oid(AttributeOIDs.street, "STREET");
 
   /**
    * device serial number name - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid SERIALNUMBER = oid("2.5.4.5", "SERIALNUMBER");
+  public static final Asn1Oid SERIALNUMBER = oid(AttributeOIDs.serialNumber, "SERIALNUMBER");
 
   /**
    * locality name - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid L = oid("2.5.4.7", "L");
+  public static final Asn1Oid L = oid(AttributeOIDs.locality, "L");
 
   /**
    * state, or province name - StringType(SIZE(1..64))
    */
-  public static final Asn1Oid ST = oid("2.5.4.8", "ST");
+  public static final Asn1Oid ST = oid(AttributeOIDs.state, "ST");
 
   /**
    * Naming attributes of type X520name
    */
-  public static final Asn1Oid SURNAME = oid("2.5.4.4", "surname", "sn");
-  public static final Asn1Oid GIVENNAME = oid("2.5.4.42", "GIVENNAME");
-  public static final Asn1Oid INITIALS = oid("2.5.4.43", "INITIALS");
-  public static final Asn1Oid GENERATION = oid("2.5.4.44", "GENERATION");
-  public static final Asn1Oid UNIQUE_IDENTIFIER = oid("2.5.4.45", "UniqueIdentifier");
+  public static final Asn1Oid SURNAME = oid(AttributeOIDs.surname, "surname", "sn");
+  public static final Asn1Oid GIVENNAME = oid(AttributeOIDs.givenName, "GIVENNAME");
+  public static final Asn1Oid INITIALS = oid(AttributeOIDs.initials, "INITIALS");
+  public static final Asn1Oid GENERATION = oid(AttributeOIDs.generationQualifier, "GENERATION");
+  public static final Asn1Oid UNIQUE_IDENTIFIER =
+      oid(AttributeOIDs.uniqueIdentifier, "UniqueIdentifier");
 
-  public static final Asn1Oid DESCRIPTION = oid("2.5.4.13", "DESCRIPTION");
+  public static final Asn1Oid DESCRIPTION = oid(AttributeOIDs.description, "DESCRIPTION");
 
   /**
    * businessCategory - DirectoryString(SIZE(1..128)
    */
-  public static final Asn1Oid BUSINESS_CATEGORY = oid("2.5.4.15",
+  public static final Asn1Oid BUSINESS_CATEGORY = oid(AttributeOIDs.businessCategory,
       "BusinessCategory");
 
   /**
    * postalCode - DirectoryString(SIZE(1..40)
    */
-  public static final Asn1Oid POSTAL_CODE = oid("2.5.4.17", "PostalCode");
+  public static final Asn1Oid POSTAL_CODE = oid(AttributeOIDs.postalCode, "PostalCode");
 
   /**
    * dnQualifier - DirectoryString(SIZE(1..64)
    */
-  public static final Asn1Oid DN_QUALIFIER = oid("2.5.4.46", "DN",
+  public static final Asn1Oid DN_QUALIFIER = oid(AttributeOIDs.dnQualifier, "DN",
       "DNQ", "DNQualifier");
 
   /**
    * RFC 3039 Pseudonym - DirectoryString(SIZE(1..64)
    */
-  public static final Asn1Oid PSEUDONYM = oid("2.5.4.65", "Pseudonym");
+  public static final Asn1Oid PSEUDONYM = oid(AttributeOIDs.pseudonym, "Pseudonym");
 
-  public static final Asn1Oid ROLE = oid("2.5.4.72", "ROLE");
+  public static final Asn1Oid ROLE = oid(AttributeOIDs.role, "ROLE");
 
   /**
    * RFC 3039 DateOfBirth - GeneralizedTime - YYYYMMDD000000Z
    */
-  public static final Asn1Oid DATE_OF_BIRTH = oid("1.3.6.1.5.5.7.9.1",
+  public static final Asn1Oid DATE_OF_BIRTH = oid(AttributeOIDs.dateOfBirth,
       "DateOfBirth");
 
   /**
    * RFC 3039 PlaceOfBirth - DirectoryString(SIZE(1..128)
    */
-  public static final Asn1Oid PLACE_OF_BIRTH = oid("1.3.6.1.5.5.7.9.2",
-        "PlaceOfBirth");
+  public static final Asn1Oid PLACE_OF_BIRTH = oid(AttributeOIDs.placeOfBirth,
+      "PlaceOfBirth");
 
   /**
    * RFC 3039 Gender - PrintableString (SIZE(1)) -- "M", "F", "m" or "f"
    */
-  public static final Asn1Oid GENDER = oid("1.3.6.1.5.5.7.9.3",
-          "Gender");
+  public static final Asn1Oid GENDER = oid(AttributeOIDs.gender, "Gender");
 
   /**
    * RFC 3039 CountryOfCitizenship - PrintableString (SIZE (2)) -- ISO 3166
    * codes only
    */
-  public static final Asn1Oid COUNTRY_OF_CITIZENSHIP = oid("1.3.6.1.5.5.7.9.4",
+  public static final Asn1Oid COUNTRY_OF_CITIZENSHIP = oid(AttributeOIDs.countryOfCitizenship,
       "CountryOfCitizenship");
 
   /**
    * RFC 3039 CountryOfResidence - PrintableString (SIZE (2)) -- ISO 3166
    * codes only
    */
-  public static final Asn1Oid COUNTRY_OF_RESIDENCE = oid("1.3.6.1.5.5.7.9.4",
-        "CountryOfResidence");
+  public static final Asn1Oid COUNTRY_OF_RESIDENCE = oid(AttributeOIDs.countryOfResidence,
+      "CountryOfResidence");
 
   /**
    * ISIS-MTT NameAtBirth - DirectoryString(SIZE(1..64)
    */
-  public static final Asn1Oid NAME_AT_BIRTH = oid("1.3.36.8.3.14", "NameAtBirth");
+  public static final Asn1Oid NAME_AT_BIRTH = oid(AttributeOIDs.nameAtBirth, "NameAtBirth");
 
   /**
    * RFC 3039 PostalAddress - SEQUENCE SIZE (1..6) OF
    * DirectoryString(SIZE(1..30))
    */
-  public static final Asn1Oid POSTAL_ADDRESS = oid("2.5.4.16", "PostalAddress");
+  public static final Asn1Oid POSTAL_ADDRESS = oid(AttributeOIDs.postalAddress, "PostalAddress");
 
   /**
    * RFC 2256 dmdName
    */
-  public static final Asn1Oid DMD_NAME = oid("2.5.4.54", "DmdName");
+  public static final Asn1Oid DMD_NAME = oid(AttributeOIDs.dmdName, "DmdName");
 
   /**
    * id-at-telephoneNumber
    */
   public static final Asn1Oid TELEPHONE_NUMBER = oid(
-      X509OIDs.id_at_telephoneNumber.getId(), "TelephoneNumber");
+      AttributeOIDs.telephoneNumber, "TelephoneNumber");
 
   /**
    * id-at-name
    */
-  public static final Asn1Oid NAME = oid(
-      X509OIDs.id_at_name.getId(), "Name");
+  public static final Asn1Oid NAME = oid(AttributeOIDs.name, "Name");
 
   /**
    * id-at-organizationIdentifier
    */
   public static final Asn1Oid ORGANIZATION_IDENTIFIER = oid(
-      X509OIDs.id_at_organizationIdentifier.getId(), "organizationIdentifier");
+      AttributeOIDs.organizationIdentifier, "organizationIdentifier");
 
   /**
    * Email address (RSA PKCS#9 extension) - IA5String.
    */
   public static final Asn1Oid EmailAddress = oid(
-      PkcsOIDs.pkcs9_at_emailAddress.getId(), "E", "EmailAddress");
+      AttributeOIDs.emailAddress, "E", "EmailAddress");
 
   /**
    * email address
@@ -207,56 +206,59 @@ public class X500Name extends Asn1Encodable {
    * more from PKCS#9
    */
   public static final Asn1Oid UnstructuredName = oid(
-      PkcsOIDs.pkcs9_at_unstructuredName.getId(), "UnstructuredName");
+      AttributeOIDs.unstructuredName, "UnstructuredName");
   public static final Asn1Oid UnstructuredAddress = oid(
-      PkcsOIDs.pkcs9_at_unstructuredAddress.getId(), "UnstructuredAddress");
+      AttributeOIDs.unstructuredAddress, "UnstructuredAddress");
 
   /*
   * others...
   */
-  public static final Asn1Oid DC = oid("0.9.2342.19200300.100.1.25", "DC");
+  public static final Asn1Oid DC = oid(AttributeOIDs.domainComponent, "DC");
 
   /**
    * LDAP User id.
    */
-  public static final Asn1Oid UID = oid("0.9.2342.19200300.100.1.1",
-      "UID", "userId");
+  public static final Asn1Oid UID = oid(AttributeOIDs.userid, "UID", "userId");
 
   /**
    * CA/Browser Forum https://cabforum.org/uploads/CA-Browser-Forum-BR-v2.0.0.pdf, Table 78
    */
-  public static final Asn1Oid JURISDICTION_C = oid("1.3.6.1.4.1.311.60.2.1.3",
+  public static final Asn1Oid JURISDICTION_C = oid(AttributeOIDs.jurIncorporationCountry,
       "jurisdictionCountry");
 
   /**
    * CA/Browser Forum https://cabforum.org/uploads/CA-Browser-Forum-BR-v2.0.0.pdf, Table 78
    */
-  public static final Asn1Oid JURISDICTION_ST = oid("1.3.6.1.4.1.311.60.2.1.2",
+  public static final Asn1Oid JURISDICTION_ST = oid(AttributeOIDs.jurIncorporationState,
       "jurisdictionState");
 
   /**
    * CA/Browser Forum https://cabforum.org/uploads/CA-Browser-Forum-BR-v2.0.0.pdf, Table 78
    */
-  public static final Asn1Oid JURISDICTION_L = oid("1.3.6.1.4.1.311.60.2.1.1",
+  public static final Asn1Oid JURISDICTION_L = oid(AttributeOIDs.jurIncorporationLocality,
       "jurisdictionLocality");
+
+  /**
+   * id-rdna-trustAnchorID (draft-ietf-tls-trust-anchor-ids), value: RELATIVE-OID.
+   */
+  public static final Asn1Oid TRUST_ANCHOR_ID = oid(AttributeOIDs.trustAnchorID, "trustAnchorID");
 
   private final List<RDN> rdns;
 
-  private static Asn1Oid oid(String oid, String name, String... aliases) {
-    Asn1Oid r = new Asn1Oid(oid);
-    nameOidMap.put(r.getId(), r);
+  private static Asn1Oid oid(Asn1Oid oid, String name, String... aliases) {
+    nameOidMap.put(oid.getId(), oid);
     if (name != null) {
-      nameOidMap.put(name.toLowerCase(Locale.ROOT), r);
-      oidNameMap.put(r.getId(), name);
+      nameOidMap.put(name.toLowerCase(Locale.ROOT), oid);
+      oidNameMap.put(oid.getId(), name);
     }
 
     if (aliases != null) {
       for (String alias : aliases) {
-        nameOidMap.put(alias.toLowerCase(Locale.ROOT), r);
+        nameOidMap.put(alias.toLowerCase(Locale.ROOT), oid);
       }
     }
 
-    return r;
+    return oid;
   }
 
   public static X500Name fromEncoded(byte[] encoded) throws CodecException {
@@ -336,6 +338,10 @@ public class X500Name extends Asn1Encodable {
       return Asn1Util.readAsn1Object(Hex.decode(value.substring(1)));
     }
 
+    if (oid.equals(TRUST_ANCHOR_ID)) {
+      return new Asn1RelativeOid(value);
+    }
+
     if (!value.isEmpty() && value.charAt(0) == '\\') {
       value = value.substring(1);
     }
@@ -353,6 +359,15 @@ public class X500Name extends Asn1Encodable {
       rdn.collectAttributeTypes(oids);
     }
     return oids;
+  }
+
+  public boolean hasRDN(Asn1Oid attributeType) {
+    for (RDN rdn : rdns) {
+      if (rdn.containsAttributeType(attributeType)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public List<RDN> getRDNs(Asn1Oid attributeType) {

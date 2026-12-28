@@ -4,7 +4,7 @@ package org.xipki.util.http;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.security.cert.X509Certificate;
+import java.security.cert.Certificate;
 
 /**
  * Xi Http Request interface.
@@ -33,5 +33,6 @@ public interface XiHttpRequest {
 
   String getContextPath();
 
-  X509Certificate[] getCertificateChain();
+  Certificate[] getCertificateChain();
+
 }

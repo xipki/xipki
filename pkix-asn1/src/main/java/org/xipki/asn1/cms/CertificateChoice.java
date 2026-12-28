@@ -3,7 +3,7 @@
 
 package org.xipki.asn1.cms;
 
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.AbstractAsn1Collection;
 import org.xipki.codec.asn1.AbstractSet0;
 import org.xipki.codec.asn1.Asn1Encodable;
@@ -11,8 +11,8 @@ import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Set;
 import org.xipki.codec.asn1.Asn1TaggedObject;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.util.List;
 
@@ -89,7 +89,7 @@ public class CertificateChoice extends Asn1Encodable {
 
   }
 
-  private final Certificate certificate;
+  private final X509Certificate certificate;
 
   private final Asn1Sequence v2AttrCert;
 
@@ -99,7 +99,7 @@ public class CertificateChoice extends Asn1Encodable {
     Args.notNull(asn1, "asn1");
 
     if (asn1 instanceof Asn1Sequence) {
-      return ofCertificate(Certificate.fromAsn1((Asn1Sequence) asn1));
+      return ofCertificate(X509Certificate.fromAsn1((Asn1Sequence) asn1));
     } else if (asn1 instanceof Asn1TaggedObject) {
       Asn1TaggedObject t = (Asn1TaggedObject) asn1;
       int tagNo = t.getTagNo();
@@ -113,14 +113,14 @@ public class CertificateChoice extends Asn1Encodable {
     throw new CodecException("invalid asn1 element");
   }
 
-  private CertificateChoice(Certificate certificate, Asn1Sequence v2AttrCert,
+  private CertificateChoice(X509Certificate certificate, Asn1Sequence v2AttrCert,
                             OtherCertificateFormat other) {
     this.certificate = certificate;
     this.v2AttrCert = v2AttrCert;
     this.other = other;
   }
 
-  public static CertificateChoice ofCertificate(Certificate certificate) {
+  public static CertificateChoice ofCertificate(X509Certificate certificate) {
     return new CertificateChoice(Args.notNull(certificate, "certificate"), null, null);
   }
 
@@ -148,7 +148,7 @@ public class CertificateChoice extends Asn1Encodable {
     return other != null;
   }
 
-  public Certificate getCertificate() {
+  public X509Certificate getCertificate() {
     return certificate;
   }
 

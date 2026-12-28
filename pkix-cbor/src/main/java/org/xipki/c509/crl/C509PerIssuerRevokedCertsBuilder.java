@@ -7,13 +7,12 @@ import org.xipki.c509.ext.C509ExpiredCertsOnCRL;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
-import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.name.C509NameVariant;
+import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.codec.util.Args;
 
 import java.math.BigInteger;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;

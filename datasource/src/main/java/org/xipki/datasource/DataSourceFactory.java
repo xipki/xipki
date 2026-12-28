@@ -3,11 +3,11 @@
 
 package org.xipki.datasource;
 
-import org.xipki.codec.util.Args;
-import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.codec.exception.InvalidConfException;
-import org.xipki.util.conf.FileOrValue;
+import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.util.conf.ConfigurableProperties;
+import org.xipki.util.conf.FileOrValue;
 import org.xipki.util.password.PasswordResolverException;
 import org.xipki.util.password.Passwords;
 

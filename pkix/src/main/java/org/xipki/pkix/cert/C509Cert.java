@@ -10,14 +10,16 @@ import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
 import org.xipki.c509.ext.C509KeyUsage;
+import org.xipki.c509.name.C509GeneralName;
+import org.xipki.c509.name.C509Name;
+import org.xipki.c509.registry.ConstExtensionId;
+import org.xipki.c509.registry.ConstGeneralNameTag;
 import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Util;
 import org.xipki.codec.c509.BytesSignatureValue;
-import org.xipki.c509.name.C509Name;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ToStringUtil;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
@@ -35,7 +37,9 @@ import java.security.Signature;
 import java.security.SignatureException;
 import java.security.spec.InvalidKeySpecException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -115,7 +119,7 @@ public class C509Cert {
    * critical {@code BasicConstraints} extension, (OID = 2.5.29.19).
    * <p>
    * The basic constraints extension identifies whether the subject
-   * of the certificate is a Certificate Authority (CA) and
+   * of the certificate is a Certification Authority (CA) and
    * how deep a certification path may exist through that CA. The
    * {@code pathLenConstraint} field (see below) is meaningful
    * only if {@code cA} is set to TRUE. In this case, it gives the
@@ -199,7 +203,7 @@ public class C509Cert {
     return issuerText;
   }
 
-  public C509SubjectPublicKey subjectPublicKeyInfo() {
+  public C509SubjectPublicKeyInfo subjectPublicKeyInfo() {
     return cert.subjectPublicKey();
   }
 
@@ -278,6 +282,34 @@ public class C509Cert {
 
   public boolean hasKeyusage(KeyUsage usage) {
     return this.keyUsage.hasUsage(usage.c509());
+  }
+
+  public List<String> dnsNames() {
+    List<String> names = new ArrayList<>();
+    C509Extensions extns = cert.extensions();
+    C509AltName san = null;
+    try {
+      san = (extns == null) ? null
+          : extns.valueOf(ConstExtensionId.subjectAltName, C509AltName.class);
+    } catch (Exception ex) {
+      // no names from an unparsable extension
+    }
+
+    if (san != null) {
+      for (C509GeneralName gn : san.names()) {
+        if (gn.tag() == ConstGeneralNameTag.dNSName) {
+          names.add(gn.text());
+        }
+      }
+    }
+
+    if (names.isEmpty()) {
+      String cn = C509Util.getCommonName(cert.subject());
+      if (cn != null && !cn.isEmpty()) {
+        names.add(cn);
+      }
+    }
+    return names;
   }
 
   @Override

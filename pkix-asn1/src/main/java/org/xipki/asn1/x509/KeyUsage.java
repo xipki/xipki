@@ -5,8 +5,8 @@ package org.xipki.asn1.x509;
 
 import org.xipki.codec.asn1.Asn1BitString;
 import org.xipki.codec.asn1.FlagsBitString;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.util.ArrayList;
 import java.util.Collections;

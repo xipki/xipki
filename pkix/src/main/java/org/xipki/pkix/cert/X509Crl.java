@@ -4,12 +4,12 @@
 package org.xipki.pkix.cert;
 
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.ExtensionOIDs;
 import org.xipki.codec.util.Args;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 
 import java.math.BigInteger;
 import java.time.Instant;
@@ -25,15 +25,15 @@ public class X509Crl {
 
   private final Object sync = new Object();
 
-  private final CertificateList x509;
+  private final X509CertificateList x509;
 
   private byte[] encoded;
 
-  public X509Crl(CertificateList crl) {
+  public X509Crl(X509CertificateList crl) {
     this(crl, null);
   }
 
-  public X509Crl(CertificateList crl, byte[] encoded) {
+  public X509Crl(X509CertificateList crl, byte[] encoded) {
     this.x509 = Args.notNull(crl, "crl");
     this.encoded = encoded;
   }
@@ -51,6 +51,10 @@ public class X509Crl {
       }
       return encoded;
     }
+  }
+
+  public X509CertificateList getX509() {
+    return x509;
   }
 
   public BigInteger crlNumber() {

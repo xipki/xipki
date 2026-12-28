@@ -15,14 +15,33 @@ public final class ConstAttributeType {
   public static final long challengePassword = 1;
   public static final long privateKeyPossessionStatement = 2;
 
-  // TBD5 in draft-liao-ace-est-c509, id-cmc-changeSubjectName (1.3.6.1.5.5.7.7.36).
+  /**
+   * TBD5 in draft-liao-ace-est-c509, id-cmc-changeSubjectName (1.3.6.1.5.5.7.7.36).
+   * <p>
+   * Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21.
+   */
   public static final long changeSubjectName = 3;
 
-  // The following codes are provisional and not yet registered.
+  /**
+   * TODO: not registered; placeholder for TBD8 (draft-liao-ace-est-c509), replace once assigned.
+   * <p>
+   * The KEM PoP nonce: 32 random bytes of the EST client for the KEM proof-of-possession.
+   */
+  public static final long kemPopNonce = -32768;
+
+  /** Provisional. Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long dateOfBirth = 256;
+
+  /** Provisional. Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long placeOfBirth = 257;
+
+  /** Provisional. Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long gender = 258;
+
+  /** Provisional. Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long countryOfCitizenship = 259;
+
+  /** Provisional. Not registered yet: not in draft-ietf-cose-cbor-encoded-cert-21. */
   public static final long countryOfResidence = 260;
 
   private static final ConstRegistry NAMES = new ConstRegistry("attribute")
@@ -35,6 +54,7 @@ public final class ConstAttributeType {
       .put(countryOfCitizenship, "countryOfCitizenship")
       .put(countryOfResidence, "countryOfResidence")
       .put(changeSubjectName, "ChangeSubjectName")
+      .put(kemPopNonce, "KemPopNonce")
       .withConstants(ConstAttributeType.class);
 
   private ConstAttributeType() {

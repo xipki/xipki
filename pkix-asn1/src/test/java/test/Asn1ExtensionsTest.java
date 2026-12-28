@@ -28,37 +28,7 @@ import org.xipki.asn1.stir.TNEntry;
 import org.xipki.asn1.stir.TelephoneNumberRange;
 import org.xipki.asn1.tcg.TcgUeid;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.AccessDescription;
-import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.AuthorityInfoAccessSyntax;
-import org.xipki.asn1.x509.AuthorityKeyIdentifier;
-import org.xipki.asn1.x509.BasicConstraints;
-import org.xipki.asn1.x509.CRLDistributionPoints;
-import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificatePolicies;
-import org.xipki.asn1.x509.DistributionPoint;
-import org.xipki.asn1.x509.DistributionPointName;
-import org.xipki.asn1.x509.ExtendedKeyUsage;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.Extensions;
-import org.xipki.asn1.x509.GeneralName;
-import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.asn1.x509.GeneralSubtree;
-import org.xipki.asn1.x509.GeneralSubtrees;
-import org.xipki.asn1.x509.IssuingDistributionPoint;
-import org.xipki.asn1.x509.KeyUsage;
-import org.xipki.asn1.x509.NameConstraints;
-import org.xipki.asn1.x509.PolicyConstraints;
-import org.xipki.asn1.x509.PolicyInformation;
-import org.xipki.asn1.x509.PolicyMapping;
-import org.xipki.asn1.x509.PolicyMappings;
-import org.xipki.asn1.x509.PrivateKeyPossessionStatement;
-import org.xipki.asn1.x509.PrivateKeyUsagePeriod;
-import org.xipki.asn1.x509.ReasonFlags;
-import org.xipki.asn1.x509.SubjectDirectoryAttributes;
-import org.xipki.asn1.x509.SubjectInfoAccessSyntax;
-import org.xipki.asn1.x509.SubjectKeyIdentifier;
+import org.xipki.asn1.x509.*;
 import org.xipki.asn1.x509.qualified.BiometricData;
 import org.xipki.asn1.x509.qualified.BiometricSyntax;
 import org.xipki.asn1.x509.qualified.Iso4217CurrencyCode;
@@ -73,10 +43,11 @@ import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Set;
+import org.xipki.codec.asn1.Asn1Util;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
-import org.xipki.codec.x509.id.CmsOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 
 import java.math.BigInteger;
 import java.time.Instant;
@@ -214,7 +185,24 @@ public class Asn1ExtensionsTest {
       String name = "Extension " + extn.getExtnId().getId();
       Extension decoded = (Extension) assertRoundTrip(name, extn, Asn1ExtensionsTest::extension);
       Assert.assertEquals(name + ": critical", extn.isCritical(), decoded.isCritical());
+
+      // toString() prints the parsed value, not the raw one
+      Extension raw = Extension.createNoParse(extn.getExtnId(), extn.isCritical(),
+          Asn1Util.readAsn1Object(extn.extnValue()));
+      Assert.assertEquals(name + ": raw", extn, raw);
+      Assert.assertNotEquals(name + ": raw value printed", raw.toString(), extn.toString());
     }
+  }
+
+  @Test
+  public void testExtensionEquals() {
+    Extension critical = Extension.ofKeyUsage(true, KeyUsage.digitalSignature);
+    Extension same = Extension.ofKeyUsage(true, KeyUsage.digitalSignature);
+    Assert.assertEquals(critical, same);
+    Assert.assertEquals(critical.hashCode(), same.hashCode());
+    Assert.assertNotEquals("critical",
+        critical, Extension.ofKeyUsage(false, KeyUsage.digitalSignature));
+    Assert.assertNotEquals("value", critical, Extension.ofKeyUsage(true, KeyUsage.keyCertSign));
   }
 
   @Test
@@ -266,7 +254,7 @@ public class Asn1ExtensionsTest {
 
   @Test
   public void testAttributeTypes() throws Exception {
-    Certificate cert = Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"));
+    X509Certificate cert = X509Certificate.fromEncoded(Asn1VectorsTest.read("cert-ca-ec.der"));
 
     Attribute[] attributes = {
         Attribute.ofCountry("DE"),

@@ -9,10 +9,10 @@ import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.key.C509PEM;
 import org.xipki.c509.key.C509PrivateKey;
 import org.xipki.c509.registry.ConstPrivateKeyType;
-import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.c509.C509KeyPair;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.x509.PrivateKeyInfo;
 
 import java.security.spec.RSAKeyGenParameterSpec;
 import java.util.Map;

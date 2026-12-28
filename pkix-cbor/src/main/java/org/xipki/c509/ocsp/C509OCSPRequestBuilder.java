@@ -8,8 +8,8 @@ import org.xipki.c509.ext.C509AcceptableResponseTypes;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509ExtnValue;
-import org.xipki.c509.ext.C509PreferredSignatureAlgorithms;
 import org.xipki.c509.ext.C509PreferredSignatureAlgorithm;
+import org.xipki.c509.ext.C509PreferredSignatureAlgorithms;
 import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.c509.sign.C509ExtendedSigner;
 import org.xipki.codec.crypto.EmbedCertsMode;
@@ -73,6 +73,15 @@ public final class C509OCSPRequestBuilder {
     return forIssuer(hasher.hashedIdForCert(issuer), issuerExtensions);
   }
 
+  /**
+   * @param encodedIssuer the DER-encoded X.509 certificate, or the CBOR-encoded C509
+   *                      certificate, of the issuer.
+   */
+  public C509PerIssuerOCSPRequestBuilder forIssuer(
+      byte[] encodedIssuer, C509Extensions issuerExtensions) {
+    return forIssuer(hasher.hashedIdForCert(encodedIssuer), issuerExtensions);
+  }
+
   public C509PerIssuerOCSPRequestBuilder forIssuer(
       C509HashedId issuerHash,
       C509Extensions issuerExtensions) {
@@ -85,6 +94,15 @@ public final class C509OCSPRequestBuilder {
   public C509SimpleOCSPRequest buildSimple(
       C509Certificate issuer, BigInteger serialNumber, C509Extensions requestExtensions) {
     return buildSimple(hasher.hashedIdForCert(issuer), serialNumber, requestExtensions);
+  }
+
+  /**
+   * @param encodedIssuer the DER-encoded X.509 certificate, or the CBOR-encoded C509
+   *                      certificate, of the issuer.
+   */
+  public C509SimpleOCSPRequest buildSimple(
+      byte[] encodedIssuer, BigInteger serialNumber, C509Extensions requestExtensions) {
+    return buildSimple(hasher.hashedIdForCert(encodedIssuer), serialNumber, requestExtensions);
   }
 
   public C509SimpleOCSPRequest buildSimple(

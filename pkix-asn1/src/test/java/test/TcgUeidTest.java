@@ -6,9 +6,9 @@ package test;
 import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.asn1.x509.Extension;
+import org.xipki.codec.Hex;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.exception.CodecException;
-import org.xipki.codec.Hex;
 
 /**
  * Test of the TCG DICE UEID extension: TcgUeid ::= SEQUENCE { ueid OCTET STRING }.

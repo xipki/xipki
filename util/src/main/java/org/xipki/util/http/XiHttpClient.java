@@ -3,9 +3,9 @@
 
 package org.xipki.util.http;
 
+import org.xipki.codec.Base64;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.Base64;
 import org.xipki.codec.util.IoUtil;
 
 import javax.net.ssl.HostnameVerifier;

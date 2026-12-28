@@ -7,7 +7,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.codec.c509.C509KeyPair;
 import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.pkix.util.C509Util;
 import org.xipki.util.misc.PemEncoder;
@@ -22,8 +22,7 @@ import java.io.IOException;
 public class C509PublicKeyPemTest {
 
   private static C509SubjectPublicKeyInfo newKey() throws Exception {
-    return new C509SubjectPublicKeyInfo(
-        C509KeyPair.generateKeyPair(ConstPublicKeyAlgorithm.ec_secp256r1).subjectPublicKey());
+    return C509KeyPair.generateKeyPair(ConstPublicKeyAlgorithm.ec_secp256r1).subjectPublicKey();
   }
 
   @Test

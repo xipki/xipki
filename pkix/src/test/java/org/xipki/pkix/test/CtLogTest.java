@@ -7,12 +7,11 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestamp;
 import org.xipki.asn1.cert.CtLog.SignedCertificateTimestampList;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.pkix.util.CertUtil;
 
 /**
  * CTLog test.
@@ -24,7 +23,7 @@ public class CtLogTest {
   @Test
   public void parseCtLogInCerts() throws Exception {
     String[] certFiles = new String[]{"/ctlog-certs/githubcom.pem",
-        "/ctlog-certs/cab-domain-validated1.crt"};
+        "/ctlog-certs/cab-domain-validated1.crt", "/ctlog-certs/cab-org-validated1.crt"};
 
     for (String m : certFiles) {
       try {
@@ -38,7 +37,7 @@ public class CtLogTest {
   private void parseCtLogInCert(String certFile) throws Exception {
     byte[] certBytes = IoUtil.readAllBytesAndClose( getClass().getResourceAsStream(certFile));
     certBytes = CertUtil.toRawEncoded(certBytes);
-    Certificate cert = Certificate.fromEncoded(certBytes);
+    X509Certificate cert = X509Certificate.fromEncoded(certBytes);
     Extension extn = cert.getTBSCertificate().getExtensions().getExtension(
         ExtensionOIDs.id_SignedCertificateTimestampList);
 

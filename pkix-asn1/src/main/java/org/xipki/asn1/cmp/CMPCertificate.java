@@ -3,15 +3,15 @@
 
 package org.xipki.asn1.cmp;
 
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.AbstractAsn1Collection;
 import org.xipki.codec.asn1.AbstractSeq1;
 import org.xipki.codec.asn1.Asn1Encodable;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.asn1.Asn1Util;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Args;
 
 import java.util.List;
 
@@ -50,7 +50,7 @@ public class CMPCertificate extends Asn1Encodable {
     }
   }
 
-  private final Certificate x509v3PKCert;
+  private final X509Certificate x509v3PKCert;
 
   public static CMPCertificate fromEncoded(byte[] encoded) throws CodecException {
     return fromAsn1(Asn1Util.readAsn1Object(encoded));
@@ -59,13 +59,13 @@ public class CMPCertificate extends Asn1Encodable {
   public static CMPCertificate fromAsn1(Asn1Primitive asn1) throws CodecException {
     Args.notNull(asn1, "asn1");
     if (asn1 instanceof Asn1Sequence) {
-      return ofX509v3PKCert(Certificate.fromAsn1((Asn1Sequence) asn1));
+      return ofX509v3PKCert(X509Certificate.fromAsn1((Asn1Sequence) asn1));
     } else {
       throw new CodecException("invalid asn1 type");
     }
   }
 
-  private CMPCertificate(Certificate x509v3PKCert) {
+  private CMPCertificate(X509Certificate x509v3PKCert) {
     if (x509v3PKCert.version() != 2) {
       throw new IllegalArgumentException("only v3 (2) certificates allowed");
     }
@@ -73,11 +73,11 @@ public class CMPCertificate extends Asn1Encodable {
     this.x509v3PKCert = x509v3PKCert;
   }
 
-  public static CMPCertificate ofX509v3PKCert(Certificate x509v3PKCert) {
+  public static CMPCertificate ofX509v3PKCert(X509Certificate x509v3PKCert) {
     return new CMPCertificate(Args.notNull(x509v3PKCert, "x509v3PKCert"));
   }
 
-  public Certificate getX509v3PKCert() {
+  public X509Certificate getX509v3PKCert() {
     return x509v3PKCert;
   }
 

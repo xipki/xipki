@@ -3,13 +3,13 @@
 
 package org.xipki.c509.name;
 
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.Hex;
 import org.xipki.codec.cbor.CborDecoder;
 import org.xipki.codec.cbor.CborEncodable;
 import org.xipki.codec.cbor.CborEncoder;
 import org.xipki.codec.cbor.CborTaggedObject;
 import org.xipki.codec.cbor.CborType;
+import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.ToStringUtil;
 
 import java.util.Arrays;
@@ -59,6 +59,13 @@ public class SpecialText extends CborEncodable {
 
   public CborTaggedObject tag() {
     return tag;
+  }
+
+  /**
+   * Returns the byte string variant, e.g. for the value of trustAnchorID.
+   */
+  public static SpecialText ofBytes(byte[] bytes) {
+    return new SpecialText(null, bytes.clone(), null);
   }
 
   public static SpecialText ofText(String attrValue) {
