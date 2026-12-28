@@ -1,23 +1,23 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.acme.type.AccountStatus;
-import org.xipki.acme.type.AuthzStatus;
-import org.xipki.acme.type.CertReqMeta;
-import org.xipki.acme.type.ChallengeStatus;
-import org.xipki.acme.type.OrderStatus;
-import org.xipki.codec.util.Args;
+import org.xipki.ca.gateway.acme.type.CertReqMeta;
 import org.xipki.codec.Base64;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.codec.util.Args;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
+import org.xipki.pkix.acme.AccountStatus;
+import org.xipki.pkix.acme.AuthzStatus;
+import org.xipki.pkix.acme.ChallengeStatus;
+import org.xipki.pkix.acme.OrderStatus;
 import org.xipki.util.misc.CompareUtil;
 import org.xipki.util.misc.RandomUtil;
 
@@ -54,7 +54,7 @@ public class AcmeDataSource {
   }
 
   private static final String SQL_ADD_ACCOUNT = "INSERT INTO ACCOUNT " +
-      "(ID,LUPDATE,STATUS,JWK_SHA256,DATA) VALUES (?,?,?,?,?)";
+      "(ID,LUPDATE,STATUS,JWK_SHA256,EAB_KID,DATA) VALUES (?,?,?,?,?,?)";
 
   private static final String SQL_ADD_ORDER =
       "INSERT INTO ORDER2 (ID,LUPDATE,ACCOUNT_ID,STATUS,EXPIRES," +
@@ -67,13 +67,15 @@ public class AcmeDataSource {
   private static final String SQL_DELETE_NOT_FINISHED_ORDER =
       "DELETE FROM ORDER2 WHERE " + "STATUS != " + OrderStatus.valid.code() + " AND EXPIRES<?";
 
-  private static final String SQL_SELECT_ORDER_ID = "SELECT ID FROM ORDER2 WHERE ACCOUNT=?";
+  private static final String SQL_SELECT_ORDER_ID = "SELECT ID FROM ORDER2 WHERE ACCOUNT_ID=?";
 
   private static final Logger LOG = LoggerFactory.getLogger(AcmeDataSource.class);
 
   private final String sqlGetAccount;
 
   private final String sqlGetAccountFowJwkSha256;
+
+  private final String sqlGetAccountIdForEabKid;
 
   private final String sqlGetOrderById;
 
@@ -91,6 +93,8 @@ public class AcmeDataSource {
         "ID,STATUS,JWK_SHA256,DATA FROM ACCOUNT WHERE ID=?");
     this.sqlGetAccountFowJwkSha256 = dataSource.buildSelectFirstSql(1,
         "ID,STATUS,JWK_SHA256,DATA FROM ACCOUNT WHERE JWK_SHA256=?");
+    this.sqlGetAccountIdForEabKid = dataSource.buildSelectFirstSql(1,
+        "ID FROM ACCOUNT WHERE EAB_KID=?");
     this.sqlGetOrderById = dataSource.buildSelectFirstSql(1,
         "ACCOUNT_ID,STATUS,EXPIRES,CERTREQ_META,AUTHZS,CERT_SHA256 " +
             "FROM ORDER2 WHERE ID=?");
@@ -101,6 +105,11 @@ public class AcmeDataSource {
 
   public void setIdChecker(IdChecker idChecker) {
     this.idChecker = idChecker;
+  }
+
+  /** Closes the connections to the database. */
+  public void close() {
+    dataSource.close();
   }
 
   private PreparedStatement prepareStatement(String sql) throws AcmeSystemException {
@@ -126,6 +135,11 @@ public class AcmeDataSource {
       ps.setLong(index++, Instant.now().getEpochSecond());
       ps.setInt(index++, account.status().code());
       ps.setString(index++, account.getJwkSha256());
+      if (account.eabKid() == null) {
+        ps.setNull(index++, Types.VARCHAR);
+      } else {
+        ps.setString(index++, account.eabKid());
+      }
       ps.setString(index, toJson(account.data()));
       ps.executeUpdate();
       LOG.info("Database: added account {}", account.id());
@@ -151,6 +165,28 @@ public class AcmeDataSource {
       return str == null ? null : Base64.decodeFast(str);
     } catch (DataAccessException e) {
       throw new AcmeSystemException(e);
+    }
+  }
+
+  /**
+   * Whether an account in the database is bound to the key identifier of an external account
+   * binding.
+   *
+   * @param eabKid the key identifier.
+   * @return whether such an account exists.
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public boolean eabKidUsed(String eabKid) throws AcmeSystemException {
+    PreparedStatement ps = prepareStatement(sqlGetAccountIdForEabKid);
+    ResultSet rs = null;
+    try {
+      ps.setString(1, eabKid);
+      rs = ps.executeQuery();
+      return rs.next();
+    } catch (SQLException ex) {
+      throw new AcmeSystemException(dataSource.translate(sqlGetAccountIdForEabKid, ex));
+    } finally {
+      dataSource.releaseResources(ps, rs);
     }
   }
 
@@ -246,6 +282,10 @@ public class AcmeDataSource {
         try {
           AcmeAccount.Data data = AcmeAccount.Data.parse(
               JsonParser.parseMap(rs.getString("DATA"), false));
+          if (data.jwk() == null) {
+            // CBOR ACME account with a COSE_Key, the thumbprint has always been RFC 9679.
+            continue;
+          }
           String sha256 = AcmeUtils.jwkSha256(data.jwk());
           if (!sha256.equals(rs.getString("JWK_SHA256"))) {
             toFix.put(id, sha256);
@@ -287,7 +327,18 @@ public class AcmeDataSource {
   }
 
   public AcmeAccount getAccountForJwk(Map<String, String> jwk) throws AcmeSystemException {
-    String sha256 = AcmeUtils.jwkSha256(jwk);
+    return getAccountForKeyThumbprint(AcmeUtils.jwkSha256(jwk));
+  }
+
+  /**
+   * Returns the account with the given key thumbprint (column JWK_SHA256).
+   *
+   * @param sha256 the base64url-encoded thumbprint: RFC 7638 for JSON ACME accounts,
+   *               RFC 9679 for CBOR ACME accounts.
+   * @return the account, null if not found.
+   * @throws AcmeSystemException if a database error occurred.
+   */
+  public AcmeAccount getAccountForKeyThumbprint(String sha256) throws AcmeSystemException {
     final String sql = sqlGetAccountFowJwkSha256;
     PreparedStatement ps = prepareStatement(sql);
     try {

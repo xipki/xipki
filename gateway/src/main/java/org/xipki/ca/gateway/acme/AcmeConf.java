@@ -1,17 +1,20 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
-import org.xipki.codec.exception.InvalidConfException;
+import org.xipki.codec.util.Args;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Configuration of the ACME protocol.
@@ -73,7 +76,7 @@ public class AcmeConf {
 
     // optional. If not set, any valid email address will be accepted.
     // You can specify to the class name implementing
-    // org.xipki.acme.ContactVerifier
+    // org.xipki.ca.gateway.acme.ContactVerifier
     private String contactVerifier;
 
     private String baseUrl;
@@ -97,6 +100,31 @@ public class AcmeConf {
     private List<CaProfile> caProfiles;
 
     private List<String> challengeTypes;
+
+    // RFC 8555, Section 7.3.4: whether newAccount requests must have an external account
+    // binding. Requires eabKeys.
+    private boolean externalAccountRequired;
+
+    // RFC 8555, Section 7.3.4: the MAC keys of the external account bindings, by key
+    // identifier (kid). If present, every external account binding is verified. If absent, an
+    // external account binding is ignored and not stored.
+    private Map<String, byte[]> eabKeys;
+
+    public boolean externalAccountRequired() {
+      return externalAccountRequired;
+    }
+
+    public void setExternalAccountRequired(boolean externalAccountRequired) {
+      this.externalAccountRequired = externalAccountRequired;
+    }
+
+    public Map<String, byte[]> eabKeys() {
+      return eabKeys == null ? Collections.emptyMap() : eabKeys;
+    }
+
+    public void setEabKeys(Map<String, byte[]> eabKeys) {
+      this.eabKeys = eabKeys;
+    }
 
     public String baseUrl() {
       if (baseUrl != null) {
@@ -261,6 +289,10 @@ public class AcmeConf {
         throw new InvalidConfException("profiles must be present and not empty.");
       }
 
+      if (externalAccountRequired && (eabKeys == null || eabKeys.isEmpty())) {
+        throw new InvalidConfException("eabKeys must be present if externalAccountRequired");
+      }
+
       if (dnssecValidation
           && (dnssecTrustAnchorsFile == null || dnssecTrustAnchorsFile.isBlank())) {
         throw new InvalidConfException(
@@ -316,6 +348,31 @@ public class AcmeConf {
       }
 
       ret.setChallengeTypes(json.getStringList("challengeTypes"));
+      ret.setExternalAccountRequired(json.getBool("externalAccountRequired", false));
+
+      // [{"kid": "...", "key": "<base64url MAC key>"}]
+      list = json.getList("eabKeys");
+      if (list != null) {
+        Map<String, byte[]> keys = new HashMap<>();
+        for (JsonMap v : list.toMapList()) {
+          String kid = v.getNnString("kid");
+          if (kid.isEmpty() || kid.length() > 100) {
+            // column ACCOUNT.EAB_KID
+            throw new CodecException("eabKeys.kid must have 1 to 100 characters: " + kid);
+          }
+          String key = v.getNnString("key");
+          byte[] keyBytes;
+          try {
+            keyBytes = Base64.getUrlDecoder().decode(key.replace('+', '-').replace('/', '_'));
+          } catch (IllegalArgumentException ex) {
+            throw new CodecException("invalid eabKeys.key of kid " + kid);
+          }
+          if (keys.put(kid, keyBytes) != null) {
+            throw new CodecException("duplicate eabKeys.kid " + kid);
+          }
+        }
+        ret.setEabKeys(keys);
+      }
       return ret;
     }
   }

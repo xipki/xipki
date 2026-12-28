@@ -1,7 +1,7 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 import org.xipki.codec.util.Args;
 
@@ -20,6 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Timer;
+import java.util.TimerTask;
 
 /**
  * Minimal HTTP client to fetch the HTTP-01 challenge response.
@@ -41,9 +43,9 @@ public class Http01Client {
     InetAddress[] resolve(String host) throws IOException;
   }
 
-  public static final int CONNECT_TIMEOUT_MS = 10_000;
+  static final int CONNECT_TIMEOUT_MS = 10_000;
 
-  private static final int TOTAL_TIMEOUT_MS = 30_000;
+  static final int TOTAL_TIMEOUT_MS = 30_000;
 
   private static final int MAX_REDIRECTS = 5;
 
@@ -59,6 +61,8 @@ public class Http01Client {
 
   private final int httpsPort;
 
+  private final int totalTimeoutMs;
+
   public Http01Client(HostResolver resolver, SSLSocketFactory sslSocketFactory) {
     this(resolver, sslSocketFactory, 80, 443);
   }
@@ -66,6 +70,13 @@ public class Http01Client {
   // for test
   Http01Client(HostResolver resolver, SSLSocketFactory sslSocketFactory,
                int httpPort, int httpsPort) {
+    this(resolver, sslSocketFactory, httpPort, httpsPort, TOTAL_TIMEOUT_MS);
+  }
+
+  // for test
+  Http01Client(HostResolver resolver, SSLSocketFactory sslSocketFactory,
+               int httpPort, int httpsPort, int totalTimeoutMs) {
+    this.totalTimeoutMs = totalTimeoutMs;
     this.resolver = Args.notNull(resolver, "resolver");
     this.sslSocketFactory = sslSocketFactory;
     this.httpPort = httpPort;
@@ -73,7 +84,7 @@ public class Http01Client {
   }
 
   public byte[] get(String host, String path) throws IOException {
-    long deadline = System.currentTimeMillis() + TOTAL_TIMEOUT_MS;
+    long deadline = System.currentTimeMillis() + totalTimeoutMs;
 
     boolean https = false;
     int port = httpPort;
@@ -81,7 +92,9 @@ public class Http01Client {
 
     for (int redirects = 0; ; redirects++) {
       InetAddress[] addresses = resolver.resolve(host);
-      try (Socket socket = open(addresses, host, port, https, deadline)) {
+      Socket plainSocket = connect(addresses, port, deadline);
+      Timer timer = closeAt(plainSocket, deadline);
+      try (Socket socket = https ? startTls(plainSocket, host, port, deadline) : plainSocket) {
         OutputStream out = socket.getOutputStream();
         String request = "GET " + path + " HTTP/1.1\r\n"
             + "Host: " + host + "\r\n"
@@ -172,14 +185,21 @@ public class Http01Client {
         }
 
         return readToEnd(in);
+      } finally {
+        timer.cancel();
+        plainSocket.close();
       }
     }
   }
 
-  public static Socket connect(InetAddress[] addresses, int port, int timeoutMs)
-      throws IOException {
+  /**
+   * Connects to the first reachable address. The number of addresses is controlled by the
+   * client, hence the deadline applies to all of them together.
+   */
+  static Socket connect(InetAddress[] addresses, int port, long deadline) throws IOException {
     IOException lastEx = null;
     for (InetAddress address : addresses) {
+      int timeoutMs = (int) Math.min(CONNECT_TIMEOUT_MS, remaining(deadline));
       Socket socket = new Socket();
       try {
         socket.connect(new InetSocketAddress(address, port), timeoutMs);
@@ -193,23 +213,33 @@ public class Http01Client {
     throw (lastEx != null) ? lastEx : new IOException("no address to connect");
   }
 
-  private Socket open(InetAddress[] addresses, String host, int port,
-                      boolean https, long deadline) throws IOException {
-    int timeout = (int) Math.min(CONNECT_TIMEOUT_MS, remaining(deadline));
-    Socket socket = connect(addresses, port, timeout);
-    if (!https) {
-      return socket;
-    }
+  /**
+   * Closes the socket at the deadline. The read timeout is not sufficient for TLS: it applies
+   * to each single read, so that a server which sends its handshake byte by byte could block
+   * the validation for a very long time.
+   * @return the timer, to be cancelled if the socket is not used any more.
+   */
+  static Timer closeAt(Socket socket, long deadline) {
+    Timer timer = new Timer("acme-challenge-timeout", true);
+    timer.schedule(new TimerTask() {
+      @Override
+      public void run() {
+        try {
+          socket.close();
+        } catch (IOException ex) {
+          // nothing to do
+        }
+      }
+    }, Math.max(0, deadline - System.currentTimeMillis()));
+    return timer;
+  }
 
-    try {
-      SSLSocket sslSocket = (SSLSocket) sslSocketFactory.createSocket(socket, host, port, true);
-      sslSocket.setSoTimeout((int) remaining(deadline));
-      sslSocket.startHandshake();
-      return sslSocket;
-    } catch (IOException | RuntimeException ex) {
-      socket.close();
-      throw ex;
-    }
+  private Socket startTls(Socket socket, String host, int port, long deadline)
+      throws IOException {
+    SSLSocket sslSocket = (SSLSocket) sslSocketFactory.createSocket(socket, host, port, true);
+    sslSocket.setSoTimeout((int) remaining(deadline));
+    sslSocket.startHandshake();
+    return sslSocket;
   }
 
   private static URI toUri(String scheme, String host, int port, String path) throws IOException {
@@ -356,7 +386,7 @@ public class Http01Client {
   private static long remaining(long deadline) throws IOException {
     long remaining = deadline - System.currentTimeMillis();
     if (remaining <= 0) {
-      throw new IOException("timeout while fetching HTTP-01 challenge response");
+      throw new IOException("timeout while validating the challenge");
     }
     return remaining;
   }

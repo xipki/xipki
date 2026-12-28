@@ -10,16 +10,28 @@
   </parent>
   <artifactId>gateway</artifactId>
   <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <skipDeploy>true</skipDeploy>
+  </properties>
   <dependencies>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki</groupId>
       <artifactId>datasource</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
-      <artifactId>dns</artifactId>
-      <version>${xipki-common.version}</version>
+      <groupId>org.xipki.crypto</groupId>
+      <artifactId>crypto-codec</artifactId>
+      <version>${xicrypto.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.xipki.crypto</groupId>
+      <artifactId>crypto-core</artifactId>
+      <version>${xicrypto.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
     </dependency>
     <!-- For all components -->
     <dependency>
@@ -28,19 +40,14 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki</groupId>
       <artifactId>ca-sdk</artifactId>
-      <version>${xipki-common.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.xipki.common</groupId>
-      <artifactId>acme</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <!-- For all components -->
     <dependency>
       <groupId>org.xipki.crypto</groupId>
-      <artifactId>crypto-be-jdk</artifactId>
+      <artifactId>crypto-be-bc</artifactId>
       <version>${xicrypto.version}</version>
       <scope>test</scope>
     </dependency>
@@ -94,14 +101,6 @@
             </goals>
           </execution>
         </executions>
-      </plugin>
-      <plugin>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <configuration>
-          <!-- crypto-be-jdk: ML-DSA with context string, and the expanded ML-DSA / ML-KEM private keys
-               from the seed, use the internals of the JDK -->
-          <argLine>--add-exports java.base/sun.security.provider=ALL-UNNAMED --add-exports java.base/com.sun.crypto.provider=ALL-UNNAMED</argLine>
-        </configuration>
       </plugin>
     </plugins>
   </build>

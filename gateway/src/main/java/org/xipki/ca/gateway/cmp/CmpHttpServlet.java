@@ -8,10 +8,10 @@ import org.slf4j.LoggerFactory;
 import org.xipki.asn1.cmp.PKIMessage;
 import org.xipki.ca.gateway.GatewayUtil;
 import org.xipki.ca.sdk.CaAuditConstants;
-import org.xipki.ca.sdk.TlsHelper;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.auth.TlsHelper;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
 import org.xipki.util.audit.AuditService;
@@ -65,7 +65,7 @@ public class CmpHttpServlet {
   }
 
   private HttpResponse doPost(XiHttpRequest req) throws IOException {
-    X509Cert clientCert = TlsHelper.getTlsClientCert(req, reverseProxyMode);
+    CertVariant clientCert = TlsHelper.getTlsClientCert(req, reverseProxyMode);
     AuditService auditService = Audits.getAuditService();
     AuditEvent event = new AuditEvent("cmp-gw");
 
@@ -123,7 +123,7 @@ public class CmpHttpServlet {
       }
 
       PKIMessage pkiResp = responder.processPkiMessage(
-          caName, pkiReq, clientCert, reqHeaders, event);
+          caName, pkiReq, clientCert == null ? null : clientCert.x509(), reqHeaders, event);
 
       encodedPkiResp = pkiResp.getEncoded();
 

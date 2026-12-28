@@ -23,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * @author Lijun Liao (xipki)
  */
-final class FakeDnsServer implements AutoCloseable {
+public final class FakeDnsServer implements AutoCloseable {
 
   private static final int TYPE_TXT = 16;
 
@@ -35,7 +35,7 @@ final class FakeDnsServer implements AutoCloseable {
 
   private volatile boolean stop;
 
-  FakeDnsServer() throws SocketException {
+  public FakeDnsServer() throws SocketException {
     socket = new DatagramSocket(0, InetAddress.getLoopbackAddress());
     thread = new Thread(this::serve, "fake-dns");
     thread.setDaemon(true);
@@ -43,12 +43,12 @@ final class FakeDnsServer implements AutoCloseable {
   }
 
   /** The address of this server in the form {@code 127.0.0.1:port}. */
-  String address() {
+  public String address() {
     return "127.0.0.1:" + socket.getLocalPort();
   }
 
   /** Adds a TXT record. */
-  void setTxt(String name, String value) {
+  public void setTxt(String name, String value) {
     txtRecords.computeIfAbsent(normalize(name), k -> new CopyOnWriteArrayList<>()).add(value);
   }
 

@@ -1,17 +1,15 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
-import org.xipki.acme.msg.OrderResponse;
-import org.xipki.acme.type.AuthzStatus;
-import org.xipki.acme.type.CertReqMeta;
-import org.xipki.acme.type.ChallengeStatus;
-import org.xipki.acme.type.Identifier;
-import org.xipki.acme.type.OrderStatus;
+import org.xipki.ca.gateway.acme.type.CertReqMeta;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.Base64;
-import org.xipki.crypto.core.HashAlgo;
+import org.xipki.pkix.acme.AuthzStatus;
+import org.xipki.pkix.acme.ChallengeStatus;
+import org.xipki.pkix.acme.OrderStatus;
+import org.xipki.pkix.acme.x509.X509Identifier;
+import org.xipki.pkix.acme.x509.X509OrderResponse;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -100,7 +98,7 @@ public class AcmeOrder {
       return null;
     }
 
-    certSha256 = Base64.getUrlNoPaddingEncoder().encodeToString(HashAlgo.SHA256.hash(cert));
+    certSha256 = AcmeUtils.certSha256(cert);
     return certSha256;
   }
 
@@ -119,7 +117,7 @@ public class AcmeOrder {
     if (cert == null) {
       this.certSha256 = null;
     } else {
-      this.certSha256 = Base64.getUrlNoPaddingEncoder().encodeToString(HashAlgo.SHA256.hash(cert));
+      this.certSha256 = AcmeUtils.certSha256(cert);
     }
   }
 
@@ -171,9 +169,9 @@ public class AcmeOrder {
     return baseUrl + "order/" + idStr;
   }
 
-  public OrderResponse toResponse(String baseUrl) {
+  public X509OrderResponse toResponse(String baseUrl) {
     List<String> authzUrls = new ArrayList<>(authzs.size());
-    List<Identifier> identifiers = new ArrayList<>(authzs.size());
+    List<X509Identifier> identifiers = new ArrayList<>(authzs.size());
     for (AcmeAuthz authz : authzs) {
       AuthzId authzId = new AuthzId(id, authz.subId());
       authzUrls.add(baseUrl + "authz/" + authzId.toIdText());
@@ -185,7 +183,7 @@ public class AcmeOrder {
       certUrl = baseUrl + "cert/" + idStr;
     }
 
-    return new OrderResponse(status, expires.toString(), null, null,
+    return new X509OrderResponse(status, expires.toString(), null, null,
         identifiers, authzUrls, baseUrl + "finalize/" + idStr, certUrl);
   }
 
@@ -198,13 +196,44 @@ public class AcmeOrder {
     return null;
   }
 
+  private boolean isExpired() {
+    Instant now = Instant.now();
+    if (expires != null && !expires.isAfter(now)) {
+      return true;
+    }
+
+    for (AcmeAuthz authz : authzs) {
+      if (authz.expires() != null && !authz.expires().isAfter(now)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   public void updateStatus() {
     if (status == OrderStatus.valid || status == OrderStatus.invalid) {
       return;
     }
 
+    // RFC 8555, Section 7.1.6: an order that has not been finalized becomes invalid if it or
+    // one of its authorizations expires.
+    if ((status == OrderStatus.pending || status == OrderStatus.ready) && isExpired()) {
+      setStatus(OrderStatus.invalid);
+      return;
+    }
+
     // check the authz
     for (AcmeAuthz authz : authzs) {
+      if (authz.status() == AuthzStatus.deactivated) {
+        // RFC 8555, Sections 7.1.6 and 7.5.2: a deactivated authorization is not valid any
+        // more, and an order that has not been finalized becomes invalid.
+        if (status == OrderStatus.pending || status == OrderStatus.ready) {
+          status = OrderStatus.invalid;
+          return;
+        }
+        continue;
+      }
+
       for (AcmeChallenge chall : authz.challenges()) {
         if (chall.status() == ChallengeStatus.valid) {
           authz.setStatus(AuthzStatus.valid);

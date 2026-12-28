@@ -9,15 +9,19 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.ca.sdk.*;
+import org.xipki.codec.Base64;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.KeyCertBytesPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.X509Util;
 
 import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * The SDK client ({@link SdkClient}) directly against the SDK interface of the CA: every
@@ -58,6 +62,10 @@ public class SdkClientTest {
   public void caInformation() throws Exception {
     Assert.assertTrue(sdk.healthy(CA));
     Assert.assertArrayEquals(caCert.getEncoded(), sdk.cacert(CA));
+    Assert.assertArrayEquals(HashAlgo.SHA1.hash(caCert.getEncoded()),
+        sdk.getHash(HashAlgo.SHA1, CA));
+    Assert.assertArrayEquals(HashAlgo.SHA256.hash(caCert.getEncoded()),
+        sdk.getHash(HashAlgo.SHA256, CA));
     byte[][] chain = sdk.cacerts(CA);
     Assert.assertArrayEquals(caCert.getEncoded(), chain[0]);
 
@@ -73,15 +81,37 @@ public class SdkClientTest {
   }
 
   @Test
+  public void caCertHashOfOldServer() throws Exception {
+    // a CA server without the command cacert_hash: the hash of the CA certificate
+    SdkClient old = env.oldServerSdk();
+    int before = env.oldServerCacertHashRequests().get();
+
+    // unknown CA: no fallback decision, the error of cacert is passed on
+    assertError(ErrorCode.PATH_NOT_FOUND, () -> old.getHash(HashAlgo.SHA1, "unknown-ca"));
+    Assert.assertEquals(before + 1, env.oldServerCacertHashRequests().get());
+
+    Assert.assertArrayEquals(HashAlgo.SHA1.hash(caCert.getEncoded()),
+        old.getHash(HashAlgo.SHA1, CA));
+    Assert.assertEquals(before + 2, env.oldServerCacertHashRequests().get());
+
+    // the client does not ask again
+    Assert.assertArrayEquals(HashAlgo.SHA256.hash(caCert.getEncoded()),
+        old.getHash(HashAlgo.SHA256, CA));
+    Assert.assertEquals(before + 2, env.oldServerCacertHashRequests().get());
+  }
+
+  @Test
   public void unknownCa() {
     Assert.assertFalse(sdk.healthy("unknown-ca"));
     assertError(ErrorCode.PATH_NOT_FOUND, () -> sdk.cacert("unknown-ca"));
+    assertError(ErrorCode.PATH_NOT_FOUND, () -> sdk.getHash(HashAlgo.SHA1, "unknown-ca"));
   }
 
   @Test
   public void errorOfTheCaIsPassedOn() {
     assertError(ErrorCode.UNKNOWN_CERT_PROFILE, () -> sdk.enrollCertCaGenKeypair(CA,
-        "unknown-profile", "CN=sdk-unknown.example.org,O=myorg,C=DE"));
+        "unknown-profile",
+        NameVariant.ofX509("CN=sdk-unknown.example.org,O=myorg,C=DE")));
     assertError(ErrorCode.UNKNOWN_CERT_PROFILE, () -> sdk.enrollCert(CA, "unknown-profile",
         GatewayTestEnv.newCsr("CN=sdk-unknown.example.org,O=myorg,C=DE")));
   }
@@ -107,24 +137,25 @@ public class SdkClientTest {
 
     X509Cert renewed = X509Util.parseCert(sdk.reenrollCert(CA, PROFILE,
         GatewayTestEnv.newCsr("CN=sdk-csr.example.org,O=myorg,C=DE"),
-        caCert.subject(), cert.serialNumber()));
+        NameVariant.ofX509(caCert.subject()), cert.serialNumber()));
     Assert.assertNotEquals(cert.serialNumber(), renewed.serialNumber());
     Assert.assertEquals(cert.subject(), renewed.subject());
 
     // the certificate is available via get_cert
     Assert.assertArrayEquals(renewed.getEncoded(),
-        sdk.getCert(CA, caCert.subject(), renewed.serialNumber()));
+        sdk.getCert(CA, NameVariant.ofX509(caCert.subject()), renewed.serialNumber()));
   }
 
   @Test
   public void enrollWithKeyGeneratedByTheCa() throws Exception {
     KeyCertBytesPair keyCert = sdk.enrollCertCaGenKeypair(CA, PROFILE,
-        "CN=sdk-genkey.example.org,O=myorg,C=DE");
+        NameVariant.ofX509("CN=sdk-genkey.example.org,O=myorg,C=DE"));
     Assert.assertNotNull(keyCert.key());
     X509Cert cert = X509Util.parseCert(keyCert.cert());
 
-    KeyCertBytesPair renewed = sdk.reenrollCertCaGenKeypair(CA, PROFILE, cert.subject(),
-        caCert.subjectText(), cert.serialNumber());
+    KeyCertBytesPair renewed = sdk.reenrollCertCaGenKeypair(CA, PROFILE,
+        NameVariant.ofX509(cert.subject()), NameVariant.ofX509(caCert.subjectText()),
+        cert.serialNumber());
     Assert.assertNotNull(renewed.key());
     Assert.assertNotEquals(cert.publicKey(), X509Util.parseCert(renewed.cert()).publicKey());
   }
@@ -132,33 +163,34 @@ public class SdkClientTest {
   @Test
   public void reenrollWithKeyGeneratedByTheCaChecksTheOldCertificate() throws Exception {
     assertError(ErrorCode.UNKNOWN_CERT, () -> sdk.reenrollCertCaGenKeypair(CA, PROFILE,
-        new X500Name("CN=sdk-renew-unknown.example.org,O=myorg,C=DE"), caCert.subjectText(),
+        NameVariant.ofX509("CN=sdk-renew-unknown.example.org,O=myorg,C=DE"),
+        NameVariant.ofX509(caCert.subjectText()),
         BigInteger.valueOf(0x7fffffffL)));
 
     BigInteger revoked = issue("sdk-renew-revoked-genkey.example.org");
     env.ca().caManager().revokeCertificate(CA, revoked, CrlReason.KEY_COMPROMISE, null);
     assertError(ErrorCode.CERT_REVOKED, () -> sdk.reenrollCertCaGenKeypair(CA, PROFILE,
-        new X500Name("CN=sdk-renew-revoked-genkey.example.org,O=myorg,C=DE"),
-        caCert.subjectText(), revoked));
+        NameVariant.ofX509(new X500Name("CN=sdk-renew-revoked-genkey.example.org,O=myorg,C=DE")),
+        NameVariant.ofX509(caCert.subjectText()), revoked));
   }
 
   @Test
   public void reenrollWithCsrChecksTheOldCertificate() throws Exception {
     assertError(ErrorCode.UNKNOWN_CERT, () -> sdk.reenrollCert(CA, PROFILE,
         GatewayTestEnv.newCsr("CN=sdk-renew-unknown.example.org,O=myorg,C=DE"),
-        caCert.subject(), BigInteger.valueOf(0x7fffffffL)));
+        NameVariant.ofX509(caCert.subject()), BigInteger.valueOf(0x7fffffffL)));
 
     BigInteger revoked = issue("sdk-renew-revoked.example.org");
     env.ca().caManager().revokeCertificate(CA, revoked, CrlReason.KEY_COMPROMISE, null);
     assertError(ErrorCode.CERT_REVOKED, () -> sdk.reenrollCert(CA, PROFILE,
         GatewayTestEnv.newCsr("CN=sdk-renew-revoked.example.org,O=myorg,C=DE"),
-        caCert.subject(), revoked));
+        NameVariant.ofX509(caCert.subject()), revoked));
 
     // issuer of another CA
     BigInteger good = issue("sdk-renew-other-issuer.example.org");
     assertError(ErrorCode.UNKNOWN_CERT, () -> sdk.reenrollCert(CA, PROFILE,
         GatewayTestEnv.newCsr("CN=sdk-renew-other-issuer.example.org,O=myorg,C=DE"),
-        new X500Name("CN=other CA,C=DE"), good));
+        NameVariant.ofX509("CN=other CA,C=DE"), good));
   }
 
   // ---------------------------------------------------------------- revocation
@@ -197,7 +229,8 @@ public class SdkClientTest {
   @Test
   public void revokeAtUnknownCa() {
     assertError(ErrorCode.PATH_NOT_FOUND, () -> sdk.revokeCerts(new RevokeCertsRequest(
-        null, new NameType("CN=unknown CA,C=DE"), null, new RevokeCertsRequest.Entry[]{
+        null, new NameType(NameVariant.ofX509("CN=unknown CA,C=DE")), null,
+        new RevokeCertsRequest.Entry[]{
             new RevokeCertsRequest.Entry(BigInteger.ONE, CrlReason.KEY_COMPROMISE, null)})));
   }
 
@@ -208,7 +241,10 @@ public class SdkClientTest {
     byte[] generated = sdk.generateCrl(CA, null);
     Assert.assertNotNull(generated);
     Assert.assertArrayEquals(generated, sdk.currentCrl(CA));
-    Assert.assertNotNull(sdk.currentCrlInfo(CA));
+
+    String crlInfo = new String(sdk.currentCrlInfo(CA), StandardCharsets.US_ASCII);
+    String issuer = "issuer=" + Base64.encodeToString(caCert.subject().getEncoded());
+    Assert.assertTrue(crlInfo, List.of(crlInfo.split("\n")).contains(issuer));
   }
 
   // ---------------------------------------------------------------- helpers
@@ -243,7 +279,7 @@ public class SdkClientTest {
 
   private static BigInteger issue(String commonName) throws Exception {
     return X509Util.parseCert(sdk.enrollCertCaGenKeypair(CA, PROFILE,
-        "CN=" + commonName + ",O=myorg,C=DE").cert()).serialNumber();
+        NameVariant.ofX509("CN=" + commonName + ",O=myorg,C=DE")).cert()).serialNumber();
   }
 
 }

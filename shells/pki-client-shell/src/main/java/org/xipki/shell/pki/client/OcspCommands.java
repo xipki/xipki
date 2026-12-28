@@ -9,19 +9,26 @@ import org.xipki.asn1.ocsp.OCSPResponseStatus;
 import org.xipki.asn1.ocsp.OcspCertStatus;
 import org.xipki.asn1.ocsp.RevokedInfo;
 import org.xipki.asn1.ocsp.SingleResponse;
-import org.xipki.asn1.x509.AccessDescription;
-import org.xipki.asn1.x509.AuthorityInfoAccessSyntax;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.GeneralName;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.c509.cert.C509Certificate;
+import org.xipki.c509.ocsp.C509CertChainVariant;
+import org.xipki.c509.ocsp.C509CertStatus;
+import org.xipki.c509.ocsp.C509CertStatusInfo;
+import org.xipki.c509.ocsp.C509CertStatusInfos;
+import org.xipki.c509.ocsp.C509ErrorOCSPResponse;
+import org.xipki.c509.ocsp.C509HashedId;
+import org.xipki.c509.ocsp.C509OCSPResponse;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.X509OIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.ocsp.client.RequestOptions;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.shell.Completion;
 import org.xipki.shell.completer.FilePathCompleter;
@@ -37,22 +44,27 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 /**
- * OCSP client commands.
+ * OCSP client commands: OCSP (RFC 6960) for X.509 certificates, and with {@code --c509} C509
+ * OCSP for C509 certificates.
  *
  * @author Lijun Liao (xipki)
  */
 public class OcspCommands {
-  @Command(name = "ocsp-status", description = "request certificate status",
-      mixinStandardHelpOptions = true)
+
+  @Command(name = "ocsp-status", description = "request certificate status, with --c509 "
+      + "via C509 OCSP", mixinStandardHelpOptions = true)
   static class OcspStatusCommand extends XiShellBaseCommand {
 
-    @Option(names = {"--issuer", "-i"}, required = true, description = "issuer certificate file")
+    @Option(names = "--c509", description = "C509 OCSP instead of OCSP (RFC 6960)")
+    private boolean c509;
+
+    @Option(names = {"--issuer", "-i"}, required = true,
+        description = "issuer certificate file: X.509, with --c509 X.509 or C509")
     @Completion(FilePathCompleter.class)
     private String issuerCertFile;
 
@@ -68,9 +80,14 @@ public class OcspCommands {
     @Option(names = "--allow-no-nonce-in-resp", description = "allow response without nonce")
     private Boolean allowNoNonceInResponse = Boolean.FALSE;
 
-    @Option(names = "--hash", description = "hash algorithm name")
+    @Option(names = "--hash", description = "hash algorithm name (not with --c509), "
+        + "default SHA256")
     @Completion(Completers.HashAlgoCompleter.class)
-    private String hashAlgo = "SHA256";
+    private String hashAlgo;
+
+    @Option(names = "--hashedid-len", description = "length of HashedId in range [8, 64] "
+        + "(only with --c509), default 16")
+    private Integer hashedIdLen;
 
     @Option(names = "--sig-alg", split = ",", description = "preferred signature algorithms")
     @Completion(Completers.SigAlgoCompleter.class)
@@ -99,7 +116,8 @@ public class OcspCommands {
     @Option(names = {"--serial", "-s"}, description = "comma-separated serial numbers")
     private String serialNumberList;
 
-    @Option(names = {"--cert", "-c"}, split = ",", description = "certificate files")
+    @Option(names = {"--cert", "-c"}, split = ",",
+        description = "certificate files: X.509, with --c509 X.509 or C509")
     @Completion(FilePathCompleter.class)
     private List<String> certFiles;
 
@@ -114,18 +132,32 @@ public class OcspCommands {
           throw new IOException("neither serial nor cert is set");
         }
 
-        X509Cert issuerCert = X509Util.parseCert(new File(issuerCertFile));
+        if (c509 && hashAlgo != null) {
+          throw new IllegalArgumentException("--hash is not allowed with --c509");
+        } else if (!c509 && hashedIdLen != null) {
+          throw new IllegalArgumentException("--hashedid-len is allowed only with --c509");
+        }
+
+        CertVariant issuerCert = CertUtil.parseCert(new File(issuerCertFile));
+        if (!c509 && !issuerCert.hasX509()) {
+          throw new IOException("issuer certificate is not an X.509 certificate, use --c509");
+        }
+
         List<BigInteger> serials = new LinkedList<>();
         if (CollectionUtil.isNotEmpty(certFiles)) {
           String detectedUrl = null;
           for (String certFile : certFiles) {
-            X509Cert cert = X509Util.parseCert(new File(certFile));
-            if (!X509Util.issues(issuerCert, cert)) {
+            CertVariant cert = CertUtil.parseCert(new File(certFile));
+            if (!c509 && !cert.hasX509()) {
+              throw new IOException("certificate " + certFile
+                  + " is not an X.509 certificate, use --c509");
+            }
+            if (!CertUtil.issues(issuerCert, cert)) {
               throw new IOException("certificate " + certFile +
                   " is not issued by the given issuer");
             }
             if (StringUtil.isBlank(serverUrl)) {
-              List<String> ocspUrls = extractOcspUrls(cert);
+              List<String> ocspUrls = cert.ocspUrls();
               if (CollectionUtil.isEmpty(ocspUrls)) {
                 throw new IOException("could not extract OCSP responder URL");
               }
@@ -158,8 +190,12 @@ public class OcspCommands {
         if (nonceLen != null) {
           options.setNonceLen(nonceLen);
         }
+        if (c509) {
+          options.setHashedIdLen(hashedIdLen == null ? 16 : hashedIdLen);
+        } else {
+          options.setHashAlgorithm(HashAlgo.getInstance(hashAlgo == null ? "SHA256" : hashAlgo));
+        }
         options.setAllowNoNonceInResponse(allowNoNonceInResponse);
-        options.setHashAlgorithm(HashAlgo.getInstance(hashAlgo));
         options.setSignRequest(signRequest);
         options.setUseHttpGetForRequest(useHttpGetForSmallRequest);
         if (CollectionUtil.isNotEmpty(prefSigAlgs)) {
@@ -175,10 +211,15 @@ public class OcspCommands {
           debug = new ReqRespDebug(StringUtil.isNotBlank(reqout), StringUtil.isNotBlank(respout));
         }
 
-        OCSPResponse response;
+        BigInteger[] serialArray = serials.toArray(new BigInteger[0]);
         try {
-          response = PkiClientRuntime.getOcspRequestor().ask(issuerCert,
-              serials.toArray(new BigInteger[0]), new URL(serverUrl), options, debug);
+          if (c509) {
+            printC509(PkiClientRuntime.getC509OcspRequestor().ask(issuerCert, serialArray,
+                new URL(serverUrl), options, debug), serials);
+          } else {
+            printX509(PkiClientRuntime.getOcspRequestor().ask(issuerCert.x509(), serialArray,
+                new URL(serverUrl), options, debug), serials);
+          }
         } finally {
           if (debug != null && debug.size() > 0) {
             ReqRespDebug.ReqRespPair reqResp = debug.get(0);
@@ -190,95 +231,158 @@ public class OcspCommands {
             }
           }
         }
-
-        if (ocspCertOutFile != null) {
-          Certificate.Seq0 ocspSignerCerts =
-              response.getResponseBytes().getBasicOCSPResponse().getCerts();
-          if (ocspSignerCerts != null && !ocspSignerCerts.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            for (Certificate m : ocspSignerCerts) {
-              sb.append(X509Util.toPemCert(new X509Cert(m)));
-            }
-            IoUtil.save(ocspCertOutFile, sb.toString().getBytes(StandardCharsets.US_ASCII));
-          }
-        }
-
-        if (!OCSPResponseStatus.SUCCESSFUL.equals(response.getResponseStatus()) ){
-          println("response status: " + response.getResponseStatus());
-          return;
-        }
-
-        BasicOCSPResponse basicResp = response.getBasicOCSPResponse();
-        if (Boolean.TRUE.equals(verbose)) {
-          println("producedAt=" + basicResp.producedAt());
-          if (basicResp.getSignatureAlgorithm() != null) {
-            try {
-              println("signatureAlg=" + SignAlgo.ofAlgorithmIdentifier(
-                  basicResp.getSignatureAlgorithm()).jceName());
-            } catch (Exception ex) {
-              println("signatureAlg=" + basicResp.getSignatureAlgorithm().getAlgorithm().getId());
-            }
-          }
-        }
-
-        SingleResponse.Seq0 singleResponses = basicResp.getResponses();
-        for (int i = 0; i < singleResponses.size(); i++) {
-          SingleResponse singleResp = singleResponses.get(i);
-          OcspCertStatus status = singleResp.getCertStatus();
-          String statusText;
-          if (status == null || OcspCertStatus.GOOD.equals(status)) {
-            statusText = "good";
-          } else if (status.getRevoked() != null) {
-            RevokedInfo revokedInfo = status.getRevoked();
-            statusText = "revoked";
-            if (revokedInfo.getRevocationReason() != null) {
-              statusText += " reason="
-                  + revokedInfo.getRevocationReason().getEnumeratedName();
-            }
-            if (revokedInfo.getRevocationTime() != null) {
-              statusText += " revocationTime=" + revokedInfo.getRevocationTime();
-            }
-          } else if (OcspCertStatus.UNKNOWN.equals(status)) {
-            statusText = "unknown";
-          } else {
-            statusText = status.toString();
-          }
-
-          BigInteger sn = i < serials.size() ? serials.get(i) : null;
-          StringBuilder msg = new StringBuilder("serial=")
-              .append(sn == null ? "n/a" : sn.toString()).append(" status=").append(statusText);
-          if (Boolean.TRUE.equals(verbose)) {
-            msg.append(" thisUpdate=").append(singleResp.getThisUpdate());
-            if (singleResp.getNextUpdate() != null) {
-              msg.append(" nextUpdate=").append(singleResp.getNextUpdate());
-            }
-          }
-          println(msg.toString());
-        }
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
       }
     }
-  }
 
-  private static List<String> extractOcspUrls(X509Cert cert) {
-    Extension extn = cert.getCert().getExtension(ExtensionOIDs.authorityInfoAccess);
-    return (extn == null) ? Collections.emptyList()
-        : extractOcspUrls(extn.getAuthorityInfoAccess());
-  }
-
-  private static List<String> extractOcspUrls(AuthorityInfoAccessSyntax aia) {
-    List<String> ocspUris = new ArrayList<>();
-    for (AccessDescription accessDescription : aia) {
-      if (accessDescription.getAccessMethod().equals(X509OIDs.id_ad_ocsp)) {
-        GeneralName accessLocation = accessDescription.getAccessLocation();
-        String uri = accessLocation.uri();
-        if (uri != null) {
-          ocspUris.add(uri);
+    private void printX509(OCSPResponse response, List<BigInteger> serials) throws Exception {
+      if (ocspCertOutFile != null) {
+        X509Certificate.Seq0 ocspSignerCerts =
+            response.getResponseBytes().getBasicOCSPResponse().getCerts();
+        if (ocspSignerCerts != null && !ocspSignerCerts.isEmpty()) {
+          StringBuilder sb = new StringBuilder();
+          for (X509Certificate m : ocspSignerCerts) {
+            sb.append(X509Util.toPemCert(new X509Cert(m)));
+          }
+          IoUtil.save(ocspCertOutFile, sb.toString().getBytes(StandardCharsets.US_ASCII));
         }
       }
+
+      if (!OCSPResponseStatus.SUCCESSFUL.equals(response.getResponseStatus()) ){
+        println("response status: " + response.getResponseStatus());
+        return;
+      }
+
+      BasicOCSPResponse basicResp = response.getBasicOCSPResponse();
+      if (Boolean.TRUE.equals(verbose)) {
+        println("producedAt=" + basicResp.producedAt());
+        if (basicResp.getSignatureAlgorithm() != null) {
+          try {
+            println("signatureAlg=" + SignAlgo.ofAlgorithmIdentifier(
+                basicResp.getSignatureAlgorithm()).jceName());
+          } catch (Exception ex) {
+            println("signatureAlg=" + basicResp.getSignatureAlgorithm().getAlgorithm().getId());
+          }
+        }
+      }
+
+      SingleResponse.Seq0 singleResponses = basicResp.getResponses();
+      for (int i = 0; i < singleResponses.size(); i++) {
+        SingleResponse singleResp = singleResponses.get(i);
+        OcspCertStatus status = singleResp.getCertStatus();
+        String statusText;
+        if (status == null || OcspCertStatus.GOOD.equals(status)) {
+          statusText = "good";
+        } else if (status.getRevoked() != null) {
+          RevokedInfo revokedInfo = status.getRevoked();
+          statusText = "revoked";
+          if (revokedInfo.getRevocationReason() != null) {
+            statusText += " reason="
+                + revokedInfo.getRevocationReason().getEnumeratedName();
+          }
+          if (revokedInfo.getRevocationTime() != null) {
+            statusText += " revocationTime=" + revokedInfo.getRevocationTime();
+          }
+        } else if (OcspCertStatus.UNKNOWN.equals(status)) {
+          statusText = "unknown";
+        } else {
+          statusText = status.toString();
+        }
+
+        BigInteger sn = i < serials.size() ? serials.get(i) : null;
+        StringBuilder msg = new StringBuilder("serial=")
+            .append(sn == null ? "n/a" : sn.toString()).append(" status=").append(statusText);
+        if (Boolean.TRUE.equals(verbose)) {
+          msg.append(" thisUpdate=").append(singleResp.getThisUpdate());
+          if (singleResp.getNextUpdate() != null) {
+            msg.append(" nextUpdate=").append(singleResp.getNextUpdate());
+          }
+        }
+        println(msg.toString());
+      }
     }
-    return ocspUris;
+
+    private void printC509(C509OCSPResponse response, List<BigInteger> serials)
+        throws Exception {
+      if (response instanceof C509ErrorOCSPResponse){
+        println("response status: " + ((C509ErrorOCSPResponse) response).status());
+        return;
+      }
+
+      if (ocspCertOutFile != null) {
+        C509CertChainVariant ocspSignerCerts = response.responderCerts();
+        if (ocspSignerCerts != null && ocspSignerCerts.firstEncoded() != null) {
+          StringBuilder sb = new StringBuilder();
+          if (ocspSignerCerts.c509() != null) {
+            for (C509Certificate m : ocspSignerCerts.c509().certificates()) {
+              sb.append(CertUtil.toPemCert(CertVariant.ofC509(new C509Cert(m))));
+            }
+          } else {
+            for (byte[] m : ocspSignerCerts.x509()) {
+              sb.append(CertUtil.toPemCert(CertUtil.parseCert(m)));
+            }
+          }
+          IoUtil.save(ocspCertOutFile, sb.toString().getBytes(StandardCharsets.US_ASCII));
+        }
+      }
+
+      if (Boolean.TRUE.equals(verbose)) {
+        println("producedAt=" + response.producedAt());
+        int sigAlgId = response.signatureAlgorithm();
+        try {
+          println("signatureAlg=" + SignAlgo.ofC509AlgorithmIdentifier(sigAlgId));
+        } catch (Exception ex) {
+          println("signatureAlg=" + ConstSignatureAlgorithm.describe(sigAlgId));
+        }
+      }
+
+      Map<C509HashedId, C509CertStatusInfos> statuses = response.getCertStatuses();
+      if (statuses.isEmpty()) {
+        println("no status is returned");
+        return;
+      } else if (statuses.size() != 1) {
+        println("Statuses for " + statuses.size() + " issuers are returned, but expected 1");
+        return;
+      }
+
+      C509CertStatusInfos statusList = statuses.values().iterator().next();
+
+      for (BigInteger sn : serials) {
+        C509CertStatusInfo singleResp = statusList.getStatusForSerialNumber(sn);
+
+        C509CertStatus status = singleResp.status();
+        String statusText;
+        if (status.kind() == C509CertStatus.Kind.REVOKED) {
+          statusText = "revoked with reason=" + reasonText(status.reason());
+          if (status.revocationTime() != null) {
+            statusText += ", revocationTime=" + status.revocationTime();
+          }
+        } else {
+          statusText = status.kind().name();
+        }
+
+        StringBuilder msg = new StringBuilder("serial=0x").append(sn.toString(16))
+                              .append(" status=").append(statusText);
+        if (Boolean.TRUE.equals(verbose)) {
+          msg.append(" thisUpdate=").append(singleResp.thisUpdate());
+          if (singleResp.nextUpdate() != null) {
+            msg.append(" nextUpdate=").append(singleResp.nextUpdate());
+          }
+        }
+        println(msg.toString());
+      }
+    }
+
+  }
+
+  /** The name of the revocation reason (e.g. keyCompromise), or the code if unknown. */
+  private static String reasonText(int code) {
+    try {
+      return CrlReason.forReasonCode(code).description();
+    } catch (IllegalArgumentException ex) {
+      return Integer.toString(code);
+    }
   }
 
 }

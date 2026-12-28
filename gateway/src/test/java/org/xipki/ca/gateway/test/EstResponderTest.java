@@ -7,10 +7,20 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.x509.CertificateList;
-import org.xipki.ca.gateway.est.EstResponder;
+import org.xipki.asn1.x509.X509CertificationRequest;
+import org.xipki.asn1.x500.X500Name;
+import org.xipki.asn1.x509.Attribute;
+import org.xipki.asn1.x509.X509CertificateList;
+import org.xipki.asn1.x509.Extension;
+import org.xipki.asn1.x509.Extensions;
+import org.xipki.asn1.x509.GeneralName;
+import org.xipki.asn1.x509.GeneralNames;
+import org.xipki.ca.gateway.est.X509EstResponder;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
+import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
+import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.http.HttpResponse;
@@ -28,7 +38,7 @@ import static org.xipki.ca.gateway.test.GatewayTestEnv.newCsr;
 
 /**
  * Integration test of the EST API (RFC 7030 and the xipki extensions with prefix 'u')
- * ({@link EstResponder}) against a real CA, see {@link GatewayTestEnv}.
+ * ({@link X509EstResponder}) against a real CA, see {@link GatewayTestEnv}.
  *
  * @author Lijun Liao (xipki)
  */
@@ -36,11 +46,11 @@ public class EstResponderTest {
 
   private static final String CT_PKCS10 = "application/pkcs10";
 
-  private static final String CT_PKCS7_CERTS_ONLY = "application/pkcs7-mime; smime-type=certs-only";
+  private static final String CT_PKCS7_CERTS_ONLY = "application/pkcs7-mime;smime-type=certs-only";
 
   private static GatewayTestEnv env;
 
-  private static EstResponder responder;
+  private static X509EstResponder responder;
 
   private static CaManagerImpl caManager;
 
@@ -107,7 +117,7 @@ public class EstResponderTest {
     HttpResponse resp = get("/ucrl");
     Assert.assertEquals(200, resp.statusCode());
     Assert.assertEquals("application/pkix-crl", resp.contentType());
-    Assert.assertEquals(caCert.subject(), CertificateList.fromEncoded(resp.body()).getIssuer());
+    Assert.assertEquals(caCert.subject(), X509CertificateList.fromEncoded(resp.body()).getIssuer());
   }
 
   @Test
@@ -130,6 +140,66 @@ public class EstResponderTest {
     Assert.assertNotNull("certificate in the CA", caManager.getCert(CA, cert.serialNumber()));
   }
 
+  /** The errors returned by the CA are answered with the matching HTTP status. */
+  @Test
+  public void errorOfTheCaIsMapped() throws Exception {
+    // UNKNOWN_CERT: no certificate to be renewed
+    for (String cmd : new String[]{"/simplereenroll", "/usimplereenroll"}) {
+      HttpResponse resp = service(cmd,
+          newCsr("CN=est-no-old-cert.example.org,O=myorg,C=DE"),
+          post(CT_PKCS10, USER, PASSWORD));
+      Assert.assertEquals(cmd, 400, resp.statusCode());
+    }
+  }
+
+  /** The extensions of the CSR are passed to the CA. */
+  @Test
+  public void extensionsOfTheCsrAreUsed() throws Exception {
+    String cn = "est-extn.example.org";
+    String otherName = "est-extn-other.example.org";
+    KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
+    byte[] csr = new X509CertificationRequest.CsrBuilder(
+        new X500Name("CN=" + cn + ",O=myorg,C=DE"), kp.subjectPublicKeyInfo().x509())
+        .setAttribute(Attribute.ofExtensionRequest(new Extensions(
+            Extension.ofSubjectAlternativeName(false, new GeneralNames(
+                GeneralName.ofDnsName(cn), GeneralName.ofDnsName(otherName))))))
+        .build(KeyUtil.getSigner(kp.keypair().getPrivate(), kp.keypair().getPublic())
+            .contentSigner()).getEncoded();
+
+    HttpResponse resp = service("/usimpleenroll", csr, post(CT_PKCS10, USER, PASSWORD));
+    Assert.assertEquals(200, resp.statusCode());
+    assertContains(X509Util.parseCert(resp.body()), otherName);
+
+    resp = service("/userverkeygen", csr, post(CT_PKCS10, USER, PASSWORD));
+    Assert.assertEquals(200, resp.statusCode());
+    String pem = new String(resp.body(), StandardCharsets.US_ASCII);
+    byte[] certPem = pem.substring(pem.indexOf("-----BEGIN CERTIFICATE"))
+        .getBytes(StandardCharsets.US_ASCII);
+    assertContains(X509Util.parseCert(certPem), otherName);
+  }
+
+  private static void assertContains(X509Cert cert, String name) {
+    Assert.assertTrue(name,
+        new String(cert.getEncoded(), StandardCharsets.ISO_8859_1).contains(name));
+  }
+
+  /** The CSR of a re-enrollment may contain extensions without SubjectAltName. */
+  @Test
+  public void reenrollWithExtensionsWithoutSan() throws Exception {
+    KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
+    byte[] csr = new X509CertificationRequest.CsrBuilder(
+        new X500Name("CN=est-no-san.example.org,O=myorg,C=DE"),
+        kp.subjectPublicKeyInfo().x509())
+        .setAttribute(Attribute.ofExtensionRequest(
+            new Extensions(Extension.ofOcspNoCheck(false))))
+        .build(KeyUtil.getSigner(kp.keypair().getPrivate(), kp.keypair().getPublic())
+            .contentSigner()).getEncoded();
+
+    // UNKNOWN_CERT: no certificate to be renewed
+    Assert.assertEquals(400,
+        service("/simplereenroll", csr, post(CT_PKCS10, USER, PASSWORD)).statusCode());
+  }
+
   @Test
   public void enrollWithCaAndProfileInPath() throws Exception {
     // <CA name>/<profile>/<command>
@@ -140,12 +210,23 @@ public class EstResponderTest {
 
   @Test
   public void serverkeygen() throws Exception {
-    HttpResponse resp = enroll("/serverkeygen", "est-keygen.example.org", USER, PASSWORD);
-    Assert.assertEquals(200, resp.statusCode());
-    Assert.assertTrue(resp.contentType(), resp.contentType().startsWith("multipart/mixed"));
-    String body = new String(resp.body(), StandardCharsets.US_ASCII);
-    Assert.assertTrue(body.contains("application/pkcs8"));
-    Assert.assertTrue(body.contains(CT_PKCS7_CERTS_ONLY));
+    // the boundary is random: several responses
+    for (int i = 0; i < 10; i++) {
+      HttpResponse resp = enroll("/serverkeygen", "est-keygen" + i + ".example.org", USER,
+          PASSWORD);
+      Assert.assertEquals(200, resp.statusCode());
+      String contentType = resp.contentType();
+      Assert.assertTrue(contentType, contentType.startsWith("multipart/mixed"));
+      String body = new String(resp.body(), StandardCharsets.US_ASCII);
+      Assert.assertTrue(body.contains("application/pkcs8"));
+      Assert.assertTrue(body.contains(CT_PKCS7_CERTS_ONLY));
+
+      // not quoted: only the characters of a token (RFC 9110, Section 5.6.2)
+      String boundary = contentType.substring(
+          contentType.indexOf("boundary=") + "boundary=".length());
+      Assert.assertTrue(boundary, boundary.matches("[A-Za-z0-9_-]+"));
+      Assert.assertTrue(body.contains("--" + boundary + "\r\n"));
+    }
   }
 
   @Test

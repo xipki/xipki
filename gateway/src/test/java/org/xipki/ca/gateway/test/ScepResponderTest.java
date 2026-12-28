@@ -7,11 +7,11 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.gateway.CaNameSigners;
 import org.xipki.ca.gateway.GatewayConf;
@@ -28,9 +28,9 @@ import org.xipki.pkix.auth.SimpleRequestorAuthenticator;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.KeyUtil;
@@ -67,10 +67,13 @@ public class ScepResponderTest {
   private static final String CA = GatewayTestEnv.CA;
 
   private static final String SETUP_PROFILES =
-      "../assemblies/xipki-setup/src/assembly/unfiltered/xipki-mgmt-cli/xipki/ca-setup/certprofile";
+      "../assemblies/xipki-setup/src/assembly/unfiltered/x509/" +
+          "xipki-mgmt-cli/xipki/ca-setup/certprofile";
 
   /** The shipped profile tls, which permits RSA keys. */
   private static final String PROFILE = "scep-tls";
+
+  private static final String SINGLE_RA_PROFILE = "scep-single";
 
   private static GatewayTestEnv env;
 
@@ -86,9 +89,14 @@ public class ScepResponderTest {
     CaManagerImpl caManager = env.ca().caManager();
     // the shipped profiles: tls for the clients, scep* for the RA certificates
     addProfile(caManager, PROFILE, "tls");
-    for (String name : new String[]{"scep", "scep-sign", "scep-enc"}) {
+    for (String name : new String[]{"scep-sign", "scep-enc"}) {
       addProfile(caManager, name, name);
     }
+    String signProfile = readProfile("scep-sign");
+    String singleRaProfile = signProfile.replace("\"digitalSignature\"",
+        "\"digitalSignature\", \"keyEncipherment\"");
+    Assert.assertNotEquals(signProfile, singleRaProfile);
+    addProfileConf(caManager, SINGLE_RA_PROFILE, singleRaProfile);
     caCert = env.ca().caCert();
 
     SecurityFactory securityFactory = env.ca().securities().securityFactory();
@@ -120,10 +128,11 @@ public class ScepResponderTest {
     server = new ServletTestServer("/scep", new ScepHttpServlet(false, responder)::service,
         null);
 
-    // one RA certificate for signature and encryption (shipped profile scep), no decryptor
+    // one RA certificate for signature and encryption (profile scep-sign with the
+    // additional keyUsage keyEncipherment), no decryptor
     ScepResponder singleRaResponder = new ScepResponder(control, env.sdk(), securityFactory,
         new CaNameScepSigners(new CaNameSigners(
-            newRaKey(caManager, "scep").signer(securityFactory), null)),
+            newRaKey(caManager, SINGLE_RA_PROFILE).signer(securityFactory), null)),
         authenticator, env.popControl(), caProfiles);
     singleRaServer = new ServletTestServer("/scep",
         new ScepHttpServlet(false, singleRaResponder)::service, null);
@@ -218,9 +227,17 @@ public class ScepResponderTest {
 
   private static void addProfile(CaManagerImpl caManager, String name, String file)
       throws Exception {
-    caManager.addCertprofile(new CertprofileEntry(new NameId(null, name), "xijson",
-        Files.readString(Paths.get(SETUP_PROFILES, "certprofile-" + file + ".json"))));
+    addProfileConf(caManager, name, readProfile(file));
+  }
+
+  private static void addProfileConf(CaManagerImpl caManager, String name, String conf)
+      throws Exception {
+    caManager.addCertprofile(new CertprofileEntry(new NameId(null, name), "xijson", conf));
     caManager.addCertprofileToCa(name, CA);
+  }
+
+  private static String readProfile(String file) throws Exception {
+    return Files.readString(Paths.get(SETUP_PROFILES, "certprofile-" + file + ".json"));
   }
 
   /** Self-signed RSA identity of a SCEP client, its key is also the key of the CSR. */
@@ -231,7 +248,7 @@ public class ScepResponderTest {
     Identity issued = enrolled("scep-renew.example.org");
     // signed with the issued certificate, new key in the CSR
     Identity newKey = newIdentity("scep-renew.example.org");
-    CertificationRequest csr = new CertificationRequest.CsrBuilder(
+    X509CertificationRequest csr = new X509CertificationRequest.CsrBuilder(
         new X500Name("CN=scep-renew.example.org,O=myorg,C=DE"),
         newKey.cert.subjectPublicKeyInfo())
         .setAttribute(Attribute.ofChallengePassword(
@@ -252,7 +269,7 @@ public class ScepResponderTest {
   @Test
   public void renewalWithoutPasswordNeedsRequestorCertificate() throws Exception {
     Identity issued = enrolled("scep-renew-nopwd.example.org");
-    CertificationRequest csr = new CertificationRequest.CsrBuilder(
+    X509CertificationRequest csr = new X509CertificationRequest.CsrBuilder(
         new X500Name("CN=scep-renew-nopwd.example.org,O=myorg,C=DE"),
         issued.cert.subjectPublicKeyInfo())
         .build(KeyUtil.getSigner(issued.key, issued.cert.publicKey()).contentSigner());
@@ -263,7 +280,7 @@ public class ScepResponderTest {
   @Test
   public void renewalWithSelfSignedCertificateIsRejected() throws Exception {
     Identity identity = newIdentity("scep-renew-selfsigned.example.org");
-    CertificationRequest csr = csr("scep-renew-selfsigned.example.org", identity,
+    X509CertificationRequest csr = csr("scep-renew-selfsigned.example.org", identity,
         GatewayTestEnv.USER + ":" + GatewayTestEnv.PASSWORD);
     // RFC 8894 3.3.1.2: rejected by the client already (the server check is not reachable)
     Assert.assertThrows(IllegalArgumentException.class,
@@ -290,7 +307,7 @@ public class ScepResponderTest {
     env.ca().caManager().generateCrlOnDemand(CA);
 
     Identity requestor = newIdentity("scep-getcrl-requestor.example.org");
-    CertificateList crl = newClient().scepGetCrl(requestor.key, requestor.cert,
+    X509CertificateList crl = newClient().scepGetCrl(requestor.key, requestor.cert,
         caCert.subject(), issued.cert.serialNumber());
     Assert.assertNotNull(crl);
     X509CRL jceCrl = (X509CRL) CertificateFactory.getInstance("X.509")
@@ -335,11 +352,12 @@ public class ScepResponderTest {
 
   /** Self-signed identity: RFC 8894 requires the subject of the CSR. */
   private static Identity newIdentity(String commonName) throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.RSA2048);
+    KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.RSA2048);
     X500Name subject = new X500Name("CN=" + commonName + ",O=myorg,C=DE");
     Instant now = Instant.now();
-    Certificate.V3CertBuilder builder = new Certificate.V3CertBuilder(subject, BigInteger.ONE,
-        now.minusSeconds(60), now.plusSeconds(3600), subject, kp.subjectPublicKeyInfo());
+    X509Certificate.V3CertBuilder builder = new X509Certificate.V3CertBuilder(BigInteger.ONE,
+        now.minusSeconds(60), now.plusSeconds(3600), subject,
+          kp.subjectPublicKeyInfo().x509());
     Identity identity = new Identity();
     identity.key = kp.keypair().getPrivate();
     identity.cert = new X509Cert(builder.build(
@@ -347,9 +365,9 @@ public class ScepResponderTest {
     return identity;
   }
 
-  private static CertificationRequest csr(String commonName, Identity identity,
-                                          String challengePassword) throws Exception {
-    return new CertificationRequest.CsrBuilder(
+  private static X509CertificationRequest csr(String commonName, Identity identity,
+                                              String challengePassword) throws Exception {
+    return new X509CertificationRequest.CsrBuilder(
         new X500Name("CN=" + commonName + ",O=myorg,C=DE"),
         identity.cert.subjectPublicKeyInfo())
         .setAttribute(Attribute.ofChallengePassword(challengePassword))
@@ -362,16 +380,16 @@ public class ScepResponderTest {
     RaKey ret = new RaKey();
     ret.keystore = KeyUtil.generateX509KeyPair3(KeySpec.RSA2048,
         new KeystoreGenerationParameters(password)).keystore();
-    X509KeypairWithCert kp;
+    KeypairWithCert kp;
     try (InputStream in = new ByteArrayInputStream(ret.keystore)) {
-      kp = X509KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
-          (X509Cert) null);
+      kp = KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
+          (CertVariant) null);
     }
-    byte[] csr = new CertificationRequest.CsrBuilder(
+    byte[] csr = new X509CertificationRequest.CsrBuilder(
         new X500Name("CN=" + profile + "-ra,O=myorg,C=DE"),
-        kp.certChain()[0].subjectPublicKeyInfo())
+        kp.certChain()[0].subjectPublicKeyInfo().x509())
         .build(KeyUtil.getSigner(kp.getKey(), kp.publicKey()).contentSigner()).getEncoded();
-    ret.cert = caManager.generateCertificate(CA, profile, csr, null, null).x509Cert();
+    ret.cert = caManager.generateCertificate(CA, profile, csr, null, null).x509();
     return ret;
   }
 

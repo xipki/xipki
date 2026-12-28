@@ -4,7 +4,6 @@
 package org.xipki.ca.gateway.scep;
 
 import org.xipki.ca.gateway.GatewayConf;
-import org.xipki.ca.sdk.SdkClientConf;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonList;
@@ -40,10 +39,10 @@ public class ScepProtocolConf extends GatewayConf.ProtocolConf {
   private final CaNameDecryptorsConf decryptors;
 
   public ScepProtocolConf(
-      Boolean logReqResp, GatewayConf.PopControlConf pop, SdkClientConf sdkClient,
+      Boolean logReqResp, GatewayConf.PopControlConf pop, GatewayConf.CaServersConf caServers,
       ScepControl scep, String authenticator, List<GatewayConf.CaProfileConf> caProfiles,
       GatewayConf.CaNameSignersConf signers, CaNameDecryptorsConf decryptors) {
-    super(logReqResp, pop, sdkClient);
+    super(logReqResp, pop, caServers);
     this.scep = Args.notNull(scep, "scep");
     this.authenticator = Args.notBlank(authenticator, "authenticator");
     this.caProfiles = caProfiles;
@@ -100,7 +99,7 @@ public class ScepProtocolConf extends GatewayConf.ProtocolConf {
     CaNameDecryptorsConf decryptors = (map == null) ? null : CaNameDecryptorsConf.parse(map);
 
     return new ScepProtocolConf(pConf.logReqResp(), pConf.pop(),
-        pConf.sdkClient(), scep, json.getString("authenticator"), caProfiles, signers,
+        pConf.caServers(), scep, json.getString("authenticator"), caProfiles, signers,
         decryptors);
   }
 

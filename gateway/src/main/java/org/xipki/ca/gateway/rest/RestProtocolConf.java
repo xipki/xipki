@@ -4,7 +4,6 @@
 package org.xipki.ca.gateway.rest;
 
 import org.xipki.ca.gateway.GatewayConf;
-import org.xipki.ca.sdk.SdkClientConf;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonList;
@@ -28,9 +27,9 @@ public class RestProtocolConf extends GatewayConf.ProtocolConf {
   private final List<GatewayConf.CaProfileConf> caProfiles;
 
   public RestProtocolConf(
-      Boolean logReqResp, GatewayConf.PopControlConf pop, SdkClientConf sdkClient,
+      Boolean logReqResp, GatewayConf.PopControlConf pop, GatewayConf.CaServersConf caServers,
       String authenticator, List<GatewayConf.CaProfileConf> caProfiles) {
-    super(logReqResp, pop, sdkClient);
+    super(logReqResp, pop, caServers);
     this.authenticator = Args.notBlank(authenticator, "authenticator");
     this.caProfiles = caProfiles;
   }
@@ -55,7 +54,7 @@ public class RestProtocolConf extends GatewayConf.ProtocolConf {
       }
     }
 
-    return new RestProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.sdkClient(),
+    return new RestProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.caServers(),
         json.getString("authenticator"), caProfiles);
   }
 

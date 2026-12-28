@@ -5,40 +5,46 @@ package org.xipki.ca.gateway.test;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.gateway.GatewayConf;
+import org.xipki.ca.gateway.KemChallengeStore;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.PopControl;
-import org.xipki.ca.gateway.est.EstResponder;
+import org.xipki.ca.gateway.est.X509EstResponder;
 import org.xipki.ca.gateway.rest.RestResponder;
+import org.xipki.ca.gateway.test.c509.GatewayTestEnv.TestClock;
+import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.ErrorResponse;
 import org.xipki.ca.sdk.SdkClient;
+import org.xipki.ca.sdk.SdkConstants;
 import org.xipki.ca.sdk.SdkResponse;
 import org.xipki.ca.server.SdkResponder;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.auth.SimpleRequestorAuthenticator;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.KeystoreConf;
 import org.xipki.util.misc.NameId;
 import org.xipki.util.misc.PemEncoder;
 
-import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,14 +57,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
-import java.security.KeyStore;
-import java.security.SecureRandom;
 import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The environment of the gateway tests: the CA of {@link CaH2TestEnv}, whose SDK interface
@@ -89,23 +94,57 @@ public final class GatewayTestEnv implements AutoCloseable {
 
   public static final String PASSWORD_NO_ENROLL = "password2";
 
+  /** Enrollment at all CAs, revocation ({@code revokeCas}) only at another CA. */
+  public static final String USER_REVOKE_OTHER_CA = "user3";
+
+  public static final String PASSWORD_REVOKE_OTHER_CA = "password3";
+
+  /** caProfiles only for another CA, no revokeCas. */
+  public static final String USER_OTHER_CA = "user4";
+
+  public static final String PASSWORD_OTHER_CA = "password4";
+
   private final CaH2TestEnv ca;
 
   private final HttpServer raServer;
 
   private final RestResponder restResponder;
 
-  private final EstResponder estResponder;
+  private final X509EstResponder estResponder;
+
+  /** The maximal number of live KEM challenges per requestor. */
+  public static final int MAX_KEM_CHALLENGES = 3;
+
+  private final TestClock clock = new TestClock();
+
+  /** The KEM challenges of EST. */
+  private final KemChallengeStore kemChallenges;
+
+  /** The KEM challenges of REST, separate from those of EST. */
+  private final KemChallengeStore restKemChallenges;
 
   private final SdkClient sdk;
+
+  /** The requests of cacert_hash to the SDK interface of {@link #oldServerSdk()}. */
+  private final AtomicInteger oldServerCacertHashRequests = new AtomicInteger();
 
   private final PopControl popControl;
 
   /** The certificate of the static DH key (X25519) of the gateway for DH-based POP. */
-  private X509Cert dhPopCert;
+  private CertVariant dhPopCert;
 
   public GatewayTestEnv() throws Exception {
-    ca = new CaH2TestEnv();
+    this(new String[0]);
+  }
+
+  /**
+   * Creates the environment.
+   *
+   * @param extraDatabases additional databases of the CA system, e.g. {@code mtc}, see
+   *        {@link CaH2TestEnv#CaH2TestEnv(String...)}.
+   */
+  public GatewayTestEnv(String... extraDatabases) throws Exception {
+    ca = new CaH2TestEnv(extraDatabases);
     CaManagerImpl caManager = ca.caManager();
 
     // the gateway as requestor of the CA
@@ -117,11 +156,15 @@ public final class GatewayTestEnv implements AutoCloseable {
     caManager.addRequestorToCa(new CaHasRequestorEntry(gatewayIdent,
         new Permissions(PermissionConstants.ALL), List.of("all")), CA);
 
-    X509Certificate jceGatewayCert = (X509Certificate) CertificateFactory.getInstance("X.509")
+    java.security.cert.X509Certificate jceGatewayCert = (java.security.cert.X509Certificate) CertificateFactory.getInstance("X.509")
         .generateCertificate(new ByteArrayInputStream(gatewayCert.getEncoded()));
     SdkResponder sdkResponder = new SdkResponder(null, caManager);
     raServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-    raServer.createContext("/ra", exchange -> serveRa(exchange, sdkResponder, jceGatewayCert));
+    raServer.createContext("/ra", exchange -> serveRa(exchange, sdkResponder, jceGatewayCert,
+        "/ra", null));
+    // as a CA server before 7.0.0, without the command cacert_hash
+    raServer.createContext("/ra-old", exchange -> serveRa(exchange, sdkResponder,
+        jceGatewayCert, "/ra-old", oldServerCacertHashRequests));
     raServer.start();
 
     sdk = new SdkClient(
@@ -130,10 +173,10 @@ public final class GatewayTestEnv implements AutoCloseable {
     SimpleRequestorAuthenticator authenticator = new SimpleRequestorAuthenticator();
     authenticator.init(writeRequestorsConf().toString(), null);
 
-    // POP of keys that cannot sign: static DH key (X25519) and KEM master key
+    // POP of X25519 keys with the static DH key; the POP of KEM keys uses kemc
     popControl = new PopControl(new GatewayConf.PopControlConf(null,
-        new KeystoreConf("PKCS12", "CHANGEIT", FileOrBinary.ofBinary(newDhPopKeystore())),
-        new KeystoreConf("JCEKS", "CHANGEIT", FileOrBinary.ofBinary(newKemKeystore()))), null);
+        new KeystoreConf("PKCS12", "CHANGEIT", FileOrBinary.ofBinary(newDhPopKeystore()))),
+        null);
 
     // profile for X25519 and ML-KEM keys
     caManager.addCertprofile(new CertprofileEntry(new NameId(null, PROFILE_KEX), "xijson",
@@ -145,10 +188,15 @@ public final class GatewayTestEnv implements AutoCloseable {
         new GatewayConf.CaProfileConf("tls", CA, PROFILE),
         new GatewayConf.CaProfileConf(PROFILE_KEX, CA, PROFILE_KEX)));
 
-    restResponder = new RestResponder(sdk, ca.securities().securityFactory(), authenticator,
-        popControl, caProfiles, null);
-    estResponder = new EstResponder(sdk, ca.securities().securityFactory(), authenticator,
-        popControl, caProfiles, null);
+    restKemChallenges = new KemChallengeStore(Duration.ofMinutes(5), Duration.ofMinutes(1),
+        MAX_KEM_CHALLENGES, clock, false);
+    restResponder = new RestResponder(CertFormat.X509, sdk,
+        ca.securities().securityFactory(), authenticator,
+        popControl, caProfiles, null, new KemPopHandler(restKemChallenges));
+    kemChallenges = new KemChallengeStore(Duration.ofMinutes(5), Duration.ofMinutes(1),
+        MAX_KEM_CHALLENGES, clock, false);
+    estResponder = new X509EstResponder(sdk, ca.securities().securityFactory(), authenticator,
+        popControl, caProfiles, null, new KemPopHandler(kemChallenges));
   }
 
   public CaH2TestEnv ca() {
@@ -159,11 +207,36 @@ public final class GatewayTestEnv implements AutoCloseable {
     return restResponder;
   }
 
-  public EstResponder estResponder() {
+  public TestClock clock() {
+    return clock;
+  }
+
+  public KemChallengeStore kemChallenges() {
+    return kemChallenges;
+  }
+
+  public KemChallengeStore restKemChallenges() {
+    return restKemChallenges;
+  }
+
+  public X509EstResponder estResponder() {
     return estResponder;
   }
 
   /** The SDK client of the gateway to the CA. */
+  /**
+   * Returns a new SDK client of a CA server before 7.0.0: it does not support the command
+   * cacert_hash.
+   */
+  public SdkClient oldServerSdk() throws Exception {
+    return new SdkClient(
+        "http://127.0.0.1:" + raServer.getAddress().getPort() + "/ra-old/", null, null);
+  }
+
+  public AtomicInteger oldServerCacertHashRequests() {
+    return oldServerCacertHashRequests;
+  }
+
   public SdkClient sdk() {
     return sdk;
   }
@@ -173,7 +246,7 @@ public final class GatewayTestEnv implements AutoCloseable {
   }
 
   /** The certificate of the static DH key of the gateway (for the DH-based POP). */
-  public X509Cert dhPopCert() {
+  public CertVariant dhPopCert() {
     return dhPopCert;
   }
 
@@ -182,29 +255,17 @@ public final class GatewayTestEnv implements AutoCloseable {
     KeyPair issuerKp = KeyUtil.generateKeyPair(KeySpec.ED25519);
     KeyPair dhKp = KeyUtil.generateKeyPair(KeySpec.X25519);
     Instant now = Instant.now();
-    dhPopCert = new X509Cert(new Certificate.V3CertBuilder(new X500Name("CN=DH POP issuer"),
-        BigInteger.valueOf(0x1234), now, now.plus(1, ChronoUnit.DAYS),
-        new X500Name("CN=DH POP X25519"), SubjectPublicKeyInfo.fromPublicKey(dhKp.getPublic()))
-        .build(KeyUtil.getSigner(issuerKp.getPrivate(), issuerKp.getPublic()).contentSigner()));
+    dhPopCert = CertVariant.ofX509(
+        new X509Cert(new X509Certificate.V3CertBuilder(
+            BigInteger.valueOf(0x1234), now, now.plus(1, ChronoUnit.DAYS),
+            new X500Name("CN=DH POP X25519"),
+            SubjectPublicKeyInfo.fromPublicKey(dhKp.getPublic()))
+            .build(KeyUtil.getSigner(issuerKp.getPrivate(),
+                issuerKp.getPublic()).contentSigner())));
     Pkcs12KeyStore ks = new Pkcs12KeyStore();
-    ks.setKeyEntry("dh-pop", PrivateKeyInfo.fromPrivateKey(dhKp.getPrivate()),
-        dhPopCert.getCert());
+    ks.setKeyEntry("dh-pop", PrivateKeyInfo.fromPrivateKey(dhKp.getPrivate()), dhPopCert);
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     ks.store(out, "CHANGEIT".toCharArray());
-    return out.toByteArray();
-  }
-
-  /** JCEKS keystore with the KEM master key {@code kem-mk-1}. */
-  private static byte[] newKemKeystore() throws Exception {
-    byte[] value = new byte[32];
-    new SecureRandom().nextBytes(value);
-    char[] password = "CHANGEIT".toCharArray();
-    KeyStore ks = KeyStore.getInstance("JCEKS");
-    ks.load(null, null);
-    ks.setEntry("kem-mk-1", new KeyStore.SecretKeyEntry(new SecretKeySpec(value, "HmacSHA256")),
-        new KeyStore.PasswordProtection(password));
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    ks.store(out, password);
     return out.toByteArray();
   }
 
@@ -244,9 +305,9 @@ public final class GatewayTestEnv implements AutoCloseable {
 
   /** Returns a DER-encoded PKCS#10 request with a new P-256 key. */
   public static byte[] newCsr(String subject) throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
-    CertificationRequest csr = new CertificationRequest.CsrBuilder(
-        new X500Name(subject), kp.subjectPublicKeyInfo())
+    KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.P256);
+    X509CertificationRequest csr = new X509CertificationRequest.CsrBuilder(
+        new X500Name(subject), kp.subjectPublicKeyInfo().x509())
         .build(KeyUtil.getSigner(kp.keypair().getPrivate(), kp.keypair().getPublic())
             .contentSigner());
     return csr.getEncoded();
@@ -257,8 +318,8 @@ public final class GatewayTestEnv implements AutoCloseable {
     byte[] keystore = KeyUtil.generateX509KeyPair3(KeySpec.P256,
         new KeystoreGenerationParameters(password)).keystore();
     try (InputStream in = new ByteArrayInputStream(keystore)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
-          (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, password, null, password,
+          (CertVariant) null).certChain()[0].x509();
     }
   }
 
@@ -270,7 +331,18 @@ public final class GatewayTestEnv implements AutoCloseable {
         + "  {\"user\": \"" + USER_NO_ENROLL + "\", \"password\": \"" + PASSWORD_NO_ENROLL
         + "\",\n"
         + "   \"protocols\": [\"ALL\"], \"permissions\": [\"REVOKE_CERT\", \"UNSUSPEND_CERT\"],\n"
-        + "   \"caProfiles\": [{\"ca\": \"ALL\", \"profiles\": [\"ALL\"]}]}\n"
+        + "   \"caProfiles\": [{\"ca\": \"ALL\", \"profiles\": [\"ALL\"]}]},\n"
+        // enrollment at all CAs, revocation only at another CA
+        + "  {\"user\": \"" + USER_REVOKE_OTHER_CA + "\", \"password\": \""
+        + PASSWORD_REVOKE_OTHER_CA + "\",\n"
+        + "   \"protocols\": [\"ALL\"], \"permissions\": [\"ALL\"],\n"
+        + "   \"caProfiles\": [{\"ca\": \"ALL\", \"profiles\": [\"ALL\"]}],\n"
+        + "   \"revokeCas\": [\"otherca\"]},\n"
+        // no revokeCas: the CAs of caProfiles, here only another CA
+        + "  {\"user\": \"" + USER_OTHER_CA + "\", \"password\": \"" + PASSWORD_OTHER_CA
+        + "\",\n"
+        + "   \"protocols\": [\"ALL\"], \"permissions\": [\"ALL\"],\n"
+        + "   \"caProfiles\": [{\"ca\": \"otherca\", \"profiles\": [\"ALL\"]}]}\n"
         + "]}\n";
     Path file = Files.createTempFile("gateway-requestors", ".json");
     Files.writeString(file, conf);
@@ -279,18 +351,26 @@ public final class GatewayTestEnv implements AutoCloseable {
 
   /** Serves the SDK interface of the CA, like the RA servlet of the CA. */
   private static void serveRa(HttpExchange exchange, SdkResponder responder,
-                              X509Certificate clientCert) throws IOException {
+                              java.security.cert.X509Certificate clientCert, String context,
+                              AtomicInteger unsupportedCacertHash) throws IOException {
     try {
       byte[] request;
       try (InputStream in = exchange.getRequestBody()) {
         request = in.readAllBytes();
       }
       boolean post = "POST".equalsIgnoreCase(exchange.getRequestMethod());
-      String path = exchange.getRequestURI().getPath().substring("/ra".length());
+      String path = exchange.getRequestURI().getPath().substring(context.length());
 
       TestHttpRequest httpRequest = new TestHttpRequest(exchange.getRequestMethod());
       httpRequest.setCertificateChain(clientCert);
-      SdkResponse response = responder.service(path, post ? request : null, httpRequest);
+      SdkResponse response;
+      if (unsupportedCacertHash != null && path.endsWith("/" + SdkConstants.CMD_cacert_hash)) {
+        unsupportedCacertHash.incrementAndGet();
+        response = new ErrorResponse(null, ErrorCode.PATH_NOT_FOUND,
+            "invalid command '" + SdkConstants.CMD_cacert_hash + "'");
+      } else {
+        response = responder.service(path, post ? request : null, httpRequest);
+      }
 
       byte[] body = response == null ? new byte[0] : response.encode();
       int status = (response instanceof ErrorResponse) ? 400 : 200;

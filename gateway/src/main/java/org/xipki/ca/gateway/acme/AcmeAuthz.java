@@ -1,18 +1,19 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
-import org.xipki.acme.msg.AuthzResponse;
-import org.xipki.acme.msg.ChallengeResponse;
-import org.xipki.acme.type.AuthzStatus;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonBuilder;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonList;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.json.JsonParser;
+import org.xipki.codec.util.Args;
+import org.xipki.pkix.acme.AuthzStatus;
+import org.xipki.pkix.acme.x509.X509AuthzResponse;
+import org.xipki.pkix.acme.x509.X509ChallengeResponse;
+import org.xipki.pkix.acme.x509.X509Identifier;
 import org.xipki.util.misc.CompareUtil;
 
 import java.time.Instant;
@@ -141,12 +142,19 @@ public class AcmeAuthz implements JsonEncodable {
     }
   }
 
-  public AuthzResponse toResponse(String baseUrl, long orderId) {
-    List<ChallengeResponse> challResps = new ArrayList<>(challenges.size());
+  public X509AuthzResponse toResponse(String baseUrl, long orderId) {
+    List<X509ChallengeResponse> challResps = new ArrayList<>(challenges.size());
     for (AcmeChallenge chall : challenges) {
       challResps.add(chall.toChallengeResponse(baseUrl, orderId, subId));
     }
-    return new AuthzResponse(status, expires.toString(), identifier.toIdentifier(), challResps);
+    // RFC 8555, Sections 7.1.3 and 7.1.4: the identifier of a wildcard name without "*.", and
+    // the field wildcard with the value true.
+    String value = identifier.value();
+    boolean wildcard = value.startsWith("*.");
+    X509Identifier id = new X509Identifier(identifier.type(),
+        wildcard ? value.substring(2) : value);
+    return new X509AuthzResponse(status, expires.toString(), id, challResps,
+        wildcard ? Boolean.TRUE : null);
   }
 
   public String getUrl(String baseUrl) {

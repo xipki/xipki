@@ -6,6 +6,7 @@ package org.xipki.shell.pki.client;
 import org.xipki.cmp.client.CmpClient;
 import org.xipki.cmp.client.internal.CmpClientImpl;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.ocsp.client.C509HttpOcspRequestor;
 import org.xipki.ocsp.client.HttpOcspRequestor;
 import org.xipki.pkix.Securities;
 import org.xipki.pkix.cert.X509Cert;
@@ -21,7 +22,8 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Pki Client Runtime.
+ * Pki Client Runtime. Each client is initialized by the first command that needs it: a CMP or SCEP
+ * client that cannot be started must not prevent the use of the OCSP clients.
  *
  * @author Lijun Liao (xipki)
  */
@@ -36,6 +38,8 @@ public class PkiClientRuntime {
   private static CmpClientImpl cmpClient;
 
   private static HttpOcspRequestor ocspRequestor;
+
+  private static C509HttpOcspRequestor c509OcspRequestor;
 
   private static DefaultCurl curl;
 
@@ -91,6 +95,26 @@ public class PkiClientRuntime {
   }
 
   /**
+   * Returns the lazily initialized C509 OCSP requestor runtime.
+   *
+   * @return C509 OCSP requestor
+   * @throws Exception on configuration or initialization failure
+   */
+  public static synchronized C509HttpOcspRequestor getC509OcspRequestor() throws Exception {
+    Securities secs = getSecurities();
+    if (c509OcspRequestor != null) {
+      return c509OcspRequestor;
+    }
+
+    c509OcspRequestor = new C509HttpOcspRequestor();
+    c509OcspRequestor.setSecurityFactory(secs.securityFactory());
+    c509OcspRequestor.setConfFile(ShellUtil.resolveOptional(DEFAULT_OCSP_CONF));
+    c509OcspRequestor.init();
+
+    return c509OcspRequestor;
+  }
+
+  /**
    * Creates a SCEP client for the given CA identifier and optional CA certificate file.
    *
    * @param url SCEP endpoint URL
@@ -102,8 +126,10 @@ public class PkiClientRuntime {
   public static synchronized ScepClient getScepClient(
       String url, String caId, String caCertFile) throws Exception {
     if (curl == null) {
+      // if the file is missing, the next command must fail, too
+      String confFile = ShellUtil.resolveRequired(DEFAULT_CURL_CONF);
       curl = new DefaultCurl();
-      curl.setConfFile(ShellUtil.resolveRequired(DEFAULT_CURL_CONF));
+      curl.setConfFile(confFile);
     }
 
     X509Cert caCert = X509Util.parseCert(new File(IoUtil.expandFilepath(caCertFile)));

@@ -11,16 +11,17 @@ import org.xipki.asn1.crmf.CertReqMessages;
 import org.xipki.asn1.crmf.CertReqMsg;
 import org.xipki.asn1.crmf.CertTemplate;
 import org.xipki.asn1.crmf.OptionalValidity;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.AttributeTypeAndValue;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.AuthorityKeyIdentifier;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.ca.gateway.CaNameSigners;
 import org.xipki.ca.gateway.GatewayUtil;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.PopControl;
 import org.xipki.ca.sdk.*;
 import org.xipki.codec.Hex;
@@ -32,12 +33,14 @@ import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InsufficientPermissionException;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.CmpOIDs;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.crypto.core.HashAlgo;
+import org.xipki.asn1.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.auth.Requestor;
 import org.xipki.pkix.auth.RequestorAuthenticator;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cmp.CertificateRequestMessage;
 import org.xipki.pkix.cmp.CmpUtf8Pairs;
 import org.xipki.pkix.cmp.CmpUtil;
@@ -82,9 +85,10 @@ public class CmpResponder extends BaseCmpResponder {
 
   public CmpResponder(
       CmpControl cmpControl, SdkClient sdk, SecurityFactory securityFactory,
-      CaNameSigners signers, RequestorAuthenticator authenticator, PopControl popControl)
+      CaNameSigners signers, RequestorAuthenticator authenticator, PopControl popControl,
+      KemPopHandler kemPop)
       throws NoSuchAlgorithmException, NoSuchProviderException {
-    super(cmpControl, sdk, securityFactory, signers, authenticator, popControl);
+    super(cmpControl, sdk, securityFactory, signers, authenticator, popControl, kemPop);
   }
 
   private CertRepMessage processCertReqMessages(
@@ -210,7 +214,22 @@ public class CmpResponder extends BaseCmpResponder {
         continue;
       }
 
-      if (publicKey != null) {
+      if (KemPopHandler.isKeyRef(publicKey)) {
+        // KEM proof of possession: the key of a KEM challenge (kemc), protected by a MAC
+        if (kemPop == null) {
+          addErrCertResp(failureResps, i, certReqId, badPOP, "kemKeyRef is not supported");
+          continue;
+        }
+
+        try {
+          publicKey = kemPop.verify(reqMsg, requestor, event);
+        } catch (OperationException ex) {
+          LOG.warn("could not validate KEM POP for request {}: {}",
+              certReqId.getValue(), ex.errorMessage());
+          addErrCertResp(failureResps, i, certReqId, badPOP, ex.errorMessage());
+          continue;
+        }
+      } else if (publicKey != null) {
         if (!req.hasProofOfPossession()) {
           addErrCertResp(failureResps, i, certReqId, badPOP, "no POP");
           continue;
@@ -280,12 +299,32 @@ public class CmpResponder extends BaseCmpResponder {
   private PKIBody processP10cr(
       CmpVersion cmpVersion, String caName, String dfltCertprofileName,
       Requestor requestor, Asn1OctetString tid, PKIHeader reqHeader,
-      CertificationRequest p10cr, AuditEvent event) throws SdkErrorResponseException {
+      X509CertificationRequest p10cr, AuditEvent event) throws SdkErrorResponseException {
     // verify the POP first
     CertRepMessage certResp = null;
     Asn1Integer certReqId = new Asn1Integer(BigInteger.valueOf(-1));
 
-    if (!GatewayUtil.verifyCsr(p10cr, securityFactory, popControl)) {
+    // the KEM public key of a request that refers to the key of a KEM challenge (kemc)
+    SubjectPublicKeyInfo kemPublicKey = null;
+    boolean popValid;
+    if (KemPopHandler.isKeyRef(p10cr)) {
+      if (kemPop == null) {
+        popValid = false;
+      } else {
+        try {
+          kemPublicKey = kemPop.verify(p10cr, requestor, event);
+          popValid = true;
+        } catch (OperationException ex) {
+          LOG.warn("could not validate KEM POP for the pkcs#10 request: {}",
+              ex.errorMessage());
+          popValid = false;
+        }
+      }
+    } else {
+      popValid = GatewayUtil.verifyCsr(p10cr, securityFactory, popControl);
+    }
+
+    if (!popValid) {
       LOG.warn("could not validate POP for the pkcs#10 request");
       certResp = buildErrCertResp(certReqId, badPOP, "invalid POP");
     } else {
@@ -338,7 +377,14 @@ public class CmpResponder extends BaseCmpResponder {
             certTemplate.setCertReqId(BigInteger.valueOf(-1));
             certTemplate.setNotBefore(notBefore);
             certTemplate.setNotAfter(notAfter);
-            certTemplate.setP10req(p10cr.getEncoded());
+            if (kemPublicKey == null) {
+              certTemplate.setP10req(p10cr.getEncoded());
+            } else {
+              // the CSR refers to the KEM key: send its content with the KEM public key
+              certTemplate.setSubject(new NameType(p10cr.getSubject()));
+              certTemplate.subjectPublicKey(kemPublicKey);
+              certTemplate.extensions(p10cr.getExtensionRequest());
+            }
 
             try {
               certResp = enrollCerts(caName, false, false, false,
@@ -387,9 +433,9 @@ public class CmpResponder extends BaseCmpResponder {
       event.addEventData(CaAuditConstants.NAME_certprofile, m.certprofile());
       X500Name subject = null;
       if (m.subject() != null) {
-        subject = m.subject().toX500Name();
+        subject = m.subject().name().x509();
       } else if (m.p10req() != null) {
-        CertificationRequest csr;
+        X509CertificationRequest csr;
         try {
           csr = GatewayUtil.parseCsrInRequest(m.p10req());
         } catch (OperationException e) {
@@ -400,7 +446,7 @@ public class CmpResponder extends BaseCmpResponder {
       }
       if (subject != null) {
         event.addEventData(CaAuditConstants.NAME_req_subject,
-            "\"" + X509Util.x500NameText(subject) + "\"");
+            "\"" + X509Util.nameText(subject) + "\"");
       }
     }
 
@@ -432,7 +478,7 @@ public class CmpResponder extends BaseCmpResponder {
     if (extraCerts != null && extraCerts.length > 0) {
       caPubs = new CMPCertificate[extraCerts.length];
       for (int i = 0; i < extraCerts.length; i++) {
-        caPubs[i] = CMPCertificate.ofX509v3PKCert(Certificate.fromEncoded(extraCerts[i]));
+        caPubs[i] = CMPCertificate.ofX509v3PKCert(X509Certificate.fromEncoded(extraCerts[i]));
       }
     }
 
@@ -440,7 +486,8 @@ public class CmpResponder extends BaseCmpResponder {
         new CertResponse.Seq0(certResponses));
   }
 
-  private PKIBody unRevokeCertificates(RevReqContent rr, boolean revoke, AuditEvent event)
+  private PKIBody unRevokeCertificates(
+      String caName, RevReqContent rr, boolean revoke, AuditEvent event)
       throws SdkErrorResponseException {
     if (rr.isEmpty()) {
       return buildErrorMsgPkiBody(rejection, badRequest, "no entry is specified");
@@ -551,17 +598,42 @@ public class CmpResponder extends BaseCmpResponder {
       event.addEventData(CaAuditConstants.NAME_serial, LogUtil.formatCsn(serialNumber));
     }
 
+    // the certificates must be issued by the CA of the URL
+    byte[] encodedCaCert = sdk.cacert(caName);
+    if (encodedCaCert == null) {
+      return buildErrorMsgPkiBody(rejection, systemFailure, "no CA certificate is available");
+    }
+
+    X509Cert caCert;
+    try {
+      caCert = new X509Cert(X509Certificate.fromEncoded(encodedCaCert), encodedCaCert);
+    } catch (CodecException ex) {
+      return buildErrorMsgPkiBody(rejection, systemFailure, "invalid CA certificate");
+    }
+
+    if (!caCert.subject().equals(issuer)
+        || (aki != null && !Arrays.equals(aki, caCert.subjectKeyId()))) {
+      event.setStatus(AuditStatus.FAILED);
+      event.addEventData(CaAuditConstants.NAME_message, "NOT_PERMITTED");
+      return buildErrorMsgPkiBody(rejection, notAuthorized,
+          "the certificates are not issued by the CA " + caName);
+    }
+
+    // the SHA-1 fingerprint pins the CA: the CA server must not choose another CA with the same
+    // subject (and key identifier).
+    byte[] caCertSha1 = HashAlgo.SHA1.hash(encodedCaCert);
+
     SingleCertSerialEntry[] respEntries;
 
     NameType issuerType = new NameType(issuer);
     if (revoke) {
-      RevokeCertsRequest req = new RevokeCertsRequest(null, issuerType, aki,
+      RevokeCertsRequest req = new RevokeCertsRequest(caCertSha1, issuerType, aki,
           revokeEntries.toArray(new RevokeCertsRequest.Entry[0]));
       RevokeCertsResponse resp = sdk.revokeCerts(req);
       respEntries = resp.entries();
     } else {
       UnsuspendOrRemoveCertsRequest req = new UnsuspendOrRemoveCertsRequest(
-          null, issuerType, aki, unrevokeEntries.toArray(new BigInteger[0]));
+          caCertSha1, issuerType, aki, unrevokeEntries.toArray(new BigInteger[0]));
       UnSuspendOrRemoveCertsResponse resp = sdk.unsuspendCerts(req);
       respEntries = resp.entries();
     }
@@ -597,8 +669,13 @@ public class CmpResponder extends BaseCmpResponder {
         }
       }
 
+      // RFC 9810, section 5.3.18: hashAlg specifies the hash algorithm to compute the
+      // certHash, if the signature algorithm of the certificate does not specify one.
+      String hashAlgo = (certStatus.getHashAlg() == null) ? null
+          : certStatus.getHashAlg().getAlgorithm().getId();
+
       entries[i] = new ConfirmCertsRequest.Entry(accept,
-          certStatus.certReqId(), certStatus.certHash());
+          certStatus.certReqId(), certStatus.certHash(), hashAlgo);
     }
 
     ConfirmCertsRequest sdkReq =
@@ -777,8 +854,16 @@ public class CmpResponder extends BaseCmpResponder {
       return buildErrorMsgPkiBody(rejection, notAuthorized, null);
     }
 
+    // the CA of the URL must be one of the revokeCas of the requestor
+    if (!requestor.isRevokeCaPermitted(caName)) {
+      event.setStatus(AuditStatus.FAILED);
+      event.addEventData(CaAuditConstants.NAME_message, "NOT_PERMITTED");
+      return buildErrorMsgPkiBody(rejection, notAuthorized,
+          "revocation at CA " + caName + " is not allowed");
+    }
+
     boolean revoke = requiredPermission == Requestor.Permission.REVOKE_CERT;
-    return unRevokeCertificates(rr, revoke, event);
+    return unRevokeCertificates(caName, rr, revoke, event);
   } // method cmpUnRevokeCertificates
 
 }

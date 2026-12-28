@@ -3,9 +3,7 @@
 
 package org.xipki.ca.gateway.acme;
 
-import org.xipki.acme.AcmeConf;
 import org.xipki.ca.gateway.GatewayConf;
-import org.xipki.ca.sdk.SdkClientConf;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonMap;
@@ -24,8 +22,8 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
   private final AcmeConf.Acme acme;
 
   public AcmeProtocolConf(Boolean logReqResp, GatewayConf.PopControlConf pop,
-                          SdkClientConf sdkClient, AcmeConf.Acme acme) {
-    super(logReqResp, pop, sdkClient);
+                          GatewayConf.CaServersConf caServers, AcmeConf.Acme acme) {
+    super(logReqResp, pop, caServers);
     this.acme = Args.notNull(acme, "acme");
   }
 
@@ -44,7 +42,7 @@ public class AcmeProtocolConf extends GatewayConf.ProtocolConf {
     AcmeConf.Acme acme = AcmeConf.Acme.parse(confJson);
     acme.validate();
 
-    return new AcmeProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.sdkClient(), acme);
+    return new AcmeProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.caServers(), acme);
   }
 
   public static AcmeProtocolConf readConfFromFile(String fileName) throws InvalidConfException {

@@ -5,6 +5,7 @@ package org.xipki.ca.gateway.rest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xipki.ca.gateway.GatewayResponder;
 import org.xipki.ca.gateway.GatewayUtil;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
@@ -33,9 +34,9 @@ public class RestHttpServlet {
 
   private final boolean logReqResp;
 
-  private final RestResponder responder;
+  private final GatewayResponder responder;
 
-  public RestHttpServlet(boolean logReqResp, RestResponder responder) {
+  public RestHttpServlet(boolean logReqResp, GatewayResponder responder) {
     this.logReqResp = logReqResp;
     this.responder = Args.notNull(responder, "responder");
   }

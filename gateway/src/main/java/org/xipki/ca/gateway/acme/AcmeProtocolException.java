@@ -1,9 +1,9 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
-import org.xipki.acme.type.AcmeError;
+import org.xipki.ca.gateway.acme.type.AcmeError;
 import org.xipki.codec.util.Args;
 
 /**
@@ -18,6 +18,8 @@ public class AcmeProtocolException extends Exception {
     private final AcmeError acmeError;
 
     private final String acmeDetail;
+
+    private String link;
 
     public AcmeProtocolException(int httpError, AcmeError acmeError, String acmeDetail) {
         super(acmeError + ": " + acmeDetail);
@@ -36,5 +38,20 @@ public class AcmeProtocolException extends Exception {
 
     public String acmeDetail() {
         return acmeDetail;
+    }
+
+    /**
+     * Returns the value of an additional header field Link of the error response, e.g.
+     * {@code <https://example.org/tos>;rel="terms-of-service"}.
+     *
+     * @return the value, or {@code null}.
+     */
+    public String link() {
+        return link;
+    }
+
+    public AcmeProtocolException setLink(String link) {
+        this.link = link;
+        return this;
     }
 }

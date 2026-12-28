@@ -1,14 +1,14 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
-import org.xipki.acme.msg.ChallengeResponse;
-import org.xipki.acme.type.ChallengeStatus;
-import org.xipki.codec.util.Args;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonEncodable;
 import org.xipki.codec.json.JsonMap;
+import org.xipki.codec.util.Args;
+import org.xipki.pkix.acme.ChallengeStatus;
+import org.xipki.pkix.acme.x509.X509ChallengeResponse;
 import org.xipki.util.misc.CompareUtil;
 
 import java.time.Instant;
@@ -115,7 +115,7 @@ public class AcmeChallenge implements JsonEncodable {
     }
   }
 
-  public ChallengeResponse toChallengeResponse(String baseUrl, long orderId, int authzId) {
+  public X509ChallengeResponse toChallengeResponse(String baseUrl, long orderId, int authzId) {
     ChallId challId = new ChallId(orderId, authzId, subId);
     String url = baseUrl + "chall/" + challId.toIdText();
 
@@ -124,7 +124,7 @@ public class AcmeChallenge implements JsonEncodable {
       validatedStr = validated.truncatedTo(ChronoUnit.SECONDS).toString();
     }
 
-    return new ChallengeResponse(status, type, url, token, validatedStr);
+    return new X509ChallengeResponse(status, type, url, token, validatedStr);
   }
 
   public AcmeChallenge copy() {

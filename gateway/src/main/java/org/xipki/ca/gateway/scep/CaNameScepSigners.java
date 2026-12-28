@@ -12,7 +12,7 @@ import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.X509Util;
@@ -58,8 +58,8 @@ public class CaNameScepSigners {
   public CaNameScepSigners(
       CaNameSigners signers, ScepProtocolConf.CaNameDecryptorsConf decryptorsConf,
       String basedir) throws InvalidConfException {
-    X509KeypairWithCert defaultDecryptor = null;
-    Map<String, X509KeypairWithCert> decryptors = new HashMap<>();
+    KeypairWithCert defaultDecryptor = null;
+    Map<String, KeypairWithCert> decryptors = new HashMap<>();
     if (decryptorsConf != null) {
       if (decryptorsConf.getDefault() != null) {
         defaultDecryptor = loadDecryptor(decryptorsConf.getDefault(), basedir);
@@ -68,7 +68,7 @@ public class CaNameScepSigners {
       List<ScepProtocolConf.CaNameDecryptorConf> confs = decryptorsConf.decryptors();
       if (confs != null) {
         for (ScepProtocolConf.CaNameDecryptorConf m : confs) {
-          X509KeypairWithCert decryptor = loadDecryptor(m.decryptor(), basedir);
+          KeypairWithCert decryptor = loadDecryptor(m.decryptor(), basedir);
           for (String name : m.names()) {
             if (decryptors.put(name.toLowerCase(Locale.ROOT), decryptor) != null) {
               throw new InvalidConfException(
@@ -96,7 +96,7 @@ public class CaNameScepSigners {
         throw new InvalidConfException("no signer is configured for the CA " + name);
       }
 
-      X509KeypairWithCert decryptor = decryptors.get(name);
+      KeypairWithCert decryptor = decryptors.get(name);
       if (decryptor == null) {
         decryptor = defaultDecryptor;
       }
@@ -119,7 +119,7 @@ public class CaNameScepSigners {
    * Loads the key and certificate from the PKCS#12 keystore. The key is not used for signing
    * (e.g. no test signature as by the signer factory).
    */
-  private static X509KeypairWithCert loadDecryptor(
+  private static KeypairWithCert loadDecryptor(
       GatewayConf.SignerConf decryptorConf, String basedir) throws InvalidConfException {
     if (!"pkcs12".equalsIgnoreCase(decryptorConf.type())) {
       throw new InvalidConfException(
@@ -141,8 +141,9 @@ public class CaNameScepSigners {
     X509Cert[] certchain = certs.isEmpty() ? null : certs.toArray(new X509Cert[0]);
 
     try (InputStream is = getInputStream(keystore, basedir)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(
-          is, password, conf.keyLabel(), password, certchain);
+      return KeypairWithCert.fromPKCS12Keystore(
+          is, password, conf.keyLabel(), password,
+          X509Util.toCertVariants(certchain));
     } catch (IOException | XiSecurityException ex) {
       throw new InvalidConfException("could not load the decryptor: " + ex.getMessage(), ex);
     }

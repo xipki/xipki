@@ -1,26 +1,27 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
+import org.xipki.pkix.mtc.MtcProof;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.c509.cert.C509Certificate;
+import org.xipki.ca.gateway.acme.type.AcmeError;
+import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1Oid;
+import org.xipki.codec.cbor.ByteArrayCborDecoder;
+import org.xipki.codec.exception.CodecException;
+import org.xipki.codec.util.Pack;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.DssSigValue;
 import org.xipki.codec.x509.RSAPublicKey;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.c509.C509BytesSubjectPublicKey;
-import org.xipki.codec.c509.C509RSASubjectPublicKey;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.c509.id.ConstPublicKeyAlgorithm;
-import org.xipki.codec.util.Pack;
-import org.xipki.acme.type.AcmeError;
-import org.xipki.codec.Base64;
-import org.xipki.codec.exception.CodecException;
-import org.xipki.crypto.core.HashAlgo;
-import org.xipki.crypto.core.EcCurveEnum;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
 import org.xipki.crypto.api.CryptoApiFactory;
+import org.xipki.crypto.core.EcCurveEnum;
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
+import org.xipki.pkix.mtc.MtcVerifier;
 import org.xipki.util.http.HttpStatusCode;
 import org.xipki.util.misc.DateUtil;
 
@@ -48,6 +49,60 @@ public final class AcmeUtils {
 
   private AcmeUtils() {
     // Utility class without constructor
+  }
+
+  /**
+   * Returns the hash which identifies the certificate of an order: the SHA-256 value of the
+   * certificate. For a Merkle Tree Certificate it is the value of the TBSCertificate (X.509) or
+   * of the certificate without {@code issuerSignatureValue} (C509): the standalone and the
+   * landmark-relative certificate differ only in the signature value, and both identify the
+   * order. As it covers all other fields, the certificate matches the log entry with its serial
+   * number; the extensions of the log entry, which are in the MTCProof, are always empty.
+   *
+   * @param cert the encoded certificate.
+   * @return the base64url encoded hash.
+   */
+  static String certSha256(byte[] cert) {
+    byte[] data = null;
+    try {
+      data = mtcDataWithoutSignature(cert);
+    } catch (CodecException | RuntimeException ex) {
+      // not an MTC: hash of the complete certificate
+    }
+    return Base64.getUrlNoPaddingEncoder().encodeToString(
+        HashAlgo.SHA256.hash(data == null ? cert : data));
+  }
+
+  /** Returns {@code null} if the certificate is not a Merkle Tree Certificate. */
+  private static byte[] mtcDataWithoutSignature(byte[] cert) throws CodecException {
+    if (cert.length == 0) {
+      return null;
+    }
+
+    if (cert[0] == 0x30) {
+      X509Certificate x509 = X509Certificate.fromEncoded(cert);
+      return MtcVerifier.isMtcCertificate(x509) && hasNoExtensions(x509.getSignature().getOctets())
+          ? x509.getTBSCertificate().getEncoded() : null;
+    }
+
+    // C509Certificate: array with 11 elements
+    if (cert[0] == (byte) 0x8B) {
+      C509Certificate c509 = C509Certificate.parse(cert);
+      if (MtcVerifier.isMtcCertificate(c509) && hasNoExtensions(MtcVerifier.proofBytes(c509))) {
+        ByteArrayCborDecoder decoder = new ByteArrayCborDecoder(cert);
+        decoder.readArrayLength(11);
+        for (int i = 0; i < 10; i++) {
+          decoder.readEncodedItem();
+        }
+        return Arrays.copyOf(cert, decoder.streamOffset());
+      }
+    }
+
+    return null;
+  }
+
+  private static boolean hasNoExtensions(byte[] mtcProof) throws CodecException {
+    return MtcProof.decode(mtcProof).extensions().isEmpty();
   }
 
   public static Instant parseTimestamp(String timestamp) throws AcmeProtocolException {
@@ -132,54 +187,6 @@ public final class AcmeUtils {
       byte[] encodedPoint = buildECPublicKeyData(curve,
         Base64.decodeFast(jwk.get("x")), Base64.decodeFast(jwk.get("y")));
       return Arrays.equals(pkInfo.subjectPublicKey(), encodedPoint);
-    } else {
-      throw new InvalidKeySpecException("unsupported kty " + kty);
-    }
-  }
-
-  public static boolean matchKey(Map<String, String> jwk, C509SubjectPublicKey pkInfo)
-    throws InvalidKeySpecException {
-    int pkKeyAlgo = pkInfo.algorithm();
-
-    String kty = jwk.get("kty");
-    if ("RSA".equalsIgnoreCase(kty)) {
-      if (!(pkKeyAlgo == ConstPublicKeyAlgorithm.rsaEncryption)) {
-        return false;
-      }
-
-      BigInteger n = new BigInteger(1, Base64.decodeFast(jwk.get("n")));
-      BigInteger e = new BigInteger(1, Base64.decodeFast(jwk.get("e")));
-
-      C509RSASubjectPublicKey rsaPublicKey;
-      try {
-        rsaPublicKey = (C509RSASubjectPublicKey) pkInfo;
-      } catch (ClassCastException ex) {
-        throw new InvalidKeySpecException(ex);
-      }
-
-      return n.equals(rsaPublicKey.modulus()) && e.equals(rsaPublicKey.publicExponent());
-    } else if ("EC".equalsIgnoreCase(kty)) {
-      if (!ConstPublicKeyAlgorithm.isWeierstrass(pkKeyAlgo)) {
-        return false;
-      }
-
-      String curveName = jwk.get("crv");
-      EcCurveEnum curve = EcCurveEnum.ofAlias(curveName);
-      if (curve == null) {
-        return false;
-      }
-      try {
-        int curveAlgId = ConstPublicKeyAlgorithm.codeForCurveOid(curve.oid());
-        if (curveAlgId != pkKeyAlgo) {
-          return false;
-        }
-      } catch (IllegalArgumentException e) {
-        return false;
-      }
-
-      byte[] encodedPoint = buildECPublicKeyData(curve,
-        Base64.decodeFast(jwk.get("x")), Base64.decodeFast(jwk.get("y")));
-      return Arrays.equals(((C509BytesSubjectPublicKey) pkInfo).publicKeyData(), encodedPoint);
     } else {
       throw new InvalidKeySpecException("unsupported kty " + kty);
     }

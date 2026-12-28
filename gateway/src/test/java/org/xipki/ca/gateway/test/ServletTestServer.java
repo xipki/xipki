@@ -19,6 +19,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -187,7 +188,7 @@ public final class ServletTestServer implements AutoCloseable {
     }
 
     @Override
-    public X509Certificate[] getCertificateChain() {
+    public Certificate[] getCertificateChain() {
       return clientCert == null ? null : new X509Certificate[]{clientCert};
     }
 

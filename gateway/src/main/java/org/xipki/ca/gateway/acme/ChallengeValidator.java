@@ -1,35 +1,27 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.acme.type.ChallengeStatus;
 import org.xipki.asn1.x509.Extension;
-import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.asn1.x509.GeneralNames;
-import org.xipki.c509.cert.C509Certificate;
-import org.xipki.c509.ext.C509AcmeAuthorization;
-import org.xipki.c509.ext.C509AltName;
-import org.xipki.c509.ext.C509Extension;
-import org.xipki.c509.ext.C509Extensions;
-import org.xipki.c509.name.C509GeneralNames;
-import org.xipki.c509.registry.ConstExtensionId;
-import org.xipki.c509.registry.ConstGeneralNameTag;
 import org.xipki.codec.Base64;
 import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.dns.DnsClient;
 import org.xipki.dns.DnsRecord;
 import org.xipki.dns.NetDnsTransport;
 import org.xipki.dns.dnssec.DnssecValidator;
 import org.xipki.dns.dnssec.TrustAnchorsFile;
+import org.xipki.pkix.acme.ChallengeStatus;
+import org.xipki.pkix.acme.OrderStatus;
 import org.xipki.util.misc.LogUtil;
 
 import javax.net.ssl.SNIHostName;
@@ -60,6 +52,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Timer;
 
 /**
  * Challenge Validator.
@@ -110,18 +103,9 @@ public class ChallengeValidator implements Runnable {
 
   private final Http01Client http01Client;
 
-  /**
-   * Whether a C509 certificate of the validated server is accepted in the challenge
-   * tls-alpn-01, see {@link AcmeCertFormat#acceptsC509ServerCertificate()}.
-   */
-  private final boolean acceptC509ServerCertificate;
-
-  public ChallengeValidator(AcmeRepo repo, AcmeCertFormat certFormat, AcmeConf.Acme conf,
-                            String basedir)
+  public ChallengeValidator(AcmeRepo repo, AcmeConf.Acme conf, String basedir)
       throws InvalidConfException {
     this.repo = Args.notNull(repo, "repo");
-    this.acceptC509ServerCertificate =
-        Args.notNull(certFormat, "certFormat").acceptsC509ServerCertificate();
     Args.notNull(conf, "conf");
     List<InetSocketAddress> dnsServers;
     try {
@@ -202,150 +186,26 @@ public class ChallengeValidator implements Runnable {
       }
 
       AcmeChallenge chall = chall2.challenge();
-      String type = chall.type();
-      String receivedAuthorization = null;
       AcmeIdentifier identifier = chall2.identifier();
-      // boolean authorizationValid = false;
 
-      switch (type) {
-        case AcmeConstants.HTTP_01: {
-          String host = identifier.value();
-          try {
-            byte[] content = http01Client.get(host, "/.well-known/acme-challenge/" + chall.token());
-            receivedAuthorization = new String(content, StandardCharsets.UTF_8);
-          } catch (IOException ex) {
-            String message =  "error while validating challenge " + challId +
-                              " for identifier " + identifier;
-            LogUtil.error(LOG, ex, message);
-          }
-          break;
+      AcmeOrder order = (chall.authz() == null) ? null : chall.authz().order();
+      if (order != null) {
+        order.updateStatus();
+        if (order.status() != OrderStatus.pending) {
+          LOG.info("ignore challenge {}: status of the order is {}", challId, order.status());
+          repo.flushOrderIfNotCached(order);
+          continue;
         }
-        case AcmeConstants.TLS_ALPN_01: {
-          Certificate[] certs = null;
-          String host = identifier.value();
-          try {
-            InetAddress[] addresses = resolveChallengeHost(host);
-            Socket plainSocket = Http01Client.connect(addresses, 443,
-                Http01Client.CONNECT_TIMEOUT_MS);
-            try (SSLSocket socket = (SSLSocket) trustAllSocketFactory.createSocket(
-                plainSocket, host, 443, true)) {
-              socket.setSoTimeout(Http01Client.CONNECT_TIMEOUT_MS);
-              SSLParameters params = socket.getSSLParameters();
-              params.setApplicationProtocols(new String[]{ACME_TLS_1_PROTOCOL});
-              params.setProtocols(new String[]{"TLSv1.2", "TLSv1.3"});
-              params.setServerNames(Collections.singletonList(new SNIHostName(host)));
-              socket.setSSLParameters(params);
-              socket.startHandshake();
+      }
 
-              String negotiatedProtocol = socket.getApplicationProtocol();
-              if (ACME_TLS_1_PROTOCOL.equals(negotiatedProtocol)) {
-                SSLSession session = socket.getSession();
-                certs = session.getPeerCertificates();
-              } else {
-                LOG.warn("tls-alpn-01: negotiated ALPN protocol '{}' instead of '{}' for {}",
-                    negotiatedProtocol, ACME_TLS_1_PROTOCOL, host);
-              }
-            } catch (IOException | RuntimeException ex) {
-              plainSocket.close();
-              throw ex;
-            }
-          } catch (IOException | IllegalArgumentException ex) {
-            String message =  "error while validating challenge " + challId +
-                              " for identifier " + identifier;
-            LogUtil.error(LOG, ex, message);
-          }
-
-          C509Certificate c509Cert = null;
-          org.xipki.asn1.x509.Certificate x509Cert = null;
-
-          if (certs != null && certs.length > 0) {
-            try {
-              byte[] encodedCert = certs[0].getEncoded();
-              int byte0 = 0xff & encodedCert[0];
-              if (byte0 == 0x30) {
-                x509Cert = org.xipki.asn1.x509.Certificate.fromEncoded(encodedCert);
-              } else if (byte0 == 0x8B && acceptC509ServerCertificate) {
-                c509Cert = C509Certificate.parse(encodedCert);
-              } else {
-                LOG.warn("unsupported certificate of the server while validating challenge {} "
-                    + "for identifier {}", challId, identifier);
-              }
-            } catch (CodecException | CertificateEncodingException ex) {
-              String message =  "error parsing certificate while validation challenge "
-                  + challId + " for identifier " + identifier;
-              LogUtil.error(LOG, ex, message);
-            }
-          }
-
-          // check the SAN
-          boolean match;
-          if (x509Cert != null) {
-            Extension extension = x509Cert.getExtension(ExtensionOIDs.subjectAlternativeName);
-            if (extension == null) {
-              match = false;
-            } else {
-              GeneralNames generalNames = extension.getSubjectAlternativeName();
-              match = generalNames.size() == 1
-                      && generalNames.get(0).getTagNo() == GeneralName.tag_dNSName;
-               if (match) {
-                 String sanValue = generalNames.get(0).dNSName();
-                 match = identifier.value().equalsIgnoreCase(sanValue);
-               }
-            }
-          } else if (c509Cert != null) {
-            C509AltName altName = c509Cert.extensions().subjectAltName();
-            if (altName == null) {
-              match = false;
-            } else {
-              C509GeneralNames generalNames = altName.names();
-              match = generalNames.size() == 1
-                      && generalNames.first().tag() == ConstGeneralNameTag.dNSName;
-              if (match) {
-                String sanValue = generalNames.first().text();
-                match = identifier.value().equalsIgnoreCase(sanValue);
-              }
-            }
-          } else {
-            match = false;
-          }
-
-          if (match) {
-            // check the critical extension id_pe_acmeIdentifier
-            if (x509Cert != null) {
-              Extensions extensions = x509Cert.getExtensions();
-              Extension extension = extensions.getExtension(ExtensionOIDs.id_pe_acmeIdentifier);
-              match = extension != null && extension.isCritical();
-              if (match) {
-                Asn1OctetString extnValue = extension.getAcmeAuthorization();
-                if (extnValue != null) {
-                  byte[] authorization = extnValue.getOctets();
-                  receivedAuthorization =
-                      Base64.getUrlNoPaddingEncoder().encodeToString(authorization);
-                }
-              }
-            } else {
-              C509Extensions extensions = c509Cert.extensions();
-              C509Extension extension = extensions.get(ConstExtensionId.vendor_acmeIdentifier);
-              match = extension != null && extension.isCritical();
-              if (match) {
-                C509AcmeAuthorization extnValue = extension.value(C509AcmeAuthorization.class);
-                if (extnValue != null) {
-                  byte[] authorization = extnValue.authorization();
-                  receivedAuthorization =
-                      Base64.getUrlNoPaddingEncoder().encodeToString(authorization);
-                }
-              }
-            }
-          }
-          break;
-        }
-        case AcmeConstants.DNS_01: {
-          receivedAuthorization = validateDns(identifier, challId, chall.expectedAuthorization());
-          break;
-        }
-        default: {
-          throw new RuntimeException("unknown challenge type '" + type + "'");
-        }
+      String receivedAuthorization = null;
+      try {
+        receivedAuthorization = receiveAuthorization(chall, challId, identifier);
+      } catch (RuntimeException | StackOverflowError ex) {
+        // The response is controlled by the client: an unexpected error must only fail this
+        // challenge, and not block the validation of the others.
+        LogUtil.error(LOG, ex, "unexpected error while validating challenge " + challId +
+            " for identifier " + identifier);
       }
 
       boolean authorizationValid = false;
@@ -366,11 +226,128 @@ public class ChallengeValidator implements Runnable {
         chall.setStatus(ChallengeStatus.invalid);
       }
 
-      if (chall.authz() != null && chall.authz().order() != null) {
-        repo.flushOrderIfNotCached(chall.authz().order());
+      if (order != null) {
+        repo.flushOrderIfNotCached(order);
       }
     }
 
+  }
+
+  /**
+   * Returns the authorization received from the host of the identifier, or {@code null}.
+   */
+  private String receiveAuthorization(
+      AcmeChallenge chall, ChallId challId, AcmeIdentifier identifier) {
+    String type = chall.type();
+    switch (type) {
+      case AcmeConstants.HTTP_01: {
+        String host = identifier.value();
+        try {
+          byte[] content = http01Client.get(host, "/.well-known/acme-challenge/" + chall.token());
+          return new String(content, StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+          String message =  "error while validating challenge " + challId +
+                            " for identifier " + identifier;
+          LogUtil.error(LOG, ex, message);
+          return null;
+        }
+      }
+      case AcmeConstants.TLS_ALPN_01: {
+        Certificate[] certs = null;
+        String host = identifier.value();
+        try {
+          InetAddress[] addresses = resolveChallengeHost(host);
+          long deadline = System.currentTimeMillis() + Http01Client.TOTAL_TIMEOUT_MS;
+          Socket plainSocket = Http01Client.connect(addresses, 443, deadline);
+          Timer timer = Http01Client.closeAt(plainSocket, deadline);
+          try (SSLSocket socket = (SSLSocket) trustAllSocketFactory.createSocket(
+              plainSocket, host, 443, true)) {
+            socket.setSoTimeout(Http01Client.CONNECT_TIMEOUT_MS);
+            SSLParameters params = socket.getSSLParameters();
+            params.setApplicationProtocols(new String[]{ACME_TLS_1_PROTOCOL});
+            params.setProtocols(new String[]{"TLSv1.2", "TLSv1.3"});
+            params.setServerNames(Collections.singletonList(new SNIHostName(host)));
+            socket.setSSLParameters(params);
+            socket.startHandshake();
+
+            String negotiatedProtocol = socket.getApplicationProtocol();
+            if (ACME_TLS_1_PROTOCOL.equals(negotiatedProtocol)) {
+              SSLSession session = socket.getSession();
+              certs = session.getPeerCertificates();
+            } else {
+              LOG.warn("tls-alpn-01: negotiated ALPN protocol '{}' instead of '{}' for {}",
+                  negotiatedProtocol, ACME_TLS_1_PROTOCOL, host);
+            }
+          } finally {
+            timer.cancel();
+            plainSocket.close();
+          }
+        } catch (IOException | IllegalArgumentException ex) {
+          String message =  "error while validating challenge " + challId +
+                            " for identifier " + identifier;
+          LogUtil.error(LOG, ex, message);
+        }
+
+        if (certs == null || certs.length == 0) {
+          return null;
+        }
+
+        try {
+          byte[] encodedCert = certs[0].getEncoded();
+          int byte0 = 0xff & encodedCert[0];
+          if (byte0 == 0x30) {
+            return tlsAlpnAuthorization(encodedCert, identifier);
+          }
+
+          LOG.warn("unsupported certificate of the server while validating challenge {} "
+              + "for identifier {}", challId, identifier);
+        } catch (CodecException | CertificateEncodingException ex) {
+          String message =  "error parsing certificate while validation challenge "
+              + challId + " for identifier " + identifier;
+          LogUtil.error(LOG, ex, message);
+        }
+        return null;
+      }
+      case AcmeConstants.DNS_01: {
+        return validateDns(identifier, challId, chall.expectedAuthorization());
+      }
+      default: {
+        throw new RuntimeException("unknown challenge type '" + type + "'");
+      }
+    }
+  }
+
+  /**
+   * RFC 8737, section 3: returns the authorization in the critical extension acmeIdentifier if
+   * the certificate has the identifier as its only subjectAltName, otherwise {@code null}.
+   */
+  static String tlsAlpnAuthorization(byte[] encodedCert, AcmeIdentifier identifier)
+      throws CodecException {
+    org.xipki.asn1.x509.X509Certificate x509Cert =
+        org.xipki.asn1.x509.X509Certificate.fromEncoded(encodedCert);
+
+    // check the SAN
+    Extension extension = x509Cert.getExtension(ExtensionOIDs.subjectAlternativeName);
+    if (extension == null) {
+      return null;
+    }
+
+    GeneralNames generalNames = extension.getSubjectAlternativeName();
+    if (generalNames.size() != 1
+        || generalNames.get(0).getTagNo() != GeneralName.tag_dNSName
+        || !identifier.value().equalsIgnoreCase(generalNames.get(0).dNSName())) {
+      return null;
+    }
+
+    // check the critical extension id_pe_acmeIdentifier
+    extension = x509Cert.getExtension(ExtensionOIDs.id_pe_acmeIdentifier);
+    if (extension == null || !extension.isCritical()) {
+      return null;
+    }
+
+    Asn1OctetString extnValue = extension.getAcmeAuthorization();
+    return extnValue == null ? null
+        : Base64.getUrlNoPaddingEncoder().encodeToString(extnValue.getOctets());
   }
 
   /**

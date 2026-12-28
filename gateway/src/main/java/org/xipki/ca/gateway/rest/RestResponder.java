@@ -5,32 +5,43 @@ package org.xipki.ca.gateway.rest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.pkcs10.CertificationRequest;
-import org.xipki.asn1.pkcs10.CertificationRequestInfo;
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509CertificationRequest;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extensions;
+import org.xipki.c509.cert.C509Certificate;
+import org.xipki.c509.cert.CoseC509;
+import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.c509.ext.C509Extensions;
+import org.xipki.c509.key.C509PEM;
+import org.xipki.c509.key.C509PrivateKey;
 import org.xipki.ca.gateway.GatewayConf;
+import org.xipki.ca.gateway.GatewayResponder;
 import org.xipki.ca.gateway.GatewayUtil;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.PopControl;
 import org.xipki.ca.sdk.*;
 import org.xipki.codec.Base64;
 import org.xipki.codec.Hex;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.crypto.EmbedCertsMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.crypto.core.KemUtil;
-import org.xipki.crypto.core.SecretKeyWithAlias;
+import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.crypto.core.CertFormat;
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.crypto.core.pem.PemObject;
 import org.xipki.crypto.core.pem.PemReader;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.auth.Requestor;
 import org.xipki.pkix.auth.RequestorAuthenticator;
+import org.xipki.pkix.auth.TlsHelper;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CrlReason;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
@@ -73,17 +84,29 @@ import static org.xipki.util.audit.AuditLevel.INFO;
 import static org.xipki.util.audit.AuditStatus.FAILED;
 
 /**
- * Rest Responder.
+ * REST Responder for X.509 (URL prefix /rest/) and C509 (URL prefix /crest/).
  *
  * @author Lijun Liao (xipki)
  */
-public class RestResponder {
+public class RestResponder implements GatewayResponder {
 
   private static final String CT_pkcs10 = "application/pkcs10";
 
   private static final String CT_pkix_crl = "application/pkix-crl";
 
   private static final String CT_pkix_cert = "application/pkix-cert";
+
+  private static final String CT_c509_pkcs10 = "application/cose-c509-pkcs10+cbor";
+
+  private static final String CT_c509_crl = "application/c509-crl+cbor";
+
+  private static final String CT_c509_cert = "application/cose-c509-cert+cbor";
+
+  private static final String CT_cose_c509 = "application/cose-c509+cbor";
+
+  private static final String CT_cose_c509_chain = "application/cose-c509+cbor;usage=chain";
+
+  private static final String CT_c509_cose_pem = "application/cose-c509-pem+cbor";
 
   private static final String CT_pem_file = "application/x-pem-file";
 
@@ -139,7 +162,11 @@ public class RestResponder {
 
   private static final String CMD_crl = "crl";
 
-  private static final String CMD_kem_encapkey = "kem-encapkey";
+  /**
+   * KEM challenge for the proof of possession of KEM and static DH keys
+   * (X.509: draft-ietf-ace-coap-est-oscore, C509: draft-liao-ace-est-c509).
+   */
+  private static final String CMD_kemc = "kemc";
 
   private static final String PARAM_profile = "profile";
 
@@ -161,6 +188,29 @@ public class RestResponder {
 
   private static final Logger LOG = LoggerFactory.getLogger(RestResponder.class);
 
+  /** Subject, extensions and public key of a request, the latter two encoded. */
+  private static final class CertTemplateParts {
+
+    private final NameVariant subject;
+
+    private final byte[] extensions;
+
+    private final byte[] subjectPublicKey;
+
+    private final Instant notAfter;
+
+    private CertTemplateParts(NameVariant subject, byte[] extensions, byte[] subjectPublicKey,
+                              Instant notAfter) {
+      this.subject = subject;
+      this.extensions = extensions;
+      this.subjectPublicKey = subjectPublicKey;
+      this.notAfter = notAfter;
+    }
+
+  }
+
+  private final boolean c509;
+
   private final SdkClient sdk;
 
   private final SecurityFactory securityFactory;
@@ -173,7 +223,15 @@ public class RestResponder {
 
   private final String reverseProxyMode;
 
+  /** Content type of a single certificate. */
+  private final String ctCert;
+
+  /** Content type of the certification request. */
+  private final String ctCsr;
+
   private static final Set<String> knownCommands;
+
+  private final KemPopHandler kemPop;
 
   static {
     knownCommands = CollectionUtil.asUnmodifiableSet(
@@ -183,19 +241,24 @@ public class RestResponder {
         CMD_enroll_cross_cert,  CMD_enroll_serverkeygen,
         CMD_enroll_cert_twin,   CMD_enroll_serverkeygen_twin,
         CMD_crl,                CMD_rekey_cert,
-        CMD_rekey_serverkeygen, CMD_kem_encapkey);
+        CMD_rekey_serverkeygen, CMD_kemc);
   }
 
   public RestResponder(
-      SdkClient sdk, SecurityFactory securityFactory,
+      CertFormat certFormat, SdkClient sdk, SecurityFactory securityFactory,
       RequestorAuthenticator authenticator, PopControl popControl,
-      GatewayConf.CaProfilesControl caProfiles, String reverseProxyMode) {
+      GatewayConf.CaProfilesControl caProfiles, String reverseProxyMode,
+      KemPopHandler kemPop) {
+    this.c509 = Args.notNull(certFormat, "certFormat") == CertFormat.C509;
+    this.kemPop = Args.notNull(kemPop, "kemPop");
     this.sdk = Args.notNull(sdk, "sdk");
     this.securityFactory = Args.notNull(securityFactory, "securityFactory");
     this.authenticator = Args.notNull(authenticator, "authenticator");
     this.popControl = Args.notNull(popControl, "popControl");
     this.caProfilesControl = Args.notNull(caProfiles, "caProfiles");
     this.reverseProxyMode = reverseProxyMode;
+    this.ctCert = c509 ? CT_c509_cert : CT_pkix_cert;
+    this.ctCsr = c509 ? CT_c509_pkcs10 : CT_pkcs10;
   }
 
   private Requestor.PasswordRequestor getRequestor(String user) {
@@ -206,6 +269,7 @@ public class RestResponder {
     return authenticator.getCertRequestor(Requestor.Protocol.REST, cert);
   }
 
+  @Override
   public HttpResponse service(String path, byte[] request,
                               XiHttpRequest httpRetriever, AuditEvent event) {
     AuditLevel auditLevel = INFO;
@@ -297,19 +361,13 @@ public class RestResponder {
 
       switch (command) {
         case CMD_cacert:
-          return toHttpResponse(HttpRespContent.ofOk(CT_pkix_cert, sdk.cacert(caName)));
-        case CMD_cacerts: {
-          byte[][] certsBytes = sdk.cacerts(caName);
-          return toHttpResponse(HttpRespContent.ofOk(CT_pem_file,
-              StringUtil.toUtf8Bytes(X509Util.encodePemCertificates(certsBytes))));
-        }
+          return toHttpResponse(HttpRespContent.ofOk(ctCert, sdk.cacert(caName)));
+        case CMD_cacerts:
+          return toHttpResponse(encodeCaCerts(sdk.cacerts(caName)));
         case CMD_crl:
           return toHttpResponse(getCrl(caName, httpRetriever));
-        case CMD_dh_pop_certs: {
-          X509Cert[] certs = popControl.dhCertificates();
-          return toHttpResponse(HttpRespContent.ofOk(CT_pem_file,
-              StringUtil.toUtf8Bytes(X509Util.encodePemCertificates(certs))));
-        }
+        case CMD_dh_pop_certs:
+          return toHttpResponse(getDhPopCerts());
       }
 
       Requestor requestor;
@@ -359,7 +417,7 @@ public class RestResponder {
         X509Cert clientCert = Optional.ofNullable(
             TlsHelper.getTlsClientCert(httpRetriever, reverseProxyMode))
             .orElseThrow(() -> new HttpRespAuditException(
-                HttpStatusCode.SC_UNAUTHORIZED, "no client certificate", INFO, FAILED));
+                HttpStatusCode.SC_UNAUTHORIZED, "no client certificate", INFO, FAILED)).x509();
 
         requestor = Optional.ofNullable(getRequestor(clientCert))
             .orElseThrow(() -> new OperationException(NOT_PERMITTED, "no requestor specified"));
@@ -385,11 +443,13 @@ public class RestResponder {
           break;
         case CMD_revoke_cert:
         case CMD_unsuspend_cert:
-          unRevoke(command, requestor, httpRetriever, event);
+          unRevoke(command, caName, requestor, httpRetriever, event);
           respContent = null;
           break;
-        case CMD_kem_encapkey:
-          respContent = generateKemEncapKey(request);
+        case CMD_kemc:
+          respContent = HttpRespContent.ofOk(KemPopHandler.responseContentType(c509),
+              kemPop.challenge(c509, httpRetriever.getHeader("Content-Type"), request,
+                  requestor, caName, certProfile, event));
           break;
         default:
           // should not reach here
@@ -397,7 +457,9 @@ public class RestResponder {
       }
 
       return toHttpResponse(respContent);
-    } catch (OperationException ex) {
+    } catch (OperationException | SdkErrorResponseException ex0) {
+      OperationException ex = ex0 instanceof OperationException ? (OperationException) ex0
+          : GatewayUtil.toOperationException((SdkErrorResponseException) ex0);
       ErrorCode code = ex.errorCode();
       if (LOG.isWarnEnabled()) {
         String msg = StringUtil.concat("generate certificate, OperationException: code=",
@@ -493,6 +555,40 @@ public class RestResponder {
     }
   } // method service
 
+  private HttpRespContent encodeCaCerts(byte[][] certsBytes) throws CodecException {
+    if (!c509) {
+      return HttpRespContent.ofOk(CT_pem_file,
+          StringUtil.toUtf8Bytes(X509Util.encodePemCertificates(certsBytes)));
+    }
+
+    List<C509Certificate> certs = new ArrayList<>(certsBytes.length);
+    for (byte[] certBytes : certsBytes) {
+      certs.add(C509Certificate.parse(certBytes));
+    }
+    return HttpRespContent.ofOk(CT_cose_c509_chain, new CoseC509(certs).getEncoded());
+  }
+
+  private HttpRespContent getDhPopCerts() throws HttpRespAuditException {
+    X509Cert[] x509Certs = c509 ? null : popControl.dhCertificates();
+    C509Cert[] c509Certs = c509 ? popControl.c509DhCertificates() : null;
+    if (x509Certs == null && c509Certs == null) {
+      String message = "no certificate for DH-based POP is configured";
+      LOG.warn(message);
+      throw new HttpRespAuditException(HttpStatusCode.SC_NOT_FOUND, message, INFO, FAILED);
+    }
+
+    if (x509Certs != null) {
+      return HttpRespContent.ofOk(CT_pem_file,
+          StringUtil.toUtf8Bytes(X509Util.encodePemCertificates(x509Certs)));
+    }
+
+    List<C509Certificate> certs = new ArrayList<>(c509Certs.length);
+    for (C509Cert cert : c509Certs) {
+      certs.add(cert.getCert());
+    }
+    return HttpRespContent.ofOk(CT_cose_c509, new CoseC509(certs).getEncoded());
+  }
+
   private HttpResponse toHttpResponse(HttpRespContent respContent) {
     Map<String, String> headers = new HashMap<>();
     headers.put(HEADER_PKISTATUS, PKISTATUS_accepted);
@@ -503,6 +599,98 @@ public class RestResponder {
 
     return new HttpResponse(HttpStatusCode.SC_OK, respContent.contentType(),
         headers, respContent.isBase64(), respContent.content());
+  }
+
+  /**
+   * Parses the certification request.
+   * @param verify whether to verify the POP. If false, only the subject and extensions are used.
+   *        A request that refers to the key of a KEM challenge is verified with the MAC, and
+   *        the KEM public key of the challenge replaces the key reference.
+   */
+  private CertTemplateParts parseCsr(byte[] request, boolean verify, Requestor requestor,
+                                     AuditEvent event)
+      throws OperationException {
+    if (c509) {
+      C509CertificationRequest csr = GatewayUtil.parseC509CsrInRequest(request);
+      byte[] publicKey = null;
+      if (KemPopHandler.isKeyRef(csr)) {
+        if (!verify) {
+          throw new OperationException(BAD_REQUEST, "kemKeyRef is not allowed");
+        }
+        publicKey = kemPop.verify(csr, requestor, event).getEncoded();
+      } else if (KemPopHandler.hasKemPopNonce(csr)) {
+        throw new OperationException(BAD_REQUEST, "KEM PoP nonce is only allowed with kemKeyRef");
+      } else if (verify) {
+        if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
+          throw new OperationException(BAD_POP);
+        }
+        publicKey = csr.body().subjectPublicKey().getEncoded();
+      }
+
+      C509Extensions extns = csr.requestedExtensions();
+      return new CertTemplateParts(NameVariant.ofC509(csr.body().subject()),
+          extns == null ? null : extns.getEncoded(), publicKey, null);
+    } else {
+      X509CertificationRequest csr = GatewayUtil.parseCsrInRequest(request);
+      byte[] publicKey = null;
+      if (KemPopHandler.isKeyRef(csr)) {
+        if (!verify) {
+          throw new OperationException(BAD_REQUEST, "kemKeyRef is not allowed");
+        }
+        publicKey = kemPop.verify(csr, requestor, event).getEncoded();
+      } else if (verify) {
+        if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
+          throw new OperationException(BAD_POP);
+        }
+        publicKey = csr.getCertificationRequestInfo().getSubjectPKInfo().getEncoded();
+      }
+
+      Extensions extns = csr.getExtensionRequest();
+      return new CertTemplateParts(NameVariant.ofX509(csr.getSubject()),
+          extns == null ? null : extns.getEncoded(), publicKey, null);
+    }
+  }
+
+  /**
+   * Verifies the CSR, and checks that it matches the target certificate of the cross
+   * certificate.
+   * @return subject, extensions, public key and notAfter of the target certificate.
+   */
+  private CertTemplateParts parseCrossCertRequest(byte[] csrBytes, byte[] targetCertBytes)
+      throws OperationException, HttpRespAuditException {
+    try {
+      if (c509) {
+        C509CertificationRequest csr = GatewayUtil.parseC509CsrInRequest(csrBytes);
+        if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
+          throw new OperationException(BAD_POP);
+        }
+
+        C509Certificate targetCert = C509Certificate.parse(targetCertBytes);
+        C509Util.assertCsrAndCertMatch(csr, targetCert, true);
+
+        C509Extensions extns = targetCert.body().extensions();
+        C509SubjectPublicKeyInfo spki = targetCert.subjectPublicKey();
+        return new CertTemplateParts(NameVariant.ofC509(targetCert.body().subject()),
+            extns == null ? null : extns.getEncoded(),
+            spki == null ? null : spki.getEncoded(), targetCert.notAfter());
+      } else {
+        X509CertificationRequest csr = GatewayUtil.parseCsrInRequest(csrBytes);
+        if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
+          throw new OperationException(BAD_POP);
+        }
+
+        X509Certificate targetCert = X509Certificate.fromEncoded(targetCertBytes);
+        X509Util.assertCsrAndCertMatch(csr, targetCert, true);
+
+        Extensions extns = targetCert.getTBSCertificate().getExtensions();
+        return new CertTemplateParts(NameVariant.ofX509(targetCert.getSubject()),
+            extns == null ? null : extns.getEncoded(),
+            targetCert.getSubjectPublicKeyInfo().getEncoded(), targetCert.notAfter());
+      }
+    } catch (XiSecurityException | CodecException ex) {
+      throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
+          ex.getMessage(), INFO, FAILED);
+    }
   }
 
   private HttpRespContent enrollCerts(
@@ -545,9 +733,7 @@ public class RestResponder {
     Instant notBefore = parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_not_before);
     Instant notAfter = parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_not_after);
 
-    X500Name subject = null;
-    Extensions extensions;
-    SubjectPublicKeyInfo subjectPublicKeyInfo = null;
+    CertTemplateParts parts;
 
     String ct = httpRetriever.getHeader("Content-Type");
     if (caGenKeyPair) {
@@ -557,9 +743,10 @@ public class RestResponder {
           props.load(is);
         }
         String strSubject = props.getProperty("subject");
+        NameVariant subject = null;
         if (strSubject != null) {
           try {
-            subject = new X500Name(strSubject);
+            subject = c509 ? NameVariant.ofC509(strSubject) : NameVariant.ofX509(strSubject);
           } catch (Exception ex) {
             throw new OperationException(BAD_CERT_TEMPLATE, "invalid subject");
           }
@@ -569,34 +756,25 @@ public class RestResponder {
           }
         }
 
-        extensions = null;
-      } else if (CT_pkcs10.equalsIgnoreCase(ct)) {
-        // The PKCS#10 will only be used for transport of subject and extensions.
+        parts = new CertTemplateParts(subject, null, null, null);
+      } else if (ctCsr.equalsIgnoreCase(ct)) {
+        // The CSR will only be used for transport of subject and extensions.
         // The associated key will not be used, so the verification of POP is skipped.
-        CertificationRequest csr = GatewayUtil.parseCsrInRequest(request);
-        subject = csr.getSubject();
-        extensions = csr.getExtensionRequest();
+        parts = parseCsr(request, false, requestor, event);
       } else {
         throw new HttpRespAuditException(HttpStatusCode.SC_UNSUPPORTED_MEDIA_TYPE,
             "unsupported media type " + ct, INFO, FAILED);
       }
     } else {
-      if (!CT_pkcs10.equalsIgnoreCase(ct)) {
+      if (!ctCsr.equalsIgnoreCase(ct)) {
         throw new HttpRespAuditException(HttpStatusCode.SC_UNSUPPORTED_MEDIA_TYPE,
             "unsupported media type " + ct, INFO, FAILED);
       }
 
-      CertificationRequest csr = GatewayUtil.parseCsrInRequest(request);
-      if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
-        throw new OperationException(BAD_POP);
-      }
-
-      CertificationRequestInfo certTemp = csr.getCertificationRequestInfo();
-
-      subject = certTemp.getSubject();
-      subjectPublicKeyInfo = certTemp.getSubjectPKInfo();
-      extensions = csr.getExtensionRequest();
+      parts = parseCsr(request, true, requestor, event);
     }
+
+    NameVariant subject = parts.subject;
 
     BigInteger certId = BigInteger.ONE;
     BigInteger certIdEnc = twin ? BigInteger.valueOf(2) : null;
@@ -643,12 +821,11 @@ public class RestResponder {
       event.addEventData(CaAuditConstants.NAME_certprofile, profile);
     }
     if (subject != null) {
-      event.addEventData(CaAuditConstants.NAME_req_subject,
-          "\"" + X509Util.x500NameText(subject) + "\"");
+      event.addEventData(CaAuditConstants.NAME_req_subject, "\"" + subject.nameText() + "\"");
     }
 
-    template.extensions(extensions);
-    template.subjectPublicKey(subjectPublicKeyInfo);
+    template.setExtensions(parts.extensions);
+    template.setSubjectPublicKey(parts.subjectPublicKey);
 
     List<EnrollCertsRequest.Entry> templates = new ArrayList<>(twin ? 2 : 1);
     templates.add(template);
@@ -662,10 +839,9 @@ public class RestResponder {
       template.setNotAfter(notAfter);
 
       event.addEventData(CaAuditConstants.NAME_certprofile, profileEnc);
-      event.addEventData(CaAuditConstants.NAME_req_subject,
-          "\"" + X509Util.x500NameText(subject) + "\"");
+      event.addEventData(CaAuditConstants.NAME_req_subject, "\"" + subject.nameText() + "\"");
 
-      template.extensions(extensions);
+      template.setExtensions(parts.extensions);
       templates.add(template);
     }
 
@@ -678,10 +854,19 @@ public class RestResponder {
     EnrollOrPollCertsResponse sdkResp = rekey
         ? sdk.reenrollCerts(caName, sdkReq)
         : sdk.enrollCerts(caName, sdkReq);
-    checkResponse(templates.size(), sdkResp);
+    GatewayUtil.checkResponse(templates.size(), sdkResp);
 
-    EnrollOrPollCertsResponse.Entry entry = getEntry(sdkResp.entries(), certId);
-    if (!(caGenKeyPair || twin)) {
+    EnrollOrPollCertsResponse.Entry entry = GatewayUtil.getEntry(sdkResp.entries(), certId);
+    EnrollOrPollCertsResponse.Entry twinEntry =
+        twin ? GatewayUtil.getEntry(sdkResp.entries(), certIdEnc) : null;
+    return c509 ? encodeC509EnrollResult(entry, twinEntry, caGenKeyPair)
+        : encodeX509EnrollResult(entry, twinEntry, caGenKeyPair);
+  }
+
+  private static HttpRespContent encodeX509EnrollResult(
+      EnrollOrPollCertsResponse.Entry entry, EnrollOrPollCertsResponse.Entry twinEntry,
+      boolean caGenKeyPair) throws IOException {
+    if (!(caGenKeyPair || twinEntry != null)) {
       return HttpRespContent.ofOk(CT_pkix_cert, entry.cert());
     }
 
@@ -692,14 +877,61 @@ public class RestResponder {
 
       bo.write(PemEncoder.encode(entry.cert(), PemEncoder.PemLabel.CERTIFICATE));
 
-      if (twin) {
-        entry = getEntry(sdkResp.entries(), certIdEnc);
-        bo.write(PemEncoder.encode(entry.privateKey(), PemEncoder.PemLabel.PRIVATE_KEY));
-        bo.write(PemEncoder.encode(entry.cert(), PemEncoder.PemLabel.CERTIFICATE));
+      if (twinEntry != null) {
+        bo.write(PemEncoder.encode(twinEntry.privateKey(), PemEncoder.PemLabel.PRIVATE_KEY));
+        bo.write(PemEncoder.encode(twinEntry.cert(), PemEncoder.PemLabel.CERTIFICATE));
       }
       bo.flush();
 
       return HttpRespContent.ofOk(CT_pem_file, bo.toByteArray());
+    }
+  }
+
+  private static HttpRespContent encodeC509EnrollResult(
+      EnrollOrPollCertsResponse.Entry entry, EnrollOrPollCertsResponse.Entry twinEntry,
+      boolean caGenKeyPair) throws IOException, HttpRespAuditException {
+    C509PrivateKey privateKey = null;
+    C509Certificate cert;
+    C509PrivateKey twinPrivateKey = null;
+    C509Certificate twinCert = null;
+
+    try {
+      if (caGenKeyPair) {
+        privateKey = C509PrivateKey.fromPrivateKeyInfo(
+                PrivateKeyInfo.fromEncoded(entry.privateKey()));
+      }
+
+      cert = C509Certificate.parse(entry.cert());
+
+      if (twinEntry != null) {
+        twinPrivateKey = C509PrivateKey.fromPrivateKeyInfo(
+            PrivateKeyInfo.fromEncoded(twinEntry.privateKey()));
+        twinCert = C509Certificate.parse(twinEntry.cert());
+      }
+    } catch (CodecException ex) {
+      throw new HttpRespAuditException(HttpStatusCode.SC_INTERNAL_SERVER_ERROR,
+          "error parsing result returned by CA: " + ex.getMessage(), INFO, FAILED);
+    }
+
+    if (twinEntry != null) {
+      try (ByteArrayOutputStream bout = new ByteArrayOutputStream(1024)) {
+        if (privateKey != null) {
+          bout.write(PemEncoder.encode(
+              privateKey.getEncoded(), PemEncoder.PemLabel.C509_PRIVATE_KEY));
+        }
+        bout.write(PemEncoder.encode(cert.getEncoded(), PemEncoder.PemLabel.C509_CERTIFICATE));
+
+        bout.write(PemEncoder.encode(
+            twinPrivateKey.getEncoded(), PemEncoder.PemLabel.C509_PRIVATE_KEY));
+        bout.write(PemEncoder.encode(twinCert.getEncoded(), PemEncoder.PemLabel.C509_CERTIFICATE));
+
+        return HttpRespContent.ofOk(CT_pem_file, bout.toByteArray());
+      }
+    } else if (privateKey != null) {
+      C509PEM keyCert = new C509PEM(privateKey, CoseC509.of(cert));
+      return HttpRespContent.ofOk(CT_c509_cose_pem, keyCert.getEncoded());
+    } else {
+      return HttpRespContent.ofOk(CT_c509_cert, entry.cert());
     }
   }
 
@@ -737,6 +969,11 @@ public class RestResponder {
     Instant notBefore = parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_not_before);
     Instant notAfter = parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_not_after);
 
+    String csrPemType = (c509 ? PemEncoder.PemLabel.C509_CERTIFICATE_REQUEST
+        : PemEncoder.PemLabel.CERTIFICATE_REQUEST).type();
+    String certPemType = (c509 ? PemEncoder.PemLabel.C509_CERTIFICATE
+        : PemEncoder.PemLabel.CERTIFICATE).type();
+
     byte[] csrBytes = null;
     byte[] targetCertBytes = null;
 
@@ -749,13 +986,13 @@ public class RestResponder {
         }
 
         String type = pemObject.getType();
-        if (PemEncoder.PemLabel.CERTIFICATE_REQUEST.type().equals(type)) {
+        if (csrPemType.equals(type)) {
           if (csrBytes != null) {
             throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
                 "duplicated PEM CSRs", INFO, FAILED);
           }
           csrBytes = pemObject.getContent();
-        } else if (PemEncoder.PemLabel.CERTIFICATE.type().equals(type)) {
+        } else if (certPemType.equals(type)) {
           if (targetCertBytes != null) {
             throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
                 "duplicated PEM certificates", INFO, FAILED);
@@ -778,43 +1015,26 @@ public class RestResponder {
           "PEM CERTIFICATE is not specified", INFO, FAILED);
     }
 
-    CertificationRequest csr = GatewayUtil.parseCsrInRequest(csrBytes);
-    if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
-      throw new OperationException(BAD_POP);
-    }
-
-    Certificate targetCert;
-    try {
-      targetCert = Certificate.fromEncoded(targetCertBytes);
-      X509Util.assertCsrAndCertMatch(csr, targetCert, true);
-    } catch (XiSecurityException | CodecException ex) {
-      throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
-          ex.getMessage(), INFO, FAILED);
-    }
-
-    SubjectPublicKeyInfo subjectPublicKeyInfo = targetCert.getSubjectPublicKeyInfo();
-    Extensions extensions = targetCert.getTBSCertificate().getExtensions();
-    X500Name subject = targetCert.getSubject();
+    CertTemplateParts parts = parseCrossCertRequest(csrBytes, targetCertBytes);
     BigInteger certId = BigInteger.ONE;
 
-    Instant targetCertEndDate = targetCert.notAfter();
-    if (notAfter == null || notAfter.isAfter(targetCertEndDate)) {
-      notAfter = targetCertEndDate;
+    if (notAfter == null || notAfter.isAfter(parts.notAfter)) {
+      notAfter = parts.notAfter;
     }
 
     EnrollCertsRequest.Entry template = new EnrollCertsRequest.Entry();
     template.setCertReqId(certId);
     template.setCertprofile(profile);
-    template.setSubject(new NameType(subject));
+    template.setSubject(new NameType(parts.subject));
     template.setNotBefore(notBefore);
     template.setNotAfter(notAfter);
 
     event.addEventData(CaAuditConstants.NAME_certprofile, profile);
     event.addEventData(CaAuditConstants.NAME_req_subject,
-        "\"" + X509Util.x500NameText(subject) + "\"");
+        "\"" + parts.subject.nameText() + "\"");
 
-    template.extensions(extensions);
-    template.subjectPublicKey(subjectPublicKeyInfo);
+    template.setExtensions(parts.extensions);
+    template.setSubjectPublicKey(parts.subjectPublicKey);
 
     EnrollCertsRequest.Entry[] templates = new EnrollCertsRequest.Entry[]{template};
 
@@ -825,38 +1045,10 @@ public class RestResponder {
     sdkReq.setCaCertMode(EmbedCertsMode.NONE);
 
     EnrollOrPollCertsResponse sdkResp = sdk.enrollCrossCerts(caName, sdkReq);
-    checkResponse(templates.length, sdkResp);
+    GatewayUtil.checkResponse(templates.length, sdkResp);
 
-    EnrollOrPollCertsResponse.Entry entry = getEntry(sdkResp.entries(), certId);
-    return HttpRespContent.ofOk(CT_pkix_cert, entry.cert());
-  }
-
-  private static void checkResponse(int expectedSize, EnrollOrPollCertsResponse resp)
-      throws HttpRespAuditException, OperationException {
-    EnrollOrPollCertsResponse.Entry[] entries = resp.entries();
-    if (entries != null) {
-      for (EnrollOrPollCertsResponse.Entry entry : entries) {
-        ErrorEntry error = entry.error();
-        if (error != null) {
-          // keep the error code of the CA, so that e.g. BAD_CERT_TEMPLATE is answered as
-          // client error, not as server error
-          throw new OperationException(toErrorCode(error.code()), error.message());
-        }
-      }
-    }
-
-    int n = entries == null ? 0 : entries.length;
-    if (n != expectedSize) {
-      throw new HttpRespAuditException(HttpStatusCode.SC_INTERNAL_SERVER_ERROR,
-          "expected " + expectedSize + " cert, but received " + n, INFO, FAILED);
-    }
-  }
-  private static ErrorCode toErrorCode(int code) {
-    try {
-      return ErrorCode.ofCode(code);
-    } catch (IllegalArgumentException ex) {
-      return ErrorCode.SYSTEM_FAILURE;
-    }
+    EnrollOrPollCertsResponse.Entry entry = GatewayUtil.getEntry(sdkResp.entries(), certId);
+    return HttpRespContent.ofOk(ctCert, entry.cert());
   }
 
   /**
@@ -871,7 +1063,7 @@ public class RestResponder {
 
     ErrorEntry error = entries[0].error();
     if (error != null) {
-      throw new OperationException(toErrorCode(error.code()), error.message());
+      throw new OperationException(GatewayUtil.toErrorCode(error.code()), error.message());
     }
   }
 
@@ -888,20 +1080,9 @@ public class RestResponder {
     }
   }
 
-  private static EnrollOrPollCertsResponse.Entry getEntry(
-      EnrollOrPollCertsResponse.Entry[] entries, BigInteger certReqId)
-      throws HttpRespAuditException {
-    for (EnrollOrPollCertsResponse.Entry m : entries) {
-      if (certReqId.equals(m.id())) {
-        return m;
-      }
-    }
-    throw new HttpRespAuditException(HttpStatusCode.SC_INTERNAL_SERVER_ERROR,
-        "found no response entry with certReqId " + certReqId, INFO, FAILED);
-  }
-
   private void unRevoke(
-      String command, Requestor requestor, XiHttpRequest httpRetriever, AuditEvent event)
+      String command, String caName, Requestor requestor, XiHttpRequest httpRetriever,
+      AuditEvent event)
       throws OperationException, HttpRespAuditException, SdkErrorResponseException {
     boolean revoke = command.equals(CMD_revoke_cert);
     Requestor.Permission permission = revoke
@@ -912,12 +1093,29 @@ public class RestResponder {
       throw new OperationException(NOT_PERMITTED, command + " is not allowed");
     }
 
+    // the CA of the URL must be one of the revokeCas of the requestor
+    if (caName == null || !requestor.isRevokeCaPermitted(caName)) {
+      throw new OperationException(NOT_PERMITTED, command + " at CA " + caName
+          + " is not allowed");
+    }
+
     String strCaSha1 = httpRetriever.getParameter(PARAM_ca_sha1);
     if (StringUtil.isBlank(strCaSha1)) {
       throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
           "required parameter " + PARAM_ca_sha1 + " not specified", INFO, FAILED);
     }
     byte[] caSha1 = Hex.decode(strCaSha1);
+
+    // the certificate must be issued by the CA of the URL
+    byte[] caCertSha1 = sdk.getHash(HashAlgo.SHA1, caName);
+    if (caCertSha1 == null) {
+      throw new OperationException(SYSTEM_FAILURE, "could not get the certificate of CA "
+          + caName);
+    }
+    if (!Arrays.equals(caSha1, caCertSha1)) {
+      throw new OperationException(NOT_PERMITTED, PARAM_ca_sha1
+          + " is not the SHA-1 fingerprint of the certificate of CA " + caName);
+    }
 
     String strSerialNumber = httpRetriever.getParameter(PARAM_serial_number);
     if (StringUtil.isBlank(strSerialNumber)) {
@@ -949,7 +1147,9 @@ public class RestResponder {
       }
       event.addEventData(CaAuditConstants.NAME_reason, reason);
 
-      Instant invalidityTime = parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_invalidity_time);
+      // the invalidity time is supported only for X.509
+      Instant invalidityTime = c509 ? null
+          : parseUtcTimeyyyyMMddhhmmss(httpRetriever, PARAM_invalidity_time);
 
       RevokeCertsRequest.Entry entry =
           new RevokeCertsRequest.Entry(serialNumber, reason, invalidityTime);
@@ -982,39 +1182,7 @@ public class RestResponder {
           message, INFO, FAILED);
     }
 
-    return HttpRespContent.ofOk(CT_pkix_crl, respBytes);
-  }
-
-  private HttpRespContent generateKemEncapKey(byte[] request)
-      throws HttpRespAuditException {
-    SubjectPublicKeyInfo spki;
-    try {
-      spki = SubjectPublicKeyInfo.fromEncoded(request);
-    } catch (CodecException e) {
-      String message = "malformed SubjectPublicKeyInfo in request";
-      LOG.warn(message, e);
-      throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST, message, INFO, FAILED);
-    }
-
-    SecretKeyWithAlias mk = popControl.defaultKemMasterKey();
-    if (mk == null) {
-      String message = "could not find master key to generate the KEM encap key";
-      LOG.warn(message);
-      throw new HttpRespAuditException(HttpStatusCode.SC_INTERNAL_SERVER_ERROR,
-          message, INFO, FAILED);
-    }
-
-    byte[] respBytes;
-    try {
-      respBytes = KemUtil.generateKemEncapKey(spki, mk).getEncoded();
-    } catch (Exception e) {
-      String message = "error generating KEM encap key";
-      LOG.warn(message);
-      throw new HttpRespAuditException(HttpStatusCode.SC_INTERNAL_SERVER_ERROR,
-          message, INFO, FAILED);
-    }
-
-    return HttpRespContent.ofOk(CT_octetStream, respBytes);
+    return HttpRespContent.ofOk(c509 ? CT_c509_crl : CT_pkix_crl, respBytes);
   }
 
 }

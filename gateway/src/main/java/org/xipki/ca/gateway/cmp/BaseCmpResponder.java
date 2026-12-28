@@ -15,14 +15,16 @@ import org.xipki.asn1.crmf.POPOSigningKey;
 import org.xipki.asn1.crmf.ProofOfPossession;
 import org.xipki.asn1.x500.RDN;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.GeneralName;
 import org.xipki.ca.gateway.CaNameSigners;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.PopControl;
 import org.xipki.ca.sdk.CaAuditConstants;
 import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.ErrorResponse;
+import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.sdk.SdkClient;
 import org.xipki.ca.sdk.SdkErrorResponseException;
 import org.xipki.codec.Base64;
@@ -44,26 +46,23 @@ import org.xipki.codec.x509.PBKDF2Params;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.RSAESOAEPParams;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.CmpOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
-import org.xipki.codec.x509.id.XipkiOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.crypto.core.HashAlgo;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.KemUtil;
 import org.xipki.crypto.core.KeySpec;
-import org.xipki.crypto.core.SecretKeyWithAlias;
 import org.xipki.crypto.core.SignAlgo;
-import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.auth.Requestor;
 import org.xipki.pkix.auth.RequestorAuthenticator;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
-import org.xipki.pkix.cert.SubjectPublicKeyInfoVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cmp.CertificateRequestMessage;
 import org.xipki.pkix.cmp.CmpUtil;
@@ -75,11 +74,12 @@ import org.xipki.pkix.cms.CmsAlgorithm;
 import org.xipki.pkix.cms.CmsEnvelopedData;
 import org.xipki.pkix.sign.AlgorithmValidator;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.sign.KemHmacSignature;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.audit.AuditLevel;
 import org.xipki.util.audit.AuditStatus;
+import org.xipki.util.audit.HttpRespAuditException;
+import org.xipki.util.http.HttpStatusCode;
 import org.xipki.util.exception.PkixException;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.RandomUtil;
@@ -136,7 +136,7 @@ public abstract class BaseCmpResponder {
 
   public static final String TYPE_genm_current_crl = "genm_current_crl";
 
-  public static final String TYPE_genm_kem_keycap = "genm_kem_keycap";
+  public static final String TYPE_genm_kemc = "genm_kemc";
 
   public static final String TYPE_kur = "kur";
 
@@ -174,6 +174,9 @@ public abstract class BaseCmpResponder {
 
   private final KeyGenerator aesKeyGen;
 
+  /** KEM challenge (kemc) of CMP, with its own challenge store. May be {@code null}. */
+  protected final KemPopHandler kemPop;
+
   static {
     errorCodeToPkiFailureMap.put(ErrorCode.ALREADY_ISSUED,     PKIFailureInfo.badRequest);
     errorCodeToPkiFailureMap.put(ErrorCode.BAD_CERT_TEMPLATE,  PKIFailureInfo.badCertTemplate);
@@ -190,9 +193,11 @@ public abstract class BaseCmpResponder {
 
   protected BaseCmpResponder(
       CmpControl cmpControl, SdkClient sdk, SecurityFactory securityFactory,
-      CaNameSigners signers, RequestorAuthenticator authenticator, PopControl popControl)
+      CaNameSigners signers, RequestorAuthenticator authenticator, PopControl popControl,
+      KemPopHandler kemPop)
       throws NoSuchAlgorithmException, NoSuchProviderException {
     this.sdk = sdk;
+    this.kemPop = kemPop;
     this.securityFactory = securityFactory;
     this.authenticator = authenticator;
     this.cmpControl = cmpControl;
@@ -226,7 +231,7 @@ public abstract class BaseCmpResponder {
     }
 
     for (CMPCertificate cc : extraCerts) {
-      Certificate c = cc.getX509v3PKCert();
+      X509Certificate c = cc.getX509v3PKCert();
       if (c == null) {
         continue;
       }
@@ -340,7 +345,15 @@ public abstract class BaseCmpResponder {
         event.addEventType(TYPE_pkiconf);
         respBody = PKIBody.ofPkiconf();
       } else if (type == PKIBody.tag_genm) {
-        respBody = cmpGeneralMsg(caName, reqBody, requestor, event);
+        // the certificate profile of kemc: in generalInfo, or the default one of the request
+        String[] profiles = CmpUtil.extractCertProfile(reqHeader.getGeneralInfo());
+        String profile = (profiles != null && profiles.length > 0) ? profiles[0]
+            : (parameters == null) ? null : parameters.get(HTTP_HEADER_certprofile);
+        if (StringUtil.isBlank(profile)) {
+          profile = null;
+        }
+        respBody = cmpGeneralMsg(caName, profile == null ? null : profile.toLowerCase(),
+            reqBody, requestor, event);
       } else if (type == PKIBody.tag_error) {
         event.addEventType(TYPE_error);
         respBody = revokePendingCertificates(caName, tid);
@@ -423,7 +436,7 @@ public abstract class BaseCmpResponder {
       List<RDN> rdns = x500Name.getRDNs();
       // consider the empty DN
       if ((rdns != null && !rdns.isEmpty()) // Not an empty DN
-          && !signer.cert().x509Cert().subject().equals(x500Name)) {
+          && !signer.cert().x509().subject().equals(x500Name)) {
         LOG.warn("tid={}: I am not the intended recipient, but '{}'",
             tid, reqHeader.getRecipient());
         failureCode = PKIFailureInfo.badRequest;
@@ -781,36 +794,35 @@ public abstract class BaseCmpResponder {
       PublicKey publicKey = securityFactory.generatePublicKey(
           SubjectPublicKeyInfoVariant.ofX509(spki));
 
-      DHSigStaticKeyCertPair.X509 kaKeyAndCert = null;
+      DHSigStaticKeyCertPair kaKeyAndCert = null;
       if (SignAlgo.DHPOP_X25519 == popAlg || SignAlgo.DHPOP_X448 == popAlg) {
         DhSigStatic dhSigStatic = DhSigStatic.fromEncoded(popSign.signature());
         IssuerAndSerialNumber isn = dhSigStatic.getIssuerAndSerial();
+        if (isn == null) {
+          LOG.warn("no issuer and serial number in the DH-based POP");
+          return false;
+        }
 
         Asn1Oid keyAlgOid = spki.getAlgorithm().getAlgorithm();
         EcCurveEnum curve = EcCurveEnum.ofOid(keyAlgOid);
-        assert curve != null;
+        if (curve == null) {
+          LOG.warn("public key with algorithm {} is not suitable for the DH-based POP",
+              keyAlgOid.getId());
+          return false;
+        }
 
-        kaKeyAndCert = popControl.getDhKeyCertPair(isn.getName(),
+        kaKeyAndCert = popControl.getDhKeyCertPair(NameVariant.ofX509(isn.getIssuer()),
             isn.serialNumber(), curve.mainAlias());
 
         if (kaKeyAndCert == null) {
           LOG.warn("found no DH key and cert matching issuer={} and serial number={}",
-              isn.getName(), isn.serialNumber());
+              isn.getIssuer(), isn.serialNumber());
           return false;
         }
       }
 
-      SecretKey ownerMasterKey = null;
-      if (SignAlgo.KEM_HMAC_SHA256 == popAlg) {
-        KemHmacSignature kemHmacSig = KemHmacSignature.decode(popSign.signature());
-        SecretKeyWithAlias km = popControl.kemMasterKey(kemHmacSig.id());
-        if (km != null) {
-          ownerMasterKey = km.secretKey();
-        }
-      }
-
       ContentVerifierFactory cvp = securityFactory.getContentVerifierFactory(
-          publicKey, kaKeyAndCert, ownerMasterKey);
+          publicKey, kaKeyAndCert);
       return certRequest.isValidSigningKeyPOP(cvp);
     } catch (CodecException | InvalidKeyException | IllegalStateException | PkixException ex) {
       LogUtil.error(LOG, ex);
@@ -821,9 +833,9 @@ public abstract class BaseCmpResponder {
   protected CertResponse postProcessCertInfo(
       CmpVersion cmpVersion, Asn1Integer certReqId, Requestor requestor,
       byte[] cert, byte[] privateKeyinfo, EphemeralKeyPair ephemeralKeyPair) {
-    Certificate asn1Cert;
+    X509Certificate asn1Cert;
     try {
-      asn1Cert = Certificate.fromEncoded(cert);
+      asn1Cert = X509Certificate.fromEncoded(cert);
     } catch (CodecException e) {
       String m = "Certificate that will be sent to client is malformed";
       LOG.error(m, e);
@@ -1026,7 +1038,7 @@ public abstract class BaseCmpResponder {
    *        nor sent via TLS with client certificate.
    */
   protected PKIBody cmpGeneralMsg(
-      String caName, PKIBody reqBody, Requestor requestor, AuditEvent event)
+      String caName, String profile, PKIBody reqBody, Requestor requestor, AuditEvent event)
       throws SdkErrorResponseException {
     GenMsgContent genMsgBody = reqBody.getGenm();
 
@@ -1036,7 +1048,7 @@ public abstract class BaseCmpResponder {
         String itvType = entry.getInfoType().getId();
         if (CmpOIDs.id_it_caCerts.getId().equals(itvType)
             || CmpOIDs.it_currentCRL.getId().equals(itvType)
-            || XipkiOIDs.id_xipki_cmp_kem_encapkey.getId().equals(itvType)) {
+            || XipkiOIDs.id_xipki_cmp_kemc.getId().equals(itvType)) {
           itv = entry;
           break;
         }
@@ -1060,9 +1072,9 @@ public abstract class BaseCmpResponder {
             PKIFailureInfo.systemFailure, "no CRL is available");
       }
 
-      CertificateList crl;
+      X509CertificateList crl;
       try {
-        crl = CertificateList.fromEncoded(encodedCrl);
+        crl = X509CertificateList.fromEncoded(encodedCrl);
         itvResp = InfoTypeAndValue.build(infoType, crl);
       } catch (CodecException e) {
         return buildErrorMsgPkiBody(PKIStatus.rejection,
@@ -1079,7 +1091,7 @@ public abstract class BaseCmpResponder {
       try {
         List<CMPCertificate> vec = new ArrayList<>(certchain.length);
         for (byte[] cert : certchain) {
-          vec.add(CMPCertificate.ofX509v3PKCert(Certificate.fromEncoded(cert)));
+          vec.add(CMPCertificate.ofX509v3PKCert(X509Certificate.fromEncoded(cert)));
         }
 
         itvResp = InfoTypeAndValue.build(infoType, new CMPCertificate.Seq1(vec));
@@ -1088,25 +1100,18 @@ public abstract class BaseCmpResponder {
         return buildErrorMsgPkiBody(PKIStatus.rejection,
             PKIFailureInfo.systemFailure, "CodecException: " + ex.getMessage());
       }
-    } else { // if (OIDs.Xipki.id_xipki_cmp_kem_encapkey.equals(infoType)) {
-      event.addEventType(TYPE_genm_kem_keycap);
-      // the KEM encap key is used for the POP in the enrollment, so the same permission
-      // as for the enrollment is required.
+    } else { // XipkiOIDs.id_xipki_cmp_kemc
+      event.addEventType(TYPE_genm_kemc);
+      // the challenge is used by a following enrollment, which requires an authenticated
+      // requestor; the permissions are checked by the KemPopHandler.
       if (requestor == null) {
         return buildErrorMsgPkiBody(PKIStatus.rejection,
-            PKIFailureInfo.notAuthorized, "KEM encap key requires an authenticated requestor");
+            PKIFailureInfo.notAuthorized, "kemc requires an authenticated requestor");
       }
 
-      if (!(requestor.isPermitted(Requestor.Permission.ENROLL_CERT)
-          || requestor.isPermitted(Requestor.Permission.REENROLL_CERT))) {
+      if (kemPop == null) {
         return buildErrorMsgPkiBody(PKIStatus.rejection,
-            PKIFailureInfo.notAuthorized, "requestor is not permitted to enroll certificates");
-      }
-
-      SecretKeyWithAlias masterKey = popControl.defaultKemMasterKey();
-      if (masterKey == null) {
-        return buildErrorMsgPkiBody(PKIStatus.rejection,
-            PKIFailureInfo.systemFailure, "no master key is available");
+            PKIFailureInfo.systemUnavail, "kemc is not supported");
       }
 
       if (!(itv.getInfoValue() instanceof Asn1OctetString)) {
@@ -1114,24 +1119,24 @@ public abstract class BaseCmpResponder {
             PKIFailureInfo.badDataFormat, "infoValue is not an OCTET STRING");
       }
 
-      byte[] bytes = ((Asn1OctetString) itv.getInfoValue()).getOctets();
-
-      SubjectPublicKeyInfo spki;
+      byte[] spki = ((Asn1OctetString) itv.getInfoValue()).getOctets();
+      byte[] challenge;
       try {
-        spki = SubjectPublicKeyInfo.fromEncoded(bytes);
-      } catch (CodecException e) {
+        challenge = kemPop.challenge(false, KemPopHandler.CT_pkix_spki, spki,
+            requestor, caName, profile, event);
+      } catch (OperationException ex) {
         return buildErrorMsgPkiBody(PKIStatus.rejection,
-            PKIFailureInfo.badDataFormat, "invalid SubjectPublicKeyInfo");
+            errorCodeToPkiFailureMap.getOrDefault(ex.errorCode(), PKIFailureInfo.badRequest),
+            ex.errorMessage());
+      } catch (HttpRespAuditException ex) {
+        // 429: too many open challenges, 501: unsupported key algorithm
+        return buildErrorMsgPkiBody(PKIStatus.rejection,
+            ex.httpStatus() == HttpStatusCode.SC_TOO_MANY_REQUESTS
+                ? PKIFailureInfo.systemUnavail : PKIFailureInfo.badAlg,
+            ex.auditMessage());
       }
 
-      KemEncapKey encapKey;
-      try {
-        encapKey = KemUtil.generateKemEncapKey(spki, masterKey);
-      } catch (XiSecurityException e) {
-        return buildErrorMsgPkiBody(PKIStatus.rejection,
-            PKIFailureInfo.systemFailure, "error generating KEM encap key");
-      }
-      itvResp = new InfoTypeAndValue(infoType, new Asn1OctetString(encapKey.getEncoded()));
+      itvResp = new InfoTypeAndValue(infoType, new Asn1OctetString(challenge));
     }
 
     GenRepContent genRepContent = new GenRepContent(itvResp);

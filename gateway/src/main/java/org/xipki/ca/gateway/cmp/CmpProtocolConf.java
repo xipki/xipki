@@ -4,7 +4,6 @@
 package org.xipki.ca.gateway.cmp;
 
 import org.xipki.ca.gateway.GatewayConf;
-import org.xipki.ca.sdk.SdkClientConf;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.json.JsonMap;
@@ -31,9 +30,9 @@ public class CmpProtocolConf extends GatewayConf.ProtocolConf {
   private final GatewayConf.CaNameSignersConf signers;
 
   public CmpProtocolConf(
-      Boolean logReqResp, GatewayConf.PopControlConf pop, SdkClientConf sdkClient,
+      Boolean logReqResp, GatewayConf.PopControlConf pop, GatewayConf.CaServersConf caServers,
       CmpControlConf cmp, String authenticator, GatewayConf.CaNameSignersConf signers) {
-    super(logReqResp, pop, sdkClient);
+    super(logReqResp, pop, caServers);
     this.cmp = Args.notNull(cmp, "cmp");
     this.authenticator = Args.notBlank(authenticator, "authenticator");
     this.signers = signers;
@@ -61,7 +60,7 @@ public class CmpProtocolConf extends GatewayConf.ProtocolConf {
     GatewayConf.CaNameSignersConf signers = (map == null) ? null
         : GatewayConf.CaNameSignersConf.parse(map);
 
-    return new CmpProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.sdkClient(), cmp,
+    return new CmpProtocolConf(pConf.logReqResp(), pConf.pop(), pConf.caServers(), cmp,
         json.getString("authenticator"), signers);
   }
 

@@ -20,12 +20,17 @@ public class PkiClientShellMain {
 
   @Command(name = "pkic",
       description = "PKI client commands", subcommands = {
+      AcmeCommands.AcmeEnrollCommand.class,
+      AcmeCommands.AcmeRevokeCommand.class,
+      AcmeCommands.AcmeAccountDeactivateCommand.class,
+      AcmeCommands.AcmeKeyChangeCommand.class,
       CmpCommands.CmpCaCertCommand.class,
       CmpCommands.CmpCaCertsCommand.class,
       CmpCommands.CmpGetCrlCommand.class,
       CmpCommands.CmpRevokeCommand.class,
       CmpCommands.CmpUnsuspendCommand.class,
       CmpCommands.CmpCsrEnrollCommand.class,
+      CmpCommands.CmpKemcCommand.class,
       CmpCommands.CmpEnrollServerkeygenCommand.class,
       CmpCommands.CmpEnrollP11Command.class,
       CmpCommands.CmpEnrollP12Command.class,

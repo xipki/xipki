@@ -8,7 +8,7 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.ca.api.mgmt.CertWithRevocationInfo;
 import org.xipki.ca.gateway.rest.RestResponder;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
@@ -29,9 +29,13 @@ import java.util.Set;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.CA;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.PASSWORD;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.PASSWORD_NO_ENROLL;
+import static org.xipki.ca.gateway.test.GatewayTestEnv.PASSWORD_OTHER_CA;
+import static org.xipki.ca.gateway.test.GatewayTestEnv.PASSWORD_REVOKE_OTHER_CA;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.PROFILE;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.USER;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.USER_NO_ENROLL;
+import static org.xipki.ca.gateway.test.GatewayTestEnv.USER_OTHER_CA;
+import static org.xipki.ca.gateway.test.GatewayTestEnv.USER_REVOKE_OTHER_CA;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.basicAuth;
 import static org.xipki.ca.gateway.test.GatewayTestEnv.newCsr;
 
@@ -138,6 +142,39 @@ public class RestResponderTest {
   }
 
   @Test
+  public void revokeNotAllowedAtCa() throws Exception {
+    X509Cert cert = enroll("/enroll-cert", "rest-revoke-ca.example.org");
+    String serial = cert.serialNumber().toString();
+
+    // revokeCas without the CA, and caProfiles without the CA (default of revokeCas)
+    String[][] users = {{USER_REVOKE_OTHER_CA, PASSWORD_REVOKE_OTHER_CA},
+        {USER_OTHER_CA, PASSWORD_OTHER_CA}};
+    for (String[] user : users) {
+      for (String command : new String[]{"/revoke-cert", "/unsuspend-cert"}) {
+        HttpResponse resp = service(command, null, post(null, user[0], user[1])
+            .parameter("ca-sha1", caSha1()).parameter("serial-number", serial)
+            .parameter("reason", "certificateHold"));
+        Assert.assertNotEquals(user[0] + " " + command, 200, resp.statusCode());
+        Assert.assertEquals("notAuthorized", header(resp, "X-xipki-fail-info"));
+      }
+    }
+    Assert.assertFalse(caManager.getCert(CA, cert.serialNumber()).isRevoked());
+  }
+
+  @Test
+  public void revokeWithCaSha1OfOtherCa() throws Exception {
+    X509Cert cert = enroll("/enroll-cert", "rest-revoke-sha1.example.org");
+    // the fingerprint of a certificate other than the one of the CA in the URL
+    String otherSha1 = Hex.encode(HashAlgo.SHA1.hash(cert.getEncoded()));
+    HttpResponse resp = service("/revoke-cert", null, post(null, USER, PASSWORD)
+        .parameter("ca-sha1", otherSha1)
+        .parameter("serial-number", cert.serialNumber().toString()));
+    Assert.assertNotEquals(200, resp.statusCode());
+    Assert.assertEquals("notAuthorized", header(resp, "X-xipki-fail-info"));
+    Assert.assertFalse(caManager.getCert(CA, cert.serialNumber()).isRevoked());
+  }
+
+  @Test
   public void crlContainsRevokedCertificate() throws Exception {
     X509Cert cert = enroll("/enroll-cert", "rest-crl.example.org");
     HttpResponse resp = service("/revoke-cert", null, post(null, USER, PASSWORD)
@@ -150,7 +187,7 @@ public class RestResponderTest {
     resp = get("/crl");
     assertOk(resp, "application/pkix-crl");
     Set<BigInteger> serials = new HashSet<>();
-    List<CRLEntry> entries = CertificateList.fromEncoded(resp.body()).getRevokedCertificates();
+    List<CRLEntry> entries = X509CertificateList.fromEncoded(resp.body()).getRevokedCertificates();
     for (CRLEntry entry : entries) {
       serials.add(entry.getUserCertificate().getValue());
     }

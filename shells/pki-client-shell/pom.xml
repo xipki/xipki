@@ -12,9 +12,9 @@
   <name>XiPKI :: ${project.artifactId}</name>
   <dependencies>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki.shell</groupId>
       <artifactId>security-shell</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>org.xipki.pki</groupId>
@@ -22,9 +22,9 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <groupId>org.xipki.common</groupId>
+      <groupId>org.xipki.pki</groupId>
       <artifactId>pkix</artifactId>
-      <version>${xipki-common.version}</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <!-- CA, CMP / SCEP gateway (GatewayTestEnv, ServletTestServer) and OCSP server for the
@@ -67,7 +67,7 @@
     </dependency>
     <dependency>
       <groupId>org.xipki.crypto</groupId>
-      <artifactId>crypto-be-jdk</artifactId>
+      <artifactId>crypto-be-bc</artifactId>
       <version>${xicrypto.version}</version>
       <scope>test</scope>
     </dependency>
@@ -87,9 +87,8 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <!-- crypto-be-jdk: ML-DSA with context string, and the expanded ML-DSA / ML-KEM private keys
-               from the seed, use the internals of the JDK -->
-          <argLine>--add-exports java.base/sun.security.provider=ALL-UNNAMED --add-exports java.base/com.sun.crypto.provider=ALL-UNNAMED</argLine>
+          <!-- one JVM per test class: the clients and the security runtime are cached in static fields -->
+          <reuseForks>false</reuseForks>
         </configuration>
       </plugin>
       <plugin>

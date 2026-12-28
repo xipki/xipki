@@ -10,12 +10,13 @@ import org.xipki.asn1.crmf.CertTemplate;
 import org.xipki.asn1.crmf.OptionalValidity;
 import org.xipki.asn1.crmf.POPOSigningKey;
 import org.xipki.asn1.crmf.ProofOfPossession;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.AttributeTypeAndValue;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.GeneralName;
+import org.xipki.c509.kem.C509KemChall;
 import org.xipki.cmp.client.CertIdOrError;
 import org.xipki.cmp.client.CmpClient;
 import org.xipki.cmp.client.EnrollCertRequest;
@@ -23,16 +24,21 @@ import org.xipki.cmp.client.EnrollCertResult;
 import org.xipki.cmp.client.Requestor;
 import org.xipki.cmp.client.RevokeCertRequest;
 import org.xipki.cmp.client.UnsuspendCertRequest;
+import org.xipki.codec.Base64;
 import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.CmpOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.SignAlgoMode;
-import org.xipki.pkix.cert.C509Crl;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.CrlVariant;
@@ -40,13 +46,17 @@ import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509Crl;
 import org.xipki.pkix.cmp.CertificateRequestMessage;
 import org.xipki.pkix.cmp.PkiStatusInfo;
+import org.xipki.pkix.kem.KemPop;
+import org.xipki.pkix.kem.KemPopSigner;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.SignerConf;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.security.XiShellBaseCommand;
 import org.xipki.shell.xi.Completers;
@@ -64,11 +74,14 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -91,6 +104,7 @@ public class CmpCommands {
     private String signerKeyId;
 
     @Option(names = "--signer-password", description = "signer password")
+    @Sensitive
     private String signerPasswordHint;
 
     protected Requestor getRequestor() throws Exception {
@@ -213,7 +227,7 @@ public class CmpCommands {
     public void run() {
       try {
         ReqRespDebug debug = getReqRespDebug();
-        CertificateList crl;
+        X509CertificateList crl;
         try {
           crl = client().downloadCrl(caName, debug);
         } finally {
@@ -305,6 +319,42 @@ public class CmpCommands {
     }
   }
 
+  @Command(name = "cmp-kemc", description = "get a KEM challenge for the proof of possession "
+      + "of a KEM or static DH key", mixinStandardHelpOptions = true)
+  static class CmpKemcCommand extends AuthCmpClientCommand {
+
+    @Option(names = "--pubkey", required = true,
+        description = "DER-encoded SubjectPublicKeyInfo file, e.g. from export-pubkey-p12")
+    @Completion(FilePathCompleter.class)
+    private String publicKeyFile;
+
+    @Option(names = {"--profile", "-p"}, description = "certificate profile of the enrollment")
+    private String profile;
+
+    @Option(names = {"--out", "-o"}, required = true,
+        description = "where to save the KEM challenge")
+    @Completion(FilePathCompleter.class)
+    private String outputFile;
+
+    @Override
+    public void run() {
+      try {
+        SubjectPublicKeyInfo publicKey = SubjectPublicKeyInfo.fromEncoded(
+            CertUtil.toRawEncoded(IoUtil.read(publicKeyFile)));
+        ReqRespDebug debug = getReqRespDebug();
+        byte[] challenge;
+        try {
+          challenge = client().kemChallenge(caName, getRequestor(), publicKey, profile, debug);
+        } finally {
+          saveRequestResponse(debug);
+        }
+        saveVerbose("saved KEM challenge to file", outputFile, challenge);
+      } catch (Exception ex) {
+        throw new RuntimeException(ex.getMessage(), ex);
+      }
+    }
+  }
+
   @Command(name = "cmp-csr-enroll", description = "enroll certificate via CSR",
       mixinStandardHelpOptions = true)
   static class CmpCsrEnrollCommand extends AuthCmpClientCommand {
@@ -333,7 +383,7 @@ public class CmpCommands {
     @Override
     public void run() {
       try {
-        CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
+        X509CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
         Instant notBefore = StringUtil.isNotBlank(notBeforeS)
             ? DateUtil.parseUtcTimeyyyyMMddhhmmss(notBeforeS) : null;
         Instant notAfter = StringUtil.isNotBlank(notAfterS)
@@ -386,6 +436,7 @@ public class CmpCommands {
     private String p12OutputFile;
 
     @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
     private String passwordHint;
 
     @Override
@@ -437,7 +488,7 @@ public class CmpCommands {
 
         X509Cert[] caCertChain = result.caCertChain();
         int size = caCertChain == null ? 1 : 1 + caCertChain.length;
-        List<Certificate> certchain = new ArrayList<>(size);
+        List<X509Certificate> certchain = new ArrayList<>(size);
         certchain.add(cert.getCert());
         if (size > 1) {
           for (X509Cert x509Cert : caCertChain) {
@@ -447,7 +498,7 @@ public class CmpCommands {
 
         char[] pwd = getPassword();
         Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore((byte[]) null, pwd);
-        ks.setKeyEntry("main", privateKeyInfo, certchain);
+        ks.setX509KeyEntry("main", privateKeyInfo, certchain);
         try (ByteArrayOutputStream bout = new ByteArrayOutputStream()) {
           ks.store(bout, pwd);
           saveVerbose("saved key to file", p12OutputFile, bout.toByteArray());
@@ -499,13 +550,56 @@ public class CmpCommands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 keystore file")
+    @Sensitive
     private String passwordHint;
+
+    @Option(names = "--kem-challenge", description = "the KEM challenge (response of cmp-kemc). "
+        + "The request proves the possession of the KEM or static DH key with a MAC instead of "
+        + "a signature")
+    @Completion(FilePathCompleter.class)
+    private String kemChallengeFile;
+
+    @Option(names = "--kem-mac", description = "MAC algorithm for the KEM proof of possession: "
+        + "hmacWithSHA256, hmacWithSHA384 or hmacWithSHA512")
+    private String kemMac = "hmacWithSHA256";
+
+    private KemcPop kemcPop;
+
+    private char[] password() throws Exception {
+      return passwordHint == null
+          ? readPassword("Enter keystore password")
+          : Passwords.resolvePassword(passwordHint);
+    }
+
+    @Override
+    protected SubjectPublicKeyInfo getPublicKey() throws Exception {
+      if (kemChallengeFile == null) {
+        kemcPop = null;
+        return super.getPublicKey();
+      }
+
+      kemcPop = KemcPop.load(p12File, password(), kemChallengeFile, kemMac);
+      return kemcPop.keyRef();
+    }
+
+    @Override
+    protected EnrollCertRequest.Entry buildEnrollCertRequestEntry(
+        String id, String profile, CertRequest certRequest) throws Exception {
+      if (kemcPop == null) {
+        return super.buildEnrollCertRequestEntry(id, profile, certRequest);
+      }
+
+      try {
+        return kemcPop.entry(id, profile, certRequest, false);
+      } finally {
+        kemcPop.destroy();
+        kemcPop = null;
+      }
+    }
 
     @Override
     protected ConcurrentSigner getSigner() throws Exception {
-      char[] password = passwordHint == null
-          ? readPassword("Enter keystore password")
-          : Passwords.resolvePassword(passwordHint);
+      char[] password = password();
       SignerConf signerConf = new SignerConf()
           .setPassword(new String(password)).setParallelism(1).setKeystore("file:" + p12File);
       SignAlgoMode mode = getSignAlgoMode();
@@ -536,6 +630,7 @@ public class CmpCommands {
     private String p12OutputFile;
 
     @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
     private String passwordHint;
 
     @Override
@@ -570,7 +665,7 @@ public class CmpCommands {
 
         char[] pwd = getPassword();
         Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore((byte[]) null, pwd);
-        ks.setKeyEntry("main", privateKeyInfo, cert.getCert());
+        ks.setX509KeyEntry("main", privateKeyInfo, cert.getCert());
         try (ByteArrayOutputStream bout = new ByteArrayOutputStream()) {
           ks.store(bout, pwd);
           saveVerbose("saved key to file", p12OutputFile, bout.toByteArray());
@@ -622,13 +717,56 @@ public class CmpCommands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 keystore file")
+    @Sensitive
     private String passwordHint;
+
+    @Option(names = "--kem-challenge", description = "the KEM challenge (response of cmp-kemc). "
+        + "The request proves the possession of the KEM or static DH key with a MAC instead of "
+        + "a signature")
+    @Completion(FilePathCompleter.class)
+    private String kemChallengeFile;
+
+    @Option(names = "--kem-mac", description = "MAC algorithm for the KEM proof of possession: "
+        + "hmacWithSHA256, hmacWithSHA384 or hmacWithSHA512")
+    private String kemMac = "hmacWithSHA256";
+
+    private KemcPop kemcPop;
+
+    private char[] password() throws Exception {
+      return passwordHint == null
+          ? readPassword("Enter keystore password")
+          : Passwords.resolvePassword(passwordHint);
+    }
+
+    @Override
+    protected SubjectPublicKeyInfo getPublicKey() throws Exception {
+      if (kemChallengeFile == null) {
+        kemcPop = null;
+        return super.getPublicKey();
+      }
+
+      kemcPop = KemcPop.load(p12File, password(), kemChallengeFile, kemMac);
+      return kemcPop.keyRef();
+    }
+
+    @Override
+    protected EnrollCertRequest.Entry buildEnrollCertRequestEntry(
+        String id, String profile, CertRequest certRequest) throws Exception {
+      if (kemcPop == null) {
+        return super.buildEnrollCertRequestEntry(id, profile, certRequest);
+      }
+
+      try {
+        return kemcPop.entry(id, profile, certRequest, true);
+      } finally {
+        kemcPop.destroy();
+        kemcPop = null;
+      }
+    }
 
     @Override
     protected ConcurrentSigner getSigner() throws Exception {
-      char[] password = passwordHint == null
-          ? readPassword("Enter keystore password")
-          : Passwords.resolvePassword(passwordHint);
+      char[] password = password();
       SignerConf signerConf = new SignerConf()
           .setPassword(new String(password)).setParallelism(1).setKeystore("file:" + p12File);
       SignAlgoMode mode = getSignAlgoMode();
@@ -1069,6 +1207,123 @@ public class CmpCommands {
     }
   }
 
+  /**
+   * KEM proof of possession (kemc) of a CRMF request with the key of a PKCS#12 keystore: the
+   * CertTemplate contains the key reference id-alg-kemKeyRef, the CertRequest the control
+   * id-cmc-senderNonce, and the POPOSigningKey the MAC over the DER-encoded CertRequest.
+   */
+  static final class KemcPop {
+
+    private final C509KemChall challenge;
+
+    private final byte[] secret;
+
+    private final SignAlgo macAlgorithm;
+
+    private KemcPop(C509KemChall challenge, byte[] secret, SignAlgo macAlgorithm) {
+      this.challenge = challenge;
+      this.secret = secret;
+      this.macAlgorithm = macAlgorithm;
+    }
+
+    static KemcPop load(String p12File, char[] password, String challengeFile, String macName)
+        throws Exception {
+      SignAlgo macAlg;
+      switch (macName.toLowerCase(Locale.ROOT)) {
+        case "hmacwithsha256":
+          macAlg = SignAlgo.HMAC_SHA256;
+          break;
+        case "hmacwithsha384":
+          macAlg = SignAlgo.HMAC_SHA384;
+          break;
+        case "hmacwithsha512":
+          macAlg = SignAlgo.HMAC_SHA512;
+          break;
+        default:
+          throw new IllegalArgumentException("invalid kem-mac " + macName);
+      }
+
+      Pkcs12KeyStore ks = Pkcs12KeyStore.fromEncoded(IoUtil.read(p12File), password);
+      String keyname = null;
+      for (String alias : ks.aliases()) {
+        if (ks.isKeyEntry(alias)) {
+          keyname = alias;
+          break;
+        }
+      }
+      if (keyname == null) {
+        throw new IOException("could not find private key");
+      }
+
+      CertVariant cert = ks.getCertificate(keyname);
+      if (cert == null) {
+        throw new IOException("found no certificate for the key " + keyname);
+      }
+      SubjectPublicKeyInfoVariant publicKey = SubjectPublicKeyInfoVariant.ofX509(cert.hasX509()
+          ? cert.x509().subjectPublicKeyInfo()
+          : cert.c509().subjectPublicKeyInfo().toX509SubjectPublicKey());
+
+      byte[] encoded = IoUtil.read(challengeFile);
+      C509KemChall challenge;
+      try {
+        challenge = C509KemChall.parse(encoded);
+      } catch (Exception ex) {
+        challenge = C509KemChall.parse(Base64.decode(encoded));
+      }
+
+      // the challenge must belong to this key
+      if (!Arrays.equals(HashAlgo.SHA256.hash(publicKey.getEncoded()), challenge.keyId())) {
+        throw new IOException("the KEM challenge was not issued for the key in the keystore");
+      }
+
+      byte[] secret = KemPop.decapsulate(publicKey.keySpec(), ks.getKey(keyname), publicKey,
+          challenge.encapsulation());
+      return new KemcPop(challenge, secret, macAlg);
+    }
+
+    /** The key reference to be used as public key in the CertTemplate. */
+    SubjectPublicKeyInfo keyRef() {
+      return new SubjectPublicKeyInfo(
+          new AlgorithmIdentifier(XipkiOIDs.id_alg_kemKeyRef), challenge.keyId());
+    }
+
+    EnrollCertRequest.Entry entry(String id, String profile, CertRequest certRequest,
+                                  boolean reenroll) throws Exception {
+      byte[] nonce = new byte[KemPop.ID_LENGTH];
+      new SecureRandom().nextBytes(nonce);
+
+      List<AttributeTypeAndValue> controls = new ArrayList<>(2);
+      if (certRequest.getControls() != null) {
+        for (AttributeTypeAndValue atv : certRequest.getControls()) {
+          controls.add(atv);
+        }
+      }
+      controls.add(AttributeTypeAndValue.build(AttributeOIDs.id_cmc_senderNonce,
+          new Asn1OctetString(nonce)));
+      CertRequest req = new CertRequest(certRequest.getCertReqId(),
+          certRequest.getCertTemplate(), new Controls(controls));
+
+      KemPopSigner signer = new KemPopSigner(macAlgorithm, challenge.keyId(),
+          challenge.serverId(), nonce, challenge.encapsulation(), secret);
+      POPOSigningKey popSk;
+      try {
+        popSk = CertificateRequestMessage.buildSigningKeyPop(req, signer);
+      } finally {
+        signer.destroy();
+      }
+
+      ProofOfPossession pop = ProofOfPossession.ofSignature(popSk);
+      return reenroll ? new EnrollCertRequest.Entry(id, profile, req, pop, false, true)
+          : new EnrollCertRequest.Entry(id, profile, req, pop);
+    }
+
+    /** Zeroes the shared secret K. */
+    void destroy() {
+      Arrays.fill(secret, (byte) 0);
+    }
+
+  }
+
   private static class ReqInfo {
     private X509Cert caCert;
     private List<String> ids;
@@ -1080,7 +1335,7 @@ public class CmpCommands {
   static SubjectPublicKeyInfo publicKeyOf(ConcurrentSigner signer) throws Exception {
     CertVariant cert = signer.cert();
     if (cert != null && cert.hasX509()) {
-      return cert.x509Cert().subjectPublicKeyInfo();
+      return cert.x509().subjectPublicKeyInfo();
     }
 
     PublicKey publicKey = signer.publicKey();

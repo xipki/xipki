@@ -6,7 +6,7 @@ package org.xipki.ca.gateway.cmp;
 import org.xipki.codec.exception.OperatorException;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.RSAESOAEPParams;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.pkix.cmp.CmpUtil;

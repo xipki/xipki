@@ -7,6 +7,7 @@ import org.xipki.util.http.XiHttpRequest;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.HashMap;
 import java.util.Locale;
@@ -40,6 +41,11 @@ public final class TestHttpRequest implements XiHttpRequest {
 
   public TestHttpRequest parameter(String name, String value) {
     parameters.put(name, value);
+    return this;
+  }
+
+  public TestHttpRequest clientCert(X509Certificate cert) {
+    setCertificateChain(cert);
     return this;
   }
 
@@ -98,7 +104,7 @@ public final class TestHttpRequest implements XiHttpRequest {
   }
 
   @Override
-  public X509Certificate[] getCertificateChain() {
+  public Certificate[] getCertificateChain() {
     return certificateChain;
   }
 

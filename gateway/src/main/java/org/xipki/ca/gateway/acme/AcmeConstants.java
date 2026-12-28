@@ -1,7 +1,7 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 /**
  * ACME Constants.
@@ -32,11 +32,18 @@ public class AcmeConstants {
 
   public static final String CMD_cert = "cert";
 
+  /**
+   * The landmark-relative Merkle Tree Certificate (draft-ietf-plants-merkle-tree-certs, 9).
+   */
+  public static final String CMD_certAlt = "cert-alt";
+
   public static final String CMD_finalize = "finalize";
 
   public static final int SC_OK = 200;
 
   public static final int SC_CREATED = 201;
+
+  public static final int SC_ACCEPTED = 202;
 
   public static final int SC_NO_CONTENT = 204;
 
@@ -51,6 +58,8 @@ public class AcmeConstants {
   public static final int SC_METHOD_NOT_ALLOWED = 405;
 
   public static final int SC_CONFLICT = 409;
+
+  public static final int SC_UNSUPPORTED_MEDIA_TYPE = 415;
 
   public static final int SC_INTERNAL_SERVER_ERROR = 500;
 

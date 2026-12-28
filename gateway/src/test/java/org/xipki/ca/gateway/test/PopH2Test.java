@@ -7,40 +7,47 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.crmf.DhSigStatic;
+import org.xipki.asn1.x509.Attribute;
+import org.xipki.asn1.x509.X509CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequestInfo;
 import org.xipki.asn1.x500.X500Name;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.ca.gateway.GatewayConf;
 import org.xipki.ca.gateway.GatewayUtil;
+import org.xipki.ca.gateway.KemChallengeStore;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.PopControl;
+import org.xipki.ca.gateway.rest.RestResponder;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.crypto.core.KemEncapKey;
-import org.xipki.crypto.core.KemUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.pkix.SecurityFactory;
+import org.xipki.pkix.auth.SimpleRequestorAuthenticator;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.pkcs12.X509P12XdhMacSignerBuilder;
+import org.xipki.pkix.pkcs12.P12XdhMacSignerBuilder;
 import org.xipki.pkix.sign.ConcurrentSigner;
-import org.xipki.pkix.sign.KemHmacSigner;
 import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.audit.AuditEvent;
 import org.xipki.util.http.HttpResponse;
 
-import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
-import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 /**
- * Proof of possession of keys that cannot sign: DH-based POP (X25519, the MAC key agreed with
- * the static DH key of the gateway) and KEM-based POP (ML-KEM-768, the MAC key encapsulated by
- * the gateway with its KEM master key). The gateway selects its key ({@link PopControl}) and
+ * Proof of possession of keys that cannot sign with the DH-based POP (X25519, the MAC key agreed
+ * with the static DH key of the gateway). The gateway selects its key ({@link PopControl}) and
  * verifies the CSR ({@link GatewayUtil#verifyCsr}); enrollment via REST including the
- * endpoints {@code dh-pop-certs} and {@code kem-encapkey}.
+ * endpoint {@code dh-pop-certs}. The KEM-based POP (kemc) is tested in the Kemc tests.
  *
  * @author Lijun Liao (xipki)
  */
@@ -73,13 +80,27 @@ public class PopH2Test {
         null, null);
     Assert.assertEquals(200, resp.statusCode());
     X509Cert cert = X509Util.parseCerts(resp.body()).get(0);
-    Assert.assertEquals(env.dhPopCert(), cert);
+    Assert.assertEquals(env.dhPopCert().x509(), cert);
+  }
+
+  @Test
+  public void dhPopCertsWithoutDhKeyAtTheGateway() throws Exception {
+    PopControl noKeys = new PopControl(new GatewayConf.PopControlConf(null, null), null);
+    GatewayConf.CaProfilesControl caProfiles = new GatewayConf.CaProfilesControl(List.of(
+        new GatewayConf.CaProfileConf("default", GatewayTestEnv.CA, GatewayTestEnv.PROFILE)));
+    RestResponder responder = new RestResponder(CertFormat.X509, env.sdk(), securityFactory,
+        new SimpleRequestorAuthenticator(), noKeys,
+        caProfiles, null, new KemPopHandler(new KemChallengeStore(Duration.ofMinutes(5),
+            Duration.ofMinutes(1), 10, Clock.systemUTC(), false)));
+    HttpResponse resp = responder.service("/dh-pop-certs", null, new TestHttpRequest("GET"),
+        new AuditEvent("test"));
+    Assert.assertEquals(404, resp.statusCode());
   }
 
   @Test
   public void enrollWithDhPop() throws Exception {
     KeyPair kp = KeyUtil.generateKeyPair(KeySpec.X25519);
-    CertificationRequest csr = dhCsr("CN=dhpop.example.org,O=myorg,C=DE", kp, env.dhPopCert());
+    X509CertificationRequest csr = dhCsr("CN=dhpop.example.org,O=myorg,C=DE", kp, env.dhPopCert());
     Assert.assertTrue(GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
 
     X509Cert cert = enroll(csr);
@@ -93,101 +114,75 @@ public class PopH2Test {
     KeyPair otherDh = KeyUtil.generateKeyPair(KeySpec.X25519);
     KeyPair issuer = KeyUtil.generateKeyPair(KeySpec.ED25519);
     Instant now = Instant.now();
-    X509Cert otherCert = new X509Cert(new org.xipki.asn1.x509.Certificate.V3CertBuilder(
-        new X500Name("CN=other DH POP issuer"), BigInteger.TEN, now,
+    X509Cert otherCert = new X509Cert(new X509Certificate.V3CertBuilder(
+        BigInteger.TEN, now,
         now.plus(1, ChronoUnit.DAYS), new X500Name("CN=other DH"),
         SubjectPublicKeyInfo.fromPublicKey(otherDh.getPublic()))
         .build(KeyUtil.getSigner(issuer.getPrivate(), issuer.getPublic()).contentSigner()));
 
-    CertificationRequest csr = dhCsr("CN=dhpop-unknown.example.org,O=myorg,C=DE",
-        KeyUtil.generateKeyPair(KeySpec.X25519), otherCert);
+    X509CertificationRequest csr = dhCsr("CN=dhpop-unknown.example.org,O=myorg,C=DE",
+        KeyUtil.generateKeyPair(KeySpec.X25519), CertVariant.ofX509(otherCert));
     Assert.assertFalse(GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
     assertNotEnrolled(csr);
   }
 
   @Test
   public void dhPopWithoutDhKeyAtTheGateway() throws Exception {
-    CertificationRequest csr = dhCsr("CN=dhpop-nokey.example.org,O=myorg,C=DE",
+    X509CertificationRequest csr = dhCsr("CN=dhpop-nokey.example.org,O=myorg,C=DE",
         KeyUtil.generateKeyPair(KeySpec.X25519), env.dhPopCert());
-    PopControl noKeys = new PopControl(new GatewayConf.PopControlConf(null, null, null), null);
+    PopControl noKeys = new PopControl(new GatewayConf.PopControlConf(null, null), null);
     Assert.assertFalse(GatewayUtil.verifyCsr(csr, securityFactory, noKeys));
   }
 
-  // ---------------------------------------------------------------- KEM
-
+  /** The DH-based POP with a subject key that is no X25519 key is a bad request, no error. */
   @Test
-  public void enrollWithKemPop() throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(KeySpec.MLKEM768);
-    KemEncapKey encapKey = kemEncapKey(kp);
-    CertificationRequest csr = kemCsr("CN=kempop.example.org,O=myorg,C=DE", kp, encapKey,
-        encapKey.id());
-    Assert.assertTrue(GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
-
-    X509Cert cert = enroll(csr);
-    Assert.assertEquals(SubjectPublicKeyInfo.fromPublicKey(kp.getPublic()),
-        cert.subjectPublicKeyInfo());
+  public void dhPopWithUnsuitableSubjectKeyIsRejected() throws Exception {
+    X509CertificationRequest csr = dhCsr("CN=dhpop-badkey.example.org,O=myorg,C=DE",
+        KeyUtil.generateKeyPair(KeySpec.X25519), env.dhPopCert());
+    for (KeySpec keySpec : new KeySpec[] {KeySpec.RSA2048, KeySpec.MLDSA44, KeySpec.P256}) {
+      X509CertificationRequestInfo info = new X509CertificationRequestInfo(csr.getSubject(),
+          SubjectPublicKeyInfo.fromPublicKey(KeyUtil.generateKeyPair(keySpec).getPublic()),
+          new Attribute.Set0());
+      assertBadPop(keySpec.name(), new X509CertificationRequest(info,
+          csr.getSignatureAlgorithm(), csr.getSignature()));
+    }
   }
 
+  /** The issuer and serial number of the static DH key are optional in DhSigStatic. */
   @Test
-  public void kemPopWithWrongMacKeyIsRejected() throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(KeySpec.MLKEM768);
-    KemEncapKey encapKey = kemEncapKey(kp);
-    // a MAC key other than the encapsulated one (e.g. a client without the private key)
-    byte[] wrongMacKey = new byte[32];
-    new SecureRandom().nextBytes(wrongMacKey);
-    CertificationRequest csr = new CertificationRequest.CsrBuilder(
-        new X500Name("CN=kempop-wrong.example.org,O=myorg,C=DE"),
-        SubjectPublicKeyInfo.fromPublicKey(kp.getPublic()))
-        .build(new KemHmacSigner(encapKey.id(),
-            new SecretKeySpec(wrongMacKey, "HMAC-SHA256")).contentSigner());
-    Assert.assertFalse(GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
-    assertNotEnrolled(csr);
-  }
-
-  @Test
-  public void kemPopWithUnknownMasterKeyIdIsRejected() throws Exception {
-    KeyPair kp = KeyUtil.generateKeyPair(KeySpec.MLKEM768);
-    KemEncapKey encapKey = kemEncapKey(kp);
-    CertificationRequest csr = kemCsr("CN=kempop-unknown.example.org,O=myorg,C=DE", kp,
-        encapKey, "unknown-master-key");
-    Assert.assertFalse(GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
+  public void dhPopWithoutIssuerAndSerialNumberIsRejected() throws Exception {
+    X509CertificationRequest csr = dhCsr("CN=dhpop-noisn.example.org,O=myorg,C=DE",
+        KeyUtil.generateKeyPair(KeySpec.X25519), env.dhPopCert());
+    byte[] hashValue = DhSigStatic.fromEncoded(csr.signature()).hashValue();
+    assertBadPop("no issuer and serial number", new X509CertificationRequest(
+        csr.getCertificationRequestInfo(), csr.getSignatureAlgorithm(),
+        new DhSigStatic(hashValue).getEncoded()));
   }
 
   // ---------------------------------------------------------------- helpers
 
+  private static void assertBadPop(String desc, X509CertificationRequest csr) throws Exception {
+    Assert.assertFalse(desc, GatewayUtil.verifyCsr(csr, securityFactory, env.popControl()));
+    HttpResponse resp = service("POST", "/" + GatewayTestEnv.PROFILE_KEX + "/enroll-cert",
+        CT_PKCS10, csr.getEncoded());
+    Assert.assertEquals(desc, 400, resp.statusCode());
+  }
+
   /** CSR with DH-based POP: MAC with the key agreed with the given static DH key. */
-  private static CertificationRequest dhCsr(String subject, KeyPair kp, X509Cert dhCert)
+  private static X509CertificationRequest dhCsr(String subject, KeyPair kp, CertVariant dhCert)
       throws Exception {
-    ConcurrentSigner signer = new X509P12XdhMacSignerBuilder(dhCert, kp.getPrivate(),
+    ConcurrentSigner signer = new P12XdhMacSignerBuilder(dhCert, kp.getPrivate(),
         kp.getPublic()).createSigner(1);
     Signer signer0 = signer.borrowSigner();
     try {
-      return new CertificationRequest.CsrBuilder(new X500Name(subject),
+      return new X509CertificationRequest.CsrBuilder(new X500Name(subject),
           SubjectPublicKeyInfo.fromPublicKey(kp.getPublic())).build(signer0.contentSigner());
     } finally {
       signer.requiteSigner(signer0);
     }
   }
 
-  /** CSR with KEM-based POP: MAC with the key decapsulated from the KEM encap key. */
-  private static CertificationRequest kemCsr(String subject, KeyPair kp, KemEncapKey encapKey,
-                                             String id) throws Exception {
-    byte[] macKey = KemUtil.mlkemDecryptSecret(kp.getPrivate(), encapKey.encapulation());
-    return new CertificationRequest.CsrBuilder(new X500Name(subject),
-        SubjectPublicKeyInfo.fromPublicKey(kp.getPublic()))
-        .build(new KemHmacSigner(id, new SecretKeySpec(macKey, "HMAC-SHA256")).contentSigner());
-  }
-
-  /** The KEM encap key for the public key, from the gateway (REST kem-encapkey). */
-  private static KemEncapKey kemEncapKey(KeyPair kp) throws Exception {
-    HttpResponse resp = service("POST", "/" + GatewayTestEnv.PROFILE_KEX + "/kem-encapkey",
-        "application/octet-stream",
-        SubjectPublicKeyInfo.fromPublicKey(kp.getPublic()).getEncoded());
-    Assert.assertEquals(200, resp.statusCode());
-    return KemEncapKey.decode(resp.body());
-  }
-
-  private static X509Cert enroll(CertificationRequest csr) throws Exception {
+  private static X509Cert enroll(X509CertificationRequest csr) throws Exception {
     HttpResponse resp = service("POST", "/" + GatewayTestEnv.PROFILE_KEX + "/enroll-cert",
         CT_PKCS10, csr.getEncoded());
     Assert.assertEquals(new String(resp.body() == null ? new byte[0] : resp.body(),
@@ -195,7 +190,7 @@ public class PopH2Test {
     return X509Util.parseCert(resp.body());
   }
 
-  private static void assertNotEnrolled(CertificationRequest csr) throws Exception {
+  private static void assertNotEnrolled(X509CertificationRequest csr) throws Exception {
     HttpResponse resp = service("POST", "/" + GatewayTestEnv.PROFILE_KEX + "/enroll-cert",
         CT_PKCS10, csr.getEncoded());
     Assert.assertNotEquals(200, resp.statusCode());

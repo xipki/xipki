@@ -7,8 +7,8 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.RSAESOAEPParams;
-import org.xipki.codec.x509.id.AlgorithmOIDs;
-import org.xipki.codec.x509.id.PkcsOIDs;
+import org.xipki.asn1.x509.id.AlgorithmOIDs;
+import org.xipki.asn1.x509.id.PkcsOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.crypto.core.KeySpec;
@@ -53,7 +53,7 @@ public class CmsTest {
     }
 
     PrivateKey privateKey = KeyInfoUtil.getPrivateKey(keyStore.getKey("main"));
-    X509Cert x509Cert = new X509Cert(keyStore.getCertificate("main"));
+    X509Cert x509Cert = new X509Cert(keyStore.getX509Certificate("main"));
 
     CmsEnvelopedData.Builder builder = new CmsEnvelopedData.Builder();
     if (privateKey instanceof RSAPrivateKey) {

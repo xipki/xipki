@@ -3,17 +3,16 @@
 
 package org.xipki.ca.gateway;
 
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.crypto.core.EcCurveEnum;
 import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.crypto.core.SecretKeyWithAlias;
 import org.xipki.crypto.core.XiSecurityException;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.sign.AlgorithmValidator;
@@ -22,7 +21,6 @@ import org.xipki.util.conf.KeystoreConf;
 import org.xipki.util.password.PasswordResolverException;
 import org.xipki.util.password.Passwords;
 
-import javax.crypto.SecretKey;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,17 +28,10 @@ import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
-import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
-import java.security.UnrecoverableKeyException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Enumeration;
-import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -52,13 +43,12 @@ public class PopControl {
 
   private final AlgorithmValidator popAlgoValidator;
 
-  private final List<DHSigStaticKeyCertPair.X509> dhKeyAndCerts = new ArrayList<>(1);
+  /** DH keys and certificates, X.509 and C509. */
+  private final List<DHSigStaticKeyCertPair> dhKeyAndCerts = new ArrayList<>(1);
 
-  private final X509Cert[] dhCerts;
+  private final List<X509Cert> dhCerts = new ArrayList<>(1);
 
-  private final Map<String, SecretKeyWithAlias> kemMasterSecretKeys = new HashMap<>(1);
-
-  private SecretKeyWithAlias defaultKemMasterSecretKeys;
+  private final List<C509Cert> c509DhCerts = new ArrayList<>(1);
 
   private final String basedir;
 
@@ -84,9 +74,7 @@ public class PopControl {
     }
 
     // Diffie-Hellman based POP
-    if (conf.dh() == null) {
-      dhCerts = null;
-    } else {
+    if (conf.dh() != null) {
       try {
         LoadedKeyStore res = loadKeyStore(conf.dh());
         Pkcs12KeyStore ks = res.pkcs12KeyStore;
@@ -96,7 +84,6 @@ public class PopControl {
         }
 
         Set<String> aliases = ks.aliases();
-        List<X509Cert> certs = new LinkedList<>();
         for (String alias : aliases) {
           if (!ks.isKeyEntry(alias)) {
             continue;
@@ -111,57 +98,21 @@ public class PopControl {
             continue;
           }
 
-          Certificate rawCert = ks.getCertificate(alias);
-          if (rawCert == null) {
-            continue;
+          CertVariant cert = ks.getCertificate(alias);
+          if (cert != null) {
+            dhKeyAndCerts.add(new DHSigStaticKeyCertPair(key, cert));
+            if (cert.hasX509()) {
+              dhCerts.add(cert.x509());
+            } else {
+              c509DhCerts.add(cert.c509());
+            }
           }
-
-          X509Cert cert = new X509Cert(rawCert);
-          dhKeyAndCerts.add(new DHSigStaticKeyCertPair.X509(key, cert));
-          certs.add(cert);
         }
-
-        this.dhCerts = certs.toArray(new X509Cert[0]);
-      } catch (GeneralSecurityException | CodecException ex) {
+      } catch (GeneralSecurityException ex) {
         throw new InvalidConfException("invalid dhStatic pop configuration", ex);
       }
     }
 
-    if (conf.kem() == null) {
-      return;
-    }
-
-    try {
-      LoadedKeyStore res = loadKeyStore(conf.kem());
-      char[] password = res.password;
-      KeyStore ks = res.keyStore;
-      if (ks == null) {
-        throw new InvalidConfException(
-            "invalid kem keystore configuration: invalid keystore type " + conf.kem().type());
-      }
-
-      Enumeration<String> aliases = ks.aliases();
-      while (aliases.hasMoreElements()) {
-        String alias = aliases.nextElement();
-        if (!ks.isKeyEntry(alias)) {
-          continue;
-        }
-
-        Key key = ks.getKey(alias, password);
-        if (key instanceof SecretKey) {
-          // we consider only Secret key
-          this.kemMasterSecretKeys.put(alias, new SecretKeyWithAlias(alias, (SecretKey) key));
-        }
-      }
-
-      if (!this.kemMasterSecretKeys.isEmpty()) {
-        String alias = this.kemMasterSecretKeys.keySet().iterator().next();
-        this.defaultKemMasterSecretKeys = this.kemMasterSecretKeys.get(alias);
-      }
-    } catch (InvalidConfException | KeyStoreException | NoSuchAlgorithmException
-            | UnrecoverableKeyException ex) {
-      throw new InvalidConfException("invalid KEM pop configuration", ex);
-    }
   } // constructor
 
   private LoadedKeyStore loadKeyStore(KeystoreConf conf) throws InvalidConfException {
@@ -201,16 +152,23 @@ public class PopControl {
   }
 
   public X509Cert[] dhCertificates() {
-    return (dhCerts == null || dhCerts.length == 0) ? null : Arrays.copyOf(dhCerts, dhCerts.length);
+    return dhCerts.isEmpty() ? null : dhCerts.toArray(new X509Cert[0]);
   }
 
-  public DHSigStaticKeyCertPair.X509 getDhKeyCertPair(
-      X500Name issuer, BigInteger serial, String keyAlgorithm) {
-    if (dhKeyAndCerts.isEmpty()) {
-      return null;
-    }
+  public C509Cert[] c509DhCertificates() {
+    return c509DhCerts.isEmpty() ? null : c509DhCerts.toArray(new C509Cert[0]);
+  }
 
-    for (DHSigStaticKeyCertPair.X509 m : dhKeyAndCerts) {
+  /**
+   * Returns the DH key and certificate.
+   * @param issuer issuer of the certificate. Its format (X.509 or C509) is that of the certificate.
+   * @param serial serial number of the certificate.
+   * @param keyAlgorithm key algorithm, e.g. X25519.
+   * @return the matching DH key and certificate, or {@code null} if none matches.
+   */
+  public DHSigStaticKeyCertPair getDhKeyCertPair(
+      NameVariant issuer, BigInteger serial, String keyAlgorithm) {
+    for (DHSigStaticKeyCertPair m : dhKeyAndCerts) {
       if (m.issuer().equals(issuer) && m.serialNumber().equals(serial)
           && KeyInfoUtil.getCurve(m.privateKey()) == EcCurveEnum.ofAlias(keyAlgorithm)) {
         return m;
@@ -218,15 +176,7 @@ public class PopControl {
     }
 
     return null;
-  } // method getKeyCertPair
-
-  public SecretKeyWithAlias kemMasterKey(String id) {
-    return kemMasterSecretKeys.get(id);
-  }
-
-  public SecretKeyWithAlias defaultKemMasterKey() {
-    return defaultKemMasterSecretKeys;
-  }
+  } // method getDhKeyCertPair
 
   public AlgorithmValidator popAlgoValidator() {
     return popAlgoValidator;

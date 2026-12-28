@@ -3,12 +3,11 @@
 
 package org.xipki.shell.pki.client;
 
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.KeyInfoUtil;
-import org.xipki.pkix.cert.C509Crl;
 import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cert.X509Crl;
@@ -19,6 +18,7 @@ import org.xipki.scep.client.CaIdentifier;
 import org.xipki.scep.client.EnrolmentResponse;
 import org.xipki.scep.client.ScepClient;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.security.XiShellBaseCommand;
 import org.xipki.shell.xi.Completers;
@@ -70,6 +70,7 @@ public class ScepCommands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 keystore file")
+    @Sensitive
     private String passwordHint;
 
     protected ScepClient getScepClient() throws Exception {
@@ -121,7 +122,7 @@ public class ScepCommands {
       }
 
       PrivateKey identityKey = KeyInfoUtil.getPrivateKey(ks.getKey(keyname));
-      X509Cert identityCert = new X509Cert(ks.getCertificate(keyname));
+      X509Cert identityCert = new X509Cert(ks.getX509Certificate(keyname));
       return new Identity(identityKey, identityCert);
     }
   }
@@ -146,7 +147,7 @@ public class ScepCommands {
     public void run() {
       resetIdentity(); // the shell reuses command objects
       try {
-        CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
+        X509CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
         ScepClient client = getScepClient();
         X509Cert caCert = client.authorityCertStore().caCert();
         X500Name caSubject = caCert.subject();
@@ -197,7 +198,7 @@ public class ScepCommands {
       resetIdentity(); // the shell reuses command objects
       try {
         ScepClient client = getScepClient();
-        CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
+        X509CertificationRequest csr = X509Util.parseCsr(new File(csrFile));
         EnrolmentResponse resp;
 
         PrivateKey key0 = getIdentityKey();
@@ -322,7 +323,7 @@ public class ScepCommands {
       resetIdentity(); // the shell reuses command objects
       try {
         X509Cert cert = X509Util.parseCert(new File(certFile));
-        CertificateList crl = getScepClient().scepGetCrl(
+        X509CertificateList crl = getScepClient().scepGetCrl(
             getIdentityKey(), getIdentityCert(), cert.issuer(), cert.serialNumber());
         if (crl == null) {
           throw new IOException("received no CRL from server");

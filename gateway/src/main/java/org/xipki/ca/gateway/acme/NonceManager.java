@@ -1,7 +1,7 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,8 +55,19 @@ public class NonceManager {
    *                {@code .nonces}. If {@code null}, the working directory is used.
    */
   public NonceManager(int nonceNumBytes, String basedir) {
+    this(nonceNumBytes, basedir, ".nonces");
+  }
+
+  /**
+   * Constructor.
+   * @param nonceNumBytes number of bytes of a nonce.
+   * @param basedir the base directory of the file. If {@code null}, the working directory is used.
+   * @param fileName name of the file in which the unused nonces are saved. Two managers must not
+   *                 use the same file: each one overwrites it.
+   */
+  public NonceManager(int nonceNumBytes, String basedir, String fileName) {
     this.nonceNumBytes = nonceNumBytes;
-    this.nonceFile = IoUtil.resolvePath(basedir, ".nonces");
+    this.nonceFile = IoUtil.resolvePath(basedir, fileName);
     // read saved nonces (which are still valid) from file.
     File nonceFile = new File(this.nonceFile);
     if (!nonceFile.exists()) {
@@ -64,7 +75,7 @@ public class NonceManager {
     }
 
     long now = Clock.systemUTC().millis();
-    long maxNotAftter = now + 10000; // + 10 seconds
+    long maxNotAfter = now + 10000; // + 10 seconds
 
     int sum = 0;
     try (BufferedReader reader = new BufferedReader(new FileReader(nonceFile))) {
@@ -72,16 +83,16 @@ public class NonceManager {
       while ((line = reader.readLine()) != null) {
         StringTokenizer tokenizer = new StringTokenizer(line, ":");
         if (tokenizer.countTokens() != 2) {
-          LOG.warn("ignored invalid line in .nonces");
+          LOG.warn("ignored invalid line in {}", fileName);
           continue;
         }
 
         String nonce = tokenizer.nextToken();
         long notAfter;
         try {
-          notAfter = Math.min(maxNotAftter, Long.parseLong(tokenizer.nextToken(), 16));
+          notAfter = Math.min(maxNotAfter, Long.parseLong(tokenizer.nextToken(), 16));
         } catch (NumberFormatException ex) {
-          LOG.warn("ignored invalid line in .nonces");
+          LOG.warn("ignored invalid line in {}", fileName);
           continue;
         }
 
@@ -108,14 +119,15 @@ public class NonceManager {
   public String newNonce() {
     if (noncePool.size() > 9999) { // more than 9999 nonces in the memory.
       long now = Clock.systemUTC().millis();
-      if (now > lastCleanUp.get() + 10000) { // 10 seconds
+      long last = lastCleanUp.get();
+      // at most once per 10 seconds, and only by one thread
+      if (now > last + 10000 && lastCleanUp.compareAndSet(last, now)) {
         for (Map.Entry<String, Long> entry : noncePool.entrySet()) {
           if (entry.getValue() < now) {
             noncePool.remove(entry.getKey());
           }
         }
       }
-      lastCleanUp.set(now);
     }
 
     byte[] nonce = new byte[nonceNumBytes];

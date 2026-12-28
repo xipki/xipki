@@ -1,25 +1,29 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.acme;
+package org.xipki.ca.gateway.acme;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.acme.type.AuthzStatus;
-import org.xipki.acme.type.ChallengeStatus;
-import org.xipki.acme.type.OrderStatus;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.Base64;
-import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
+import org.xipki.pkix.acme.AuthzStatus;
+import org.xipki.pkix.acme.ChallengeStatus;
+import org.xipki.pkix.acme.OrderStatus;
 import org.xipki.util.misc.LogUtil;
 import org.xipki.util.misc.LruCache;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -123,6 +127,11 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
           } catch (InterruptedException e) {
           }
 
+          if (stopMe) {
+            // close() has written the data and closed the database
+            break;
+          }
+
           writeToDb();
         } catch (Throwable t) {
           LogUtil.error(LOG, t, "unexpected error");
@@ -169,7 +178,7 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   private final int syncDbSeconds;
 
-  private boolean stopMe;
+  private volatile boolean stopMe;
 
   public AcmeRepo(AcmeDataSource dataSource, int cacheSize, int syncDbSeconds) {
     this.accountCache  = new AccountLruCache(Args.min(cacheSize, "cacheSize", 1));
@@ -208,6 +217,32 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     LOG.info("added account {}", account.idText());
   }
 
+  /**
+   * Adds the account if no other account is bound to its key identifier of the external account
+   * binding (one account per key identifier). The check and the addition are atomic within this
+   * repository.
+   *
+   * @param account the new account with {@link AcmeAccount#eabKid()}.
+   * @return false if the key identifier is already bound, the account is not added then.
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public synchronized boolean addAccountWithEabKid(AcmeAccount account)
+      throws AcmeSystemException {
+    String kid = Args.notNull(account.eabKid(), "account.eabKid");
+    for (AcmeAccount cached : accountCache.snapshot().values()) {
+      if (kid.equals(cached.eabKid())) {
+        return false;
+      }
+    }
+
+    if (dataSource.eabKidUsed(kid)) {
+      return false;
+    }
+
+    addAccount(account);
+    return true;
+  }
+
   public byte[] getCsr(long orderId) throws AcmeSystemException {
     AcmeOrder order = orderCache.get(orderId);
     if (order != null && order.csr() != null) {
@@ -215,6 +250,20 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     } else {
       return dataSource.getCsr(orderId);
     }
+  }
+
+  /**
+   * Returns the certificate of the order. An order read from the database does not contain its
+   * certificate, it is read here.
+   *
+   * @param order the order.
+   * @return the certificate, or {@code null} if none has been issued.
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public byte[] getCert(AcmeOrder order) throws AcmeSystemException {
+    byte[] cert = order.cert();
+    return cert != null || order.status() != OrderStatus.valid ? cert
+        : dataSource.getCert(order.id());
   }
 
   public AcmeAccount getAccount(long accountId) throws AcmeSystemException {
@@ -238,9 +287,48 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     }
 
     AcmeAccount account = dataSource.getAccountForJwk(jwk);
-    if (account != null) {
-      accountCache.put(account.id(), account);
+    if (account == null) {
+      return null;
     }
+
+    // The cached account is newer than the database, e.g. after a key change which has not
+    // been written to the database yet: never replace it by the database copy.
+    AcmeAccount cached = accountCache.get(account.id());
+    if (cached != null) {
+      return cached.hasJwk(jwk) ? cached : null;
+    }
+
+    accountCache.put(account.id(), account);
+    return account;
+  }
+
+  /**
+   * Returns the account with the given key thumbprint.
+   *
+   * @param sha256 the base64url-encoded key thumbprint, see {@link AcmeAccount#getJwkSha256()}.
+   * @return the account, null if not found.
+   * @throws AcmeSystemException if a database error occurred.
+   */
+  public AcmeAccount getAccountForKeyThumbprint(String sha256) throws AcmeSystemException {
+    // from cache
+    for (Map.Entry<Long, AcmeAccount> entry : accountCache.snapshot().entrySet()) {
+      if (sha256.equals(entry.getValue().getJwkSha256())) {
+        return entry.getValue();
+      }
+    }
+
+    AcmeAccount account = dataSource.getAccountForKeyThumbprint(sha256);
+    if (account == null) {
+      return null;
+    }
+
+    // see getAccountForJwk
+    AcmeAccount cached = accountCache.get(account.id());
+    if (cached != null) {
+      return sha256.equals(cached.getJwkSha256()) ? cached : null;
+    }
+
+    accountCache.put(account.id(), account);
     return account;
   }
 
@@ -262,7 +350,7 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   public AcmeOrder getOrderForCert(byte[] cert) throws AcmeSystemException {
-    String sha256 = Base64.getUrlNoPaddingEncoder().encodeToString(HashAlgo.SHA256.hash(cert));
+    String sha256 = AcmeUtils.certSha256(cert);
     // do not read CSR and CERT to save bandwidth.
     AcmeOrder order = null;
     for (Map.Entry<Long, AcmeOrder> entry : orderCache.snapshot().entrySet()) {
@@ -312,7 +400,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   public List<Long> getOrderIds(long accountId) throws AcmeSystemException {
-    List<Long> orderIds = new LinkedList<>();
+    // an order may be in the cache and in the database
+    Set<Long> orderIds = new LinkedHashSet<>();
     // from cache
     for (Map.Entry<Long, AcmeOrder> entry : orderCache.snapshot().entrySet()) {
       if (entry.getValue().accountId() == accountId) {
@@ -323,7 +412,61 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     // from database
     List<Long> dbOrderIds = dataSource.getOrderIds(accountId);
     orderIds.addAll(dbOrderIds);
-    return orderIds;
+    return new ArrayList<>(orderIds);
+  }
+
+  /**
+   * RFC 8555, Section 7.6: whether the account holds valid and not expired authorizations for
+   * all DNS names (a wildcard name is covered by the authorization of this wildcard name).
+   *
+   * @param accountId the account.
+   * @param dnsNames the DNS names, e.g. of a certificate.
+   * @return whether all names are authorized.
+   * @throws AcmeSystemException if the orders could not be read.
+   */
+  public boolean holdsAuthorizations(long accountId, Collection<String> dnsNames)
+      throws AcmeSystemException {
+    if (dnsNames == null || dnsNames.isEmpty()) {
+      return false;
+    }
+
+    Set<String> remaining = new HashSet<>();
+    for (String name : dnsNames) {
+      remaining.add(name.toLowerCase(Locale.ROOT));
+    }
+
+    Instant now = Instant.now();
+    for (Long orderId : getOrderIds(accountId)) {
+      AcmeOrder order = getOrder(orderId);
+      if (order == null) {
+        continue;
+      }
+
+      for (AcmeAuthz authz : order.authzs()) {
+        if (authz.expires() != null && !authz.expires().isAfter(now)) {
+          continue;
+        }
+
+        boolean valid = authz.status() == AuthzStatus.valid;
+        if (!valid && authz.status() == AuthzStatus.pending) {
+          // the order status may not have been updated yet.
+          for (AcmeChallenge chall : authz.challenges()) {
+            if (chall.status() == ChallengeStatus.valid) {
+              valid = true;
+              break;
+            }
+          }
+        }
+
+        if (valid) {
+          remaining.remove(authz.identifier().value().toLowerCase(Locale.ROOT));
+          if (remaining.isEmpty()) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   public Iterator<ChallId> getChallengesToValidate() throws AcmeSystemException {
@@ -407,6 +550,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
       writeToDb();
     } catch (Exception e) {
       LogUtil.error(LOG, e, "error closing AcmeRepo.");
+    } finally {
+      dataSource.close();
     }
   }
 

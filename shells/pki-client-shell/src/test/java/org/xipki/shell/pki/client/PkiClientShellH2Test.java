@@ -5,19 +5,20 @@ package org.xipki.shell.pki.client;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.CRLEntry;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.gateway.CaNameSigners;
 import org.xipki.ca.gateway.GatewayConf;
+import org.xipki.ca.gateway.KemChallengeStore;
+import org.xipki.ca.gateway.KemPopHandler;
 import org.xipki.ca.gateway.cmp.CmpControl;
 import org.xipki.ca.gateway.cmp.CmpHttpServlet;
 import org.xipki.ca.gateway.cmp.CmpProtocolConf;
@@ -35,16 +36,17 @@ import org.xipki.codec.json.JsonParser;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.auth.SimpleRequestorAuthenticator;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeyPairWithSubjectPublicKeyInfo;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.pkcs12.X509KeyPairWithSubjectPublicKeyInfo;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.KeyUtil;
@@ -52,7 +54,6 @@ import org.xipki.pkix.util.X509Util;
 import org.xipki.shell.security.SecurityShellMain;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.misc.NameId;
-
 import picocli.CommandLine;
 
 import java.io.ByteArrayInputStream;
@@ -70,6 +71,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -101,9 +104,12 @@ public class PkiClientShellH2Test {
   private static final String SCEP_PROFILE = "tls";
 
   private static final String SETUP_PROFILES =
-      "assemblies/xipki-setup/src/assembly/unfiltered/xipki-mgmt-cli/xipki/ca-setup/certprofile";
+      "assemblies/xipki-setup/src/assembly/unfiltered/x509/" +
+          "xipki-mgmt-cli/xipki/ca-setup/certprofile";
 
   private static final AtomicInteger COUNTER = new AtomicInteger();
+
+  private static KemChallengeStore cmpKemChallenges;
 
   private static GatewayTestEnv env;
 
@@ -179,8 +185,11 @@ public class PkiClientShellH2Test {
             + " \"responsePbmMac\": \"HMAC-SHA256\", \"responsePbmOwf\": \"SHA256\","
             + " \"responsePbmIterationCount\": 10240,"
             + " \"requestPbmMaxIterationCount\": 100000}", false)));
+    cmpKemChallenges = new KemChallengeStore(Duration.ofMinutes(5), Duration.ofMinutes(1), 10,
+        Clock.systemUTC(), false);
     CmpResponder responder = new CmpResponder(cmpControl, env.sdk(), securityFactory,
-        new CaNameSigners(responderSigner, null), authenticator, env.popControl());
+        new CaNameSigners(responderSigner, null), authenticator, env.popControl(),
+        new KemPopHandler(cmpKemChallenges));
     cmpServer = new ServletTestServer("/cmp", new CmpHttpServlet(false, null, responder)::service,
         null);
 
@@ -188,7 +197,7 @@ public class PkiClientShellH2Test {
     Files.writeString(etc.resolve("cmp-client.json"), "{\"sendRequestorCert\": true,"
         + " \"responder\": {\"url\": \"" + cmpServer.url() + "\", \"signature\": {"
         + "\"cert\": {\"binary\": \""
-        + Base64.encodeToString(responderSigner.cert().x509Cert().getEncoded())
+        + Base64.encodeToString(responderSigner.cert().x509().getEncoded())
         + "\"}, \"signatureAlgos\": [\"" + SIG_ALGO + "\"]},"
         + " \"pbmMac\": {\"owfAlgos\": [\"SHA256\"], \"macAlgos\": [\"HMAC-SHA256\"]}}}");
   }
@@ -278,7 +287,7 @@ public class PkiClientShellH2Test {
       try (InputStream in = exchange.getRequestBody()) {
         request = in.readAllBytes();
       }
-      byte[] response = ocspServer.answer(responder, request, false).response();
+      byte[] response = ocspServer.answer(OcspType.X509, responder, request, false).response();
       exchange.getResponseHeaders().set("Content-Type", "application/ocsp-response");
       exchange.sendResponseHeaders(200, response.length);
       try (OutputStream out = exchange.getResponseBody()) {
@@ -300,6 +309,9 @@ public class PkiClientShellH2Test {
     }
     if (cmpServer != null) {
       cmpServer.close();
+    }
+    if (cmpKemChallenges != null) {
+      cmpKemChallenges.close();
     }
     if (scepServer != null) {
       scepServer.close();
@@ -339,6 +351,55 @@ public class PkiClientShellH2Test {
         "--password", PWD, "--subject", subject(), "--profile", PROFILE,
         "--out", file("x.der").toString(), "--signer-keyid", PBM_USER,
         "--signer-password", "wrong");
+  }
+
+  /** KEM and static DH keys: KEM challenge (cmp-kemc), then CRMF with the MAC as POP. */
+  @Test
+  public void cmpKemcEnrollP12AndUpdateP12() throws Exception {
+    for (String keyspec : new String[] {"MLKEM768", "X25519"}) {
+      Path p12 = newKeystore(keyspec);
+      Path out = file("kemc.der");
+      ok(withSigner("cmp-enroll-p12", "--ca", CA, "--p12", p12.toString(), "--password", PWD,
+          "--kem-challenge", kemChallenge(p12).toString(), "--subject", subject(),
+          "--profile", GatewayTestEnv.PROFILE_KEX, "--out", out.toString()));
+      X509Cert cert = X509Util.parseCert(out.toFile());
+      Assert.assertEquals(keyspec, certOf(p12).publicKey(), cert.publicKey());
+
+      // update with a new key, MAC with HMAC-SHA384
+      Path newP12 = newKeystore(keyspec);
+      Path updated = file("kemc-updated.der");
+      ok(withSigner("cmp-update-p12", "--ca", CA, "--oldcert", out.toString(),
+          "--p12", newP12.toString(), "--password", PWD,
+          "--kem-challenge", kemChallenge(newP12).toString(), "--kem-mac", "hmacWithSHA384",
+          "--out", updated.toString()));
+      X509Cert newCert = X509Util.parseCert(updated.toFile());
+      Assert.assertEquals(keyspec, cert.subject(), newCert.subject());
+      Assert.assertEquals(keyspec, certOf(newP12).publicKey(), newCert.publicKey());
+    }
+  }
+
+  /** KEM challenge (cmp-kemc), then p10cr with the CSR of csr-p12 --kem-challenge. */
+  @Test
+  public void cmpKemcCsrEnroll() throws Exception {
+    Path p12 = newKeystore("MLKEM768");
+    Path csr = file("kemc.csr");
+    sec("csr-p12", "--p12", p12.toString(), "--password", PWD,
+        "--kem-challenge", kemChallenge(p12).toString(), "--subject", subject(),
+        "--out", csr.toString());
+
+    Path out = file("kemc-csr.der");
+    ok(withSigner("cmp-csr-enroll", "--ca", CA, "--csr", csr.toString(),
+        "--profile", GatewayTestEnv.PROFILE_KEX, "--out", out.toString()));
+    Assert.assertEquals(certOf(p12).publicKey(), X509Util.parseCert(out.toFile()).publicKey());
+  }
+
+  /** A KEM key cannot sign: without --kem-challenge, there is no POP. */
+  @Test
+  public void cmpEnrollP12WithKemKeyRequiresKemChallenge() throws Exception {
+    Path p12 = newKeystore("MLKEM768");
+    assertFails(null, withSigner("cmp-enroll-p12", "--ca", CA, "--p12", p12.toString(),
+        "--password", PWD, "--subject", subject(), "--profile", GatewayTestEnv.PROFILE_KEX,
+        "--out", file("x.der").toString()));
   }
 
   @Test
@@ -620,6 +681,26 @@ public class PkiClientShellH2Test {
     return new String[] {"--signer-p12", requestorP12.toString(), "--signer-password", PWD};
   }
 
+  /** The arguments followed by those of the signer requestor. */
+  private static String[] withSigner(String... args) {
+    String[] signerArgs = signerP12Args();
+    String[] all = new String[args.length + signerArgs.length];
+    System.arraycopy(args, 0, all, 0, args.length);
+    System.arraycopy(signerArgs, 0, all, args.length, signerArgs.length);
+    return all;
+  }
+
+  /** The KEM challenge for the key of the keystore, via export-pubkey-p12 and cmp-kemc. */
+  private static Path kemChallenge(Path p12) {
+    Path spki = file("kem.spki");
+    sec("export-pubkey-p12", "--p12", p12.toString(), "--password", PWD,
+        "--out", spki.toString());
+    Path challenge = file("kemc.cbor");
+    ok(withSigner("cmp-kemc", "--ca", CA, "--pubkey", spki.toString(),
+        "--profile", GatewayTestEnv.PROFILE_KEX, "--out", challenge.toString()));
+    return challenge;
+  }
+
   private static String[] signerPbmArgs() {
     return new String[] {"--signer-keyid", PBM_USER, "--signer-password", PBM_PASSWORD};
   }
@@ -652,7 +733,7 @@ public class PkiClientShellH2Test {
   }
 
   private static boolean crlContains(Path crlFile, BigInteger serial) throws Exception {
-    CertificateList crl = CertificateList.fromEncoded(Files.readAllBytes(crlFile));
+    X509CertificateList crl = X509CertificateList.fromEncoded(Files.readAllBytes(crlFile));
     List<CRLEntry> entries = crl.getRevokedCertificates();
     if (entries != null) {
       for (CRLEntry entry : entries) {
@@ -680,29 +761,30 @@ public class PkiClientShellH2Test {
 
   /** Issues an RA certificate for the key of the keystore, the keystore is not changed. */
   private static X509Cert issueRaCert(Path p12, String profile) throws Exception {
-    X509KeypairWithCert kp;
+    KeypairWithCert kp;
     try (InputStream in = Files.newInputStream(p12)) {
-      kp = X509KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
-          PWD.toCharArray(), (X509Cert) null);
+      kp = KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
+          PWD.toCharArray(), (CertVariant) null);
     }
-    byte[] csr = new CertificationRequest.CsrBuilder(
+    byte[] csr = new X509CertificationRequest.CsrBuilder(
         new X500Name("CN=" + profile + "-ra,O=myorg,C=DE"),
-        kp.certChain()[0].subjectPublicKeyInfo())
+        kp.certChain()[0].subjectPublicKeyInfo().x509())
         .build(KeyUtil.getSigner(kp.getKey(), kp.publicKey()).contentSigner()).getEncoded();
-    return caManager.generateCertificate(CA, profile, csr, null, null).x509Cert();
+    return caManager.generateCertificate(CA, profile, csr, null, null).x509();
   }
 
   /** PKCS#12 keystore with an RSA key and a self-signed certificate with the subject. */
   private static Path newScepIdentity(String subject) throws Exception {
-    X509KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.RSA2048);
+    KeyPairWithSubjectPublicKeyInfo kp = KeyUtil.generateX509KeyPair2(KeySpec.RSA2048);
     X500Name name = new X500Name(subject);
     Instant now = Instant.now();
-    Certificate cert = new Certificate.V3CertBuilder(name, BigInteger.ONE,
-        now.minusSeconds(60), now.plusSeconds(3600), name, kp.subjectPublicKeyInfo())
+    X509Certificate cert = new X509Certificate.V3CertBuilder(BigInteger.ONE,
+        now.minusSeconds(60), now.plusSeconds(3600), name,
+        kp.subjectPublicKeyInfo().x509())
         .build(KeyUtil.getSigner(kp.keypair().getPrivate(), kp.keypair().getPublic())
             .contentSigner());
     Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore((byte[]) null, PWD.toCharArray());
-    ks.setKeyEntry("main", PrivateKeyInfo.fromEncoded(kp.keypair().getPrivate().getEncoded()),
+    ks.setX509KeyEntry("main", PrivateKeyInfo.fromEncoded(kp.keypair().getPrivate().getEncoded()),
         cert);
     Path p12 = file("identity.p12");
     try (OutputStream out = Files.newOutputStream(p12)) {
@@ -727,8 +809,8 @@ public class PkiClientShellH2Test {
 
   private static X509Cert certOf(Path p12) throws Exception {
     try (InputStream in = Files.newInputStream(p12)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
-          PWD.toCharArray(), (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
+          PWD.toCharArray(), (CertVariant) null).certChain()[0].x509();
     }
   }
 

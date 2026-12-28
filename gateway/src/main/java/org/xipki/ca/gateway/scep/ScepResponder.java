@@ -8,11 +8,11 @@ import org.slf4j.LoggerFactory;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.IssuerAndSerialNumber;
 import org.xipki.asn1.cms.SignedData;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.scep.IssuerAndSubject;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.ca.gateway.GatewayConf;
 import org.xipki.ca.gateway.GatewayUtil;
@@ -23,12 +23,13 @@ import org.xipki.codec.crypto.EmbedCertsMode;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.StringUtil;
-import org.xipki.codec.x509.id.CmsOIDs;
+import org.xipki.asn1.x509.id.CmsOIDs;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.pkix.SecurityFactory;
 import org.xipki.pkix.auth.Requestor;
 import org.xipki.pkix.auth.RequestorAuthenticator;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.cms.CmsAlgorithm;
 import org.xipki.pkix.cms.CmsSignedData;
@@ -360,7 +361,7 @@ public class ScepResponder {
 
       CmsSignedData.Builder cmsSignedDataGen = new CmsSignedData.Builder();
       try {
-        cmsSignedDataGen.addCertificate(Certificate.fromEncoded(cacert));
+        cmsSignedDataGen.addCertificate(X509Certificate.fromEncoded(cacert));
         cmsSignedDataGen.addCertificate(signer.cert().getCert());
         // separate RA certificate for the encryption, selected by the client via keyUsage;
         // without decryptor the signer certificate is also used for the encryption
@@ -485,7 +486,7 @@ public class ScepResponder {
       switch (mt) {
         case PKCSReq:
         case RenewalReq: {
-          CertificationRequest csr;
+          X509CertificationRequest csr;
           try {
             csr = GatewayUtil.parseCsrInRequest(req.messageData().asSequence());
           } catch (CodecException ex) {
@@ -495,12 +496,12 @@ public class ScepResponder {
 
           X500Name reqSubject = csr.getCertificationRequestInfo().getSubject();
           if (LOG.isInfoEnabled()) {
-            LOG.info("tid={}, subject={}", tid, X509Util.x500NameText(reqSubject));
+            LOG.info("tid={}, subject={}", tid, X509Util.nameText(reqSubject));
           }
 
           event.addEventData(CaAuditConstants.NAME_certprofile, certprofileName);
           event.addEventData(CaAuditConstants.NAME_req_subject,
-              "\"" + X509Util.x500NameText(reqSubject) + "\"");
+              "\"" + X509Util.nameText(reqSubject) + "\"");
 
           if (!GatewayUtil.verifyCsr(csr, securityFactory, popControl)) {
             LOG.warn("tid={} POP verification failed", tid);
@@ -603,9 +604,9 @@ public class ScepResponder {
           }
 
           audit(event, CaAuditConstants.NAME_issuer,
-              "\"" + X509Util.x500NameText(is.getIssuer()) + "\"");
+              "\"" + X509Util.nameText(is.getIssuer()) + "\"");
           audit(event, CaAuditConstants.NAME_subject,
-              "\"" + X509Util.x500NameText(is.getSubject()) + "\"");
+              "\"" + X509Util.nameText(is.getSubject()) + "\"");
           PollCertRequest.Entry template = new PollCertRequest.Entry(null,
               new NameType(is.getSubject()));
 
@@ -627,10 +628,10 @@ public class ScepResponder {
 
           BigInteger serial = isn.serialNumber();
           audit(event, CaAuditConstants.NAME_issuer,
-              "\"" + X509Util.x500NameText(isn.getName()) + "\"");
+              "\"" + X509Util.nameText(isn.getIssuer()) + "\"");
 
           audit(event, CaAuditConstants.NAME_serial, LogUtil.formatCsn(serial));
-          signedData = getCert(caName, isn.getName(), serial);
+          signedData = getCert(caName, isn.getIssuer(), serial);
           break;
         }
         case GetCRL: {
@@ -644,10 +645,10 @@ public class ScepResponder {
 
           BigInteger serial = isn.serialNumber();
           audit(event, CaAuditConstants.NAME_issuer,
-              "\"" + X509Util.x500NameText(isn.getName()) + "\"");
+              "\"" + X509Util.nameText(isn.getIssuer()) + "\"");
 
           audit(event, CaAuditConstants.NAME_serial, LogUtil.formatCsn(serial));
-          signedData = getCrl(caName, isn.getName(), serial);
+          signedData = getCrl(caName, isn.getIssuer(), serial);
           break;
         }
         default:
@@ -666,7 +667,8 @@ public class ScepResponder {
 
   private SignedData getCert(String caName, X500Name issuer, BigInteger serialNumber)
       throws FailInfoException, OperationException, SdkErrorResponseException {
-    byte[] encodedCert = Optional.ofNullable(sdk.getCert(caName, issuer, serialNumber))
+    byte[] encodedCert = Optional.ofNullable(
+        sdk.getCert(caName, issuer == null ? null : NameVariant.ofX509(issuer), serialNumber))
         .orElseThrow(() -> FailInfoException.BAD_CERTID);
 
     return buildSignedData(encodedCert, null);
@@ -709,11 +711,11 @@ public class ScepResponder {
   private SignedData buildSignedData(byte[] cert, byte[][] extraCerts) throws OperationException {
     CmsSignedData.Builder cmsSignedDataGen = new CmsSignedData.Builder();
     try {
-      cmsSignedDataGen.addCertificate(Certificate.fromEncoded(cert));
+      cmsSignedDataGen.addCertificate(X509Certificate.fromEncoded(cert));
 
       if (extraCerts != null) {
         for (byte[] c : extraCerts) {
-          cmsSignedDataGen.addCertificate(Certificate.fromEncoded(c));
+          cmsSignedDataGen.addCertificate(X509Certificate.fromEncoded(c));
         }
       }
 
@@ -739,7 +741,7 @@ public class ScepResponder {
 
     try {
       CmsSignedData.Builder cmsSignedDataGen = new CmsSignedData.Builder();
-      cmsSignedDataGen.addCRL(CertificateList.fromEncoded(crl));
+      cmsSignedDataGen.addCRL(X509CertificateList.fromEncoded(crl));
       CmsSignedData signedData = cmsSignedDataGen.build();
       return signedData.getSignedData();
     } catch (PkixException | CodecException ex) {
