@@ -7,7 +7,7 @@ import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.api.CertStatusInfo.UnknownCertBehaviour;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.conf.Validity;
 
 import java.io.Closeable;
@@ -31,10 +31,16 @@ public abstract class OcspStore implements Closeable {
 
   protected UnknownCertBehaviour unknownCertBehaviour = UnknownCertBehaviour.unknown;
 
+  /**
+   * Number of days for the archive cutoff, see {@link #includeArchiveCutoff}.
+   * Only for X.509 OCSP responses.
+   */
   protected int retentionInterval;
 
+  /** Whether to include the extension archive cutoff. Only for X.509 OCSP responses. */
   protected boolean includeArchiveCutoff;
 
+  /** Whether to include the extension CRL ID. Only for X.509 OCSP responses. */
   protected boolean includeCrlId;
 
   protected boolean ignoreExpiredCert;
@@ -65,7 +71,7 @@ public abstract class OcspStore implements Closeable {
    *          Requested issuer
    * @return the certificate of the given issuer.
    */
-  public abstract X509Cert getIssuerCert(RequestIssuer reqIssuer);
+  public abstract CertVariant getIssuerCert(RequestIssuer reqIssuer);
 
   /**
    * Ignores expired CRLs. Only applied to CRL-based datasource.
@@ -253,7 +259,7 @@ public abstract class OcspStore implements Closeable {
     this.updateInterval = updateInterval;
   }
 
-  protected static String overviewString(X509Cert cert) {
+  protected static String overviewString(CertVariant cert) {
     return "subject: " + cert.subjectText() + ", issuer: " +
         cert.issuerText() + ", serialNo: " + cert.serialNumberHex();
   }

@@ -3,7 +3,7 @@
 
 package org.xipki.ocsp.server.type;
 
-import org.xipki.ocsp.api.RequestIssuer;
+import org.xipki.ocsp.api.X509RequestIssuer;
 
 import java.math.BigInteger;
 
@@ -14,7 +14,7 @@ import java.math.BigInteger;
  */
 public class CertID extends ASN1Type {
 
-  private final RequestIssuer issuer;
+  private final X509RequestIssuer issuer;
 
   private final BigInteger serialNumber;
 
@@ -22,7 +22,7 @@ public class CertID extends ASN1Type {
 
   private final int encodedLength;
 
-  public CertID(RequestIssuer issuer, BigInteger serialNumber) {
+  public CertID(X509RequestIssuer issuer, BigInteger serialNumber) {
     this.issuer = issuer;
     this.serialNumber = serialNumber;
 
@@ -30,7 +30,7 @@ public class CertID extends ASN1Type {
     this.encodedLength = getLen(bodyLength);
   }
 
-  public RequestIssuer issuer() {
+  public X509RequestIssuer issuer() {
     return issuer;
   }
 

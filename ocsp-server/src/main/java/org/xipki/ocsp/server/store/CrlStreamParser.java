@@ -21,7 +21,7 @@ import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.core.KeyInfoUtil;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.util.KeyUtil;

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.xipki.codec.Base64;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
@@ -19,9 +20,8 @@ import org.xipki.ocsp.api.RequestIssuer;
 import org.xipki.ocsp.server.IssuerFilter;
 import org.xipki.ocsp.server.OcspServerConf;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
 
@@ -82,14 +82,10 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
               }
 
               int id = rs.getInt("ID");
-              Instant revTime = null;
               String str = rs.getString("REV_INFO");
-              if (str != null) {
-                CertRevocationInfo revInfo = CertRevocationInfo.fromEncoded(str);
-                revTime = revInfo.revocationTime();
-              }
-              SimpleIssuerEntry issuerEntry = new SimpleIssuerEntry(id, revTime);
-              newIssuers.put(id, issuerEntry);
+              CertRevocationInfo revInfo = str == null
+                  ? null : CertRevocationInfo.fromEncoded(str);
+              newIssuers.put(id, new SimpleIssuerEntry(id, revInfo));
             }
 
             // no change in the issuerStore
@@ -118,6 +114,7 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
           }
         } // end if(initialized)
 
+        CertFormat certFormat = getCertFormat(datasource);
         final String sql = "SELECT ID,REV_INFO,CERT FROM CA";
         PreparedStatement ps = preparedStatement(sql);
 
@@ -132,21 +129,15 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
               continue;
             }
 
-            X509Cert cert = X509Util.parseCert(certBytes);
-
-            IssuerEntry caInfoEntry = new IssuerEntry(rs.getInt("ID"), cert);
-            RequestIssuer reqIssuer =
-                new RequestIssuer(HashAlgo.SHA1, caInfoEntry.getEncodedHash(HashAlgo.SHA1));
-            for (IssuerEntry existingIssuer : caInfos) {
-              if (existingIssuer.matchHash(reqIssuer)) {
-                throw new Exception("found at least two issuers with the same subject and key");
-              }
-            }
+            int id = rs.getInt("ID");
+            CertVariant cert = parseIssuerCert(certFormat, id, certBytes);
+            IssuerEntry caInfoEntry = new IssuerEntry(id, cert);
+            checkNoConflict(caInfoEntry, caInfos);
 
             String str = rs.getString("REV_INFO");
             if (str != null) {
               CertRevocationInfo revInfo = CertRevocationInfo.fromEncoded(str);
-              caInfoEntry.setRevocationInfo(revInfo.revocationTime());
+              caInfoEntry.setRevocationInfo(revInfo);
             }
 
             caInfos.add(caInfoEntry);
@@ -270,8 +261,8 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
         if (revoked) {
           Instant invTime = (invalTime == 0 || invalTime == revTime)
               ? null : Instant.ofEpochSecond(invalTime);
-          CertRevocationInfo revInfo = new CertRevocationInfo(reason,
-              Instant.ofEpochSecond(revTime), invTime);
+          CertRevocationInfo revInfo = revocationInfo(reqIssuer,
+              new CertRevocationInfo(reason, Instant.ofEpochSecond(revTime), invTime));
           certStatusInfo = CertStatusInfo.getRevokedCertStatusInfo(revInfo,
               certHashAlgo, certHash, thisUpdate, null, null);
         } else {
@@ -299,7 +290,7 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
         return certStatusInfo;
       }
 
-      CertRevocationInfo caRevInfo = issuer.revocationInfo();
+      CertRevocationInfo caRevInfo = issuer.revocationInfo(reqIssuer);
       CertStatus certStatus = certStatusInfo.certStatus();
       boolean replaced = false;
       if (certStatus == CertStatus.GOOD) {
@@ -371,8 +362,8 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
 
     this.certHashAlgo = HashAlgo.SHA1;
 
-    Set<X509Cert> includeIssuers = null;
-    Set<X509Cert> excludeIssuers = null;
+    Set<CertVariant> includeIssuers = null;
+    Set<CertVariant> excludeIssuers = null;
 
     if (caCerts != null) {
       if (CollectionUtil.isNotEmpty(caCerts.includes())) {
@@ -397,7 +388,7 @@ public class CaDbCertStatusStore extends AbstractDbCertStatusStore {
   }
 
   @Override
-  public X509Cert getIssuerCert(RequestIssuer reqIssuer) {
+  public CertVariant getIssuerCert(RequestIssuer reqIssuer) {
     IssuerEntry issuer = issuerStore.getIssuerForFp(reqIssuer);
     return (issuer == null) ? null : issuer.cert();
   } // method getIssuerCert

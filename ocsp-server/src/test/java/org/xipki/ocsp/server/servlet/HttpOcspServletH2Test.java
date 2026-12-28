@@ -15,7 +15,7 @@ import org.xipki.ca.server.test.CaH2TestEnv;
 import org.xipki.codec.Base64;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.ocsp.server.OcspServer;
-import org.xipki.ocsp.server.test.OcspTestUtil;
+import org.xipki.ocsp.server.x509.OcspTestUtil;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.http.HttpConstants;
@@ -30,7 +30,7 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.cert.X509Certificate;
+import java.security.cert.Certificate;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -175,7 +175,6 @@ public class HttpOcspServletH2Test {
   @Test
   public void postErrors() throws Exception {
     Assert.assertEquals(415, call("POST", "/", "application/octet-stream", request()).status);
-    Assert.assertEquals(415, call("POST", "/", null, request()).status);
     Assert.assertEquals(413,
         call("POST", "/", "application/ocsp-request", new byte[5000]).status);
     // not an OCSP request: an OCSP error response
@@ -220,7 +219,7 @@ public class HttpOcspServletH2Test {
     return resp;
   }
 
-  private static final class Req implements XiHttpRequest {
+  static final class Req implements XiHttpRequest {
 
     private final String method;
 
@@ -288,23 +287,23 @@ public class HttpOcspServletH2Test {
     }
 
     @Override
-    public X509Certificate[] getCertificateChain() {
+    public Certificate[] getCertificateChain() {
       return null;
     }
 
   }
 
-  private static final class Resp implements XiHttpResponse {
+  static final class Resp implements XiHttpResponse {
 
-    private int status = 200;
+    int status = 200;
 
-    private String contentType;
+    String contentType;
 
     private final Map<String, String> headers = new HashMap<>();
 
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-    private byte[] body;
+    byte[] body;
 
     @Override
     public void setStatus(int sc) {

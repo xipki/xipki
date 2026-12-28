@@ -1,16 +1,16 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.server.test;
+package org.xipki.ocsp.server.c509;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.ocsp.OCSPResponse;
-import org.xipki.asn1.ocsp.OCSPResponseStatus;
-import org.xipki.asn1.ocsp.OcspCertStatus;
-import org.xipki.asn1.x509.CRLReason;
+import org.xipki.c509.ocsp.C509CertStatus;
+import org.xipki.c509.ocsp.C509ErrorOCSPResponse;
+import org.xipki.c509.ocsp.C509OCSPResponse;
+import org.xipki.c509.ocsp.C509ResponseStatus;
 import org.xipki.codec.Base64;
 import org.xipki.codec.Hex;
 import org.xipki.codec.util.ConfPairs;
@@ -19,12 +19,14 @@ import org.xipki.crypto.core.KeySpec;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
 import org.xipki.pkix.Securities;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.util.audit.Audits;
 import org.xipki.util.conf.ConfigurableProperties;
@@ -51,7 +53,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The OCSP server with the store type {@code ejbca-db} on an in-memory H2 database with the
+ * The C509 OCSP server with the store type {@code ejbca-db} on an in-memory H2 database with the
  * EJBCA tables {@code CAData} and {@code CertificateData}, created by the unchanged schema script
  * of EJBCA CE (H2 in the mode PostgreSQL) and filled as EJBCA does: the CA data as XML of
  * {@code java.beans.XMLEncoder}, the fingerprints in lower-case hex, the serial numbers in
@@ -87,6 +89,10 @@ public class OcspEjbcaStoreH2Test {
   private static final BigInteger SN_EXPIRED = BigInteger.valueOf(0x1004);
 
   private static final BigInteger SN_NOT_YET_VALID = BigInteger.valueOf(0x1005);
+
+  private static final BigInteger SN_INVALID_BEFORE = BigInteger.valueOf(0x1006);
+
+  private static final BigInteger SN_INVALID_AFTER = BigInteger.valueOf(0x1007);
 
   private static final BigInteger SN_UNKNOWN = BigInteger.valueOf(0x1999);
 
@@ -152,16 +158,7 @@ public class OcspEjbcaStoreH2Test {
     Instant notBefore = now.minus(30, ChronoUnit.DAYS);
     Instant notAfter = now.plus(30, ChronoUnit.DAYS);
     try (Connection conn = datasource.getConnection()) {
-      String schema;
-      try (InputStream in = OcspEjbcaStoreH2Test.class.getResourceAsStream(SCHEMA)) {
-        Assert.assertNotNull(SCHEMA, in);
-        schema = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-      }
-      for (String sql : schema.replaceAll("(?m)^--.*$", "").split(";")) {
-        if (!sql.isBlank()) {
-          exec(conn, sql);
-        }
-      }
+      createTables(conn);
 
       addCa(conn, 1, "ca1", 1, ca1Cert, null);
       addCa(conn, 2, "ca2", 1, ca2Cert, CA_REVOCATION_TIME);
@@ -174,6 +171,10 @@ public class OcspEjbcaStoreH2Test {
           CrlReason.KEY_COMPROMISE, REVOCATION_TIME);
       addCert(conn, ca1Cert, SN_ON_HOLD, notBefore, notAfter,
           CrlReason.CERTIFICATE_HOLD, REVOCATION_TIME);
+      for (BigInteger serial : new BigInteger[]{SN_INVALID_BEFORE, SN_INVALID_AFTER}) {
+        addCert(conn, ca1Cert, serial, notBefore, notAfter,
+            CrlReason.KEY_COMPROMISE, REVOCATION_TIME);
+      }
       addCert(conn, ca1Cert, SN_EXPIRED, notBefore, now.minus(1, ChronoUnit.DAYS), null, null);
       addCert(conn, ca1Cert, SN_NOT_YET_VALID, now.plus(1, ChronoUnit.DAYS), notAfter,
           null, null);
@@ -186,12 +187,7 @@ public class OcspEjbcaStoreH2Test {
     securities = new Securities();
     securities.init(null, workDir.toString());
 
-    server = new OcspServer(workDir.toString());
-    server.setSecurityFactory(securities.securityFactory());
-    server.setConfFile(OcspTestUtil.writeResponderConf(workDir, dbConf,
-        "{\"datasource\": \"ocspdb\", \"type\": \"ejbca-db\", \"conf\": {}}",
-        "unknown", "").toString());
-    server.init(true);
+    server = newServer(dbConf);
     responder = server.getResponder("responder1");
     Assert.assertNotNull("responder1", responder);
   }
@@ -212,55 +208,55 @@ public class OcspEjbcaStoreH2Test {
   @Test
   public void goodCertificate() throws Exception {
     // the serial number is longer than a long: stored in decimal
-    Assert.assertEquals(OcspCertStatus.GOOD, status(ca1Cert, SN_GOOD));
+    Assert.assertEquals(C509CertStatus.Kind.GOOD, status(ca1Cert, SN_GOOD).kind());
   }
 
   @Test
   public void revokedCertificate() throws Exception {
-    OcspCertStatus status = status(ca1Cert, SN_REVOKED);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.keyCompromise, status.getRevoked().getRevocationReason());
-    Assert.assertEquals(REVOCATION_TIME, status.getRevoked().getRevocationTime().getTime());
+    C509CertStatus status = status(ca1Cert, SN_REVOKED);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.KEY_COMPROMISE.code(), status.reason());
+    Assert.assertEquals(REVOCATION_TIME, status.revocationTime());
   }
 
   @Test
   public void certificateOnHold() throws Exception {
-    OcspCertStatus status = status(ca1Cert, SN_ON_HOLD);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.certificateHold, status.getRevoked().getRevocationReason());
-    Assert.assertEquals(REVOCATION_TIME, status.getRevoked().getRevocationTime().getTime());
+    C509CertStatus status = status(ca1Cert, SN_ON_HOLD);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.CERTIFICATE_HOLD.code(), status.reason());
+    Assert.assertEquals(REVOCATION_TIME, status.revocationTime());
   }
 
   @Test
   public void unknownSerialNumber() throws Exception {
-    OcspTestUtil.assertNonIssued(status(ca1Cert, SN_UNKNOWN));
+    assertNotIssued(status(ca1Cert, SN_UNKNOWN));
   }
 
   @Test
   public void serialNumberOfOtherCaIsUnknown() throws Exception {
-    OcspTestUtil.assertNonIssued(status(ca1Cert, SN_OF_REVOKED_CA));
+    assertNotIssued(status(ca1Cert, SN_OF_REVOKED_CA));
   }
 
   @Test
   public void expiredCertificateIsIgnored() throws Exception {
     // ignoreExpiredCert = true
-    OcspTestUtil.assertNonIssued(status(ca1Cert, SN_EXPIRED));
+    assertNotIssued(status(ca1Cert, SN_EXPIRED));
   }
 
   @Test
   public void notYetValidCertificateIsIgnored() throws Exception {
     // ignoreNotYetValidCert = true
-    OcspTestUtil.assertNonIssued(status(ca1Cert, SN_NOT_YET_VALID));
+    assertNotIssued(status(ca1Cert, SN_NOT_YET_VALID));
   }
 
   @Test
   public void revocationOfCaIsInherited() throws Exception {
     // inheritCaRevocation = true
-    OcspCertStatus status = status(ca2Cert, SN_OF_REVOKED_CA);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.cACompromise, status.getRevoked().getRevocationReason());
+    C509CertStatus status = status(ca2Cert, SN_OF_REVOKED_CA);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.CA_COMPROMISE.code(), status.reason());
     Assert.assertEquals(CA_REVOCATION_TIME.truncatedTo(ChronoUnit.SECONDS),
-        status.getRevoked().getRevocationTime().getTime());
+        status.revocationTime());
   }
 
   @Test
@@ -279,9 +275,12 @@ public class OcspEjbcaStoreH2Test {
   @Test
   public void nonX509CaIsUnknownIssuer() throws Exception {
     // unknownIssuerBehaviour = malformedRequest
-    OCSPResponse resp = OCSPResponse.fromEncoded(server.answer(responder,
-        OcspTestUtil.request(OcspTestUtil.certId(ca3Cert, SN_OF_NON_X509_CA)), false).response());
-    Assert.assertEquals(OCSPResponseStatus.MALFORMED_REQUEST, resp.getResponseStatus());
+    C509OCSPResponse resp = C509OCSPResponse.parse(server.answer(OcspType.C509, responder,
+        OcspTestUtil.request(CertVariant.ofX509(ca3Cert), SN_OF_NON_X509_CA, null), false)
+        .response());
+    Assert.assertEquals(C509OCSPResponse.Kind.ERROR, resp.kind());
+    Assert.assertEquals(C509ResponseStatus.malformedRequest,
+        ((C509ErrorOCSPResponse) resp).status());
   }
 
   @Test
@@ -289,22 +288,95 @@ public class OcspEjbcaStoreH2Test {
     Assert.assertTrue(server.healthCheck(responder));
   }
 
+  @Test
+  public void invalidityDate() throws Exception {
+    Instant earlier = REVOCATION_TIME.minus(1, ChronoUnit.DAYS);
+    Instant later = REVOCATION_TIME.plus(1, ChronoUnit.HOURS);
+    try (Connection conn = datasource.getConnection()) {
+      setInvalidityDate(conn, SN_INVALID_BEFORE, earlier);
+      setInvalidityDate(conn, SN_INVALID_AFTER, later);
+    }
+    // the earlier one of invalidity date and revocation date
+    Assert.assertEquals(earlier, status(ca1Cert, SN_INVALID_BEFORE).revocationTime());
+    Assert.assertEquals(REVOCATION_TIME, status(ca1Cert, SN_INVALID_AFTER).revocationTime());
+  }
+
+  /** Old version of EJBCA: CertificateData without the column invalidityDate. */
+  @Test
+  public void withoutColumnInvalidityDate() throws Exception {
+    Path dbConf = writeDbConf("ejbca_" + UUID.randomUUID().toString().replace("-", ""));
+    Instant now = Instant.now();
+    Instant notBefore = now.minus(30, ChronoUnit.DAYS);
+    Instant notAfter = now.plus(30, ChronoUnit.DAYS);
+    try (DataSourceWrapper ds = createDatasource(dbConf); Connection conn = ds.getConnection()) {
+      createTables(conn);
+      exec(conn, "ALTER TABLE CertificateData DROP COLUMN invalidityDate");
+      addCa(conn, 1, "ca1", 1, ca1Cert, null);
+      addCert(conn, ca1Cert, SN_GOOD, notBefore, notAfter, null, null);
+      addCert(conn, ca1Cert, SN_REVOKED, notBefore, notAfter,
+          CrlReason.KEY_COMPROMISE, REVOCATION_TIME);
+    }
+
+    try (OcspServer oldServer = newServer(dbConf)) {
+      Responder resp = oldServer.getResponder("responder1");
+      CertVariant issuer = CertVariant.ofX509(ca1Cert);
+      Assert.assertEquals(C509CertStatus.Kind.GOOD,
+          OcspTestUtil.status(oldServer, resp, issuer, SN_GOOD).kind());
+      Assert.assertEquals(REVOCATION_TIME,
+          OcspTestUtil.status(oldServer, resp, issuer, SN_REVOKED).revocationTime());
+    }
+  }
+
   // ----- helpers -----
+
+  private static void createTables(Connection conn) throws Exception {
+    String schema;
+    try (InputStream in = OcspEjbcaStoreH2Test.class.getResourceAsStream(SCHEMA)) {
+      Assert.assertNotNull(SCHEMA, in);
+      schema = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    }
+    for (String sql : schema.replaceAll("(?m)^--.*$", "").split(";")) {
+      if (!sql.isBlank()) {
+        exec(conn, sql);
+      }
+    }
+  }
+
+  private static OcspServer newServer(Path dbConf) throws Exception {
+    OcspServer ret = new OcspServer(workDir.toString());
+    ret.setSecurityFactory(securities.securityFactory());
+    ret.setConfFile(OcspTestUtil.writeResponderConf(workDir, dbConf,
+        "{\"datasource\": \"ocspdb\", \"type\": \"ejbca-db\", \"conf\": {}}",
+        "notIssued", "").toString());
+    ret.init(true);
+    return ret;
+  }
+
+  private static void setInvalidityDate(Connection conn, BigInteger serial, Instant time)
+      throws Exception {
+    exec(conn, "UPDATE CertificateData SET invalidityDate=" + time.toEpochMilli()
+        + " WHERE serialNumber='" + serial + "'");
+  }
+
+  /** unknownCertBehaviour notIssued: a certificate unknown to the store is not issued. */
+  private static void assertNotIssued(C509CertStatus status) {
+    Assert.assertEquals(C509CertStatus.Kind.NOT_ISSUED, status.kind());
+  }
 
   /** The CA is revoked (cACompromise) at the time the store has read the CA data. */
   private static void assertCaRevokedNow(X509Cert caCert, BigInteger serial) throws Exception {
-    OcspCertStatus status = status(caCert, serial);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.cACompromise, status.getRevoked().getRevocationReason());
-    Instant revTime = status.getRevoked().getRevocationTime().getTime();
+    C509CertStatus status = status(caCert, serial);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.CA_COMPROMISE.code(), status.reason());
+    Instant revTime = status.revocationTime();
     Assert.assertFalse("revocation time " + revTime + " before the start " + initTime,
         revTime.isBefore(initTime));
     Assert.assertFalse("revocation time " + revTime + " in the future",
         revTime.isAfter(Instant.now()));
   }
 
-  private static OcspCertStatus status(X509Cert issuer, BigInteger serial) throws Exception {
-    return OcspTestUtil.status(server, responder, issuer, serial);
+  private static C509CertStatus status(X509Cert issuer, BigInteger serial) throws Exception {
+    return OcspTestUtil.status(server, responder, CertVariant.ofX509(issuer), serial);
   }
 
   /** The SHA-1 fingerprint in lower-case hex, as CertTools.getFingerprintAsString of EJBCA. */
@@ -418,8 +490,8 @@ public class OcspEjbcaStoreH2Test {
     byte[] keystore = KeyUtil.generateX509KeyPair3(KeySpec.P256,
         new KeystoreGenerationParameters(PASSWORD.toCharArray())).keystore();
     try (InputStream in = new ByteArrayInputStream(keystore)) {
-      return X509KeypairWithCert.fromPKCS12Keystore(in, PASSWORD.toCharArray(), null,
-          PASSWORD.toCharArray(), (X509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, PASSWORD.toCharArray(), null,
+          PASSWORD.toCharArray(), (CertVariant) null).certChain()[0].x509();
     }
   }
 

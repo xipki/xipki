@@ -1,36 +1,36 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.server.test;
+package org.xipki.ocsp.server.c509;
 
 import org.junit.Assert;
-import org.xipki.asn1.ocsp.BasicOCSPResponse;
-import org.xipki.asn1.ocsp.CertID;
-import org.xipki.asn1.ocsp.OCSPRequest;
-import org.xipki.asn1.ocsp.OCSPResponse;
-import org.xipki.asn1.ocsp.OCSPResponseStatus;
-import org.xipki.asn1.ocsp.OcspCertStatus;
-import org.xipki.asn1.ocsp.Request;
-import org.xipki.asn1.ocsp.SingleResponse;
-import org.xipki.asn1.ocsp.TBSRequest;
-import org.xipki.asn1.x509.CRLReason;
+import org.xipki.c509.ocsp.C509BasicOCSPResponse;
+import org.xipki.c509.ocsp.C509CertStatus;
+import org.xipki.c509.ocsp.C509OCSPRequestBuilder;
+import org.xipki.c509.ocsp.C509OCSPResponse;
+import org.xipki.c509.ocsp.C509PerIssuerOCSPResponse;
+import org.xipki.c509.ocsp.C509SimpleOCSPResponse;
+import org.xipki.c509.ocsp.C509SingleCertResponse;
 import org.xipki.codec.Base64;
-import org.xipki.codec.asn1.Asn1Integer;
-import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeySpec;
+import org.xipki.datasource.DataSourceFactory;
+import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.util.KeyUtil;
+import org.xipki.util.conf.ConfigurableProperties;
 
+import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Helpers of the OCSP server tests: configuration of a responder with one store, requests and
@@ -44,40 +44,51 @@ public final class OcspTestUtil {
   }
 
   /** The status of the certificate in the response of the responder. */
-  static OcspCertStatus status(OcspServer server, Responder responder, X509Cert issuer,
+  public static C509CertStatus status(OcspServer server, Responder responder, C509Cert issuer,
                                BigInteger serial) throws Exception {
-    OCSPResponse resp = OCSPResponse.fromEncoded(
-        server.answer(responder, request(certId(issuer, serial)), false).response());
-    Assert.assertEquals(OCSPResponseStatus.SUCCESSFUL, resp.getResponseStatus());
-    BasicOCSPResponse basic = resp.getBasicOCSPResponse();
-    List<SingleResponse> responses = new ArrayList<>();
-    for (Object entry : basic.getResponses()) {
-      responses.add((SingleResponse) entry);
+    return status(server, responder, CertVariant.ofC509(issuer), serial);
+  }
+
+  /** The status of the X.509 or C509 certificate in the response of the responder. */
+  public static C509CertStatus status(OcspServer server, Responder responder, CertVariant issuer,
+                               BigInteger serial) throws Exception {
+    Map<BigInteger, C509CertStatus> statuses = statuses(C509OCSPResponse.parse(
+        server.answer(OcspType.C509, responder, request(issuer, serial, null), false).response()));
+    Assert.assertEquals(1, statuses.size());
+    C509CertStatus status = statuses.get(serial);
+    Assert.assertNotNull("status of " + serial, status);
+    return status;
+  }
+
+  /** The statuses of a successful response, by serial number. */
+  static Map<BigInteger, C509CertStatus> statuses(C509OCSPResponse resp) {
+    Map<BigInteger, C509CertStatus> statuses = new LinkedHashMap<>();
+    if (resp.kind() == C509OCSPResponse.Kind.SIMPLE) {
+      C509SingleCertResponse answer = ((C509SimpleOCSPResponse) resp).answer();
+      statuses.put(answer.serialNumber(), answer.status());
+    } else {
+      Assert.assertEquals(C509OCSPResponse.Kind.BASIC, resp.kind());
+      for (C509PerIssuerOCSPResponse perIssuer : ((C509BasicOCSPResponse) resp).responses()) {
+        for (C509SingleCertResponse answer : perIssuer.answers()) {
+          statuses.put(answer.serialNumber(), answer.status());
+        }
+      }
     }
-    Assert.assertEquals(1, responses.size());
-    return responses.get(0).getCertStatus();
+    return statuses;
   }
 
-  /** RFC 6960, section 2.2: non-issued certificates are revoked, certificateHold, time 0. */
-  static void assertNonIssued(OcspCertStatus status) {
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.certificateHold, status.getRevoked().getRevocationReason());
-    Assert.assertEquals(Instant.EPOCH, status.getRevoked().getRevocationTime().getTime());
+  /** Unsigned request for one certificate, with the given nonce or without nonce. */
+  public static byte[] request(C509Cert issuer, BigInteger serial, byte[] nonce) throws Exception {
+    return request(CertVariant.ofC509(issuer), serial, nonce);
   }
 
-  public static byte[] request(CertID certId) throws Exception {
-    TBSRequest tbs = new TBSRequest(null,
-        new Request.Seq0(List.of(new Request(certId, null))), null);
-    return new OCSPRequest(tbs, null).getEncoded();
-  }
-
-  public static CertID certId(X509Cert issuer, BigInteger serial) {
-    HashAlgo hashAlgo = HashAlgo.SHA1;
-    Asn1OctetString nameHash = new Asn1OctetString(hashAlgo.hash(issuer.subject().getEncoded()));
-    Asn1OctetString keyHash = new Asn1OctetString(hashAlgo.hash(
-        issuer.getCert().getTBSCertificate().getSubjectPublicKeyInfo().subjectPublicKey()));
-    return new CertID(hashAlgo.algorithmIdentifier(), nameHash, keyHash,
-        new Asn1Integer(serial));
+  /** Unsigned request for one X.509 or C509 certificate. */
+  public static byte[] request(CertVariant issuer, BigInteger serial, byte[] nonce)
+      throws Exception {
+    C509OCSPRequestBuilder builder = new C509OCSPRequestBuilder(
+        HashAlgo.SHA256.c509AlgId(), 16, nonce);
+    builder.forIssuer(issuer.getEncoded(), null).query(serial);
+    return builder.buildUnsigned().getEncoded();
   }
 
   /**
@@ -89,12 +100,12 @@ public final class OcspTestUtil {
    * @param source the JSON of the source of the store, e.g.
    *        {@code {"datasource": "ocspdb", "type": "xipki-db", "conf": {}}}.
    * @param unknownCertBehaviour the status of certificates unknown to the store
-   *        ({@code unknown}, {@code good}, ...).
+   *        ({@code notIssued}, {@code good}, ...).
    * @param extra additional members of the top-level JSON object, with leading comma, or "".
    */
   public static Path writeResponderConf(Path dir, Path dbConf, String source,
                                  String unknownCertBehaviour, String extra) throws Exception {
-    byte[] signerKeystore = KeyUtil.generateX509KeyPair3(KeySpec.P256,
+    byte[] signerKeystore = KeyUtil.generateC509KeyPair3(KeySpec.P256,
         new KeystoreGenerationParameters("CHANGEIT".toCharArray())).keystore();
     return writeResponderConf(dir, dbConf, source, unknownCertBehaviour, extra,
         "\"type\": \"pkcs12\",\n"
@@ -124,27 +135,20 @@ public final class OcspTestUtil {
         + "    \"nonce\": {\"maxLen\": 32, \"minLen\": 4, \"occurrence\": \"optional\"},\n"
         + "    \"signatureRequired\": false,\n"
         + "    \"supportsHttpGet\": true,\n"
-        + "    \"validateSignature\": false,\n"
-        + "    \"versions\": [\"v1\"]\n"
+        + "    \"validateSignature\": false\n"
         + "  }],\n"
         + "  \"responders\": [{\n"
         + "    \"name\": \"responder1\",\n"
         + "    \"inheritCaRevocation\": true,\n"
-        + "    \"mode\": \"RFC6960\",\n"
+        + "    \"mode\": \"RFC2560\",\n"
         + "    \"request\": \"request1\",\n"
         + "    \"response\": \"response1\",\n"
         + "    \"servletPaths\": [\"/\"],\n"
         + "    \"signer\": \"signer1\",\n"
         + "    \"stores\": [\"store1\"]\n"
         + "  }],\n"
-        + "  \"responseOptions\": [{\n"
-        + "    \"name\": \"response1\",\n"
-        + "    \"embedCertsMode\": \"CERT\",\n"
-        + "    \"includeCerthash\": false,\n"
-        + "    \"includeInvalidityDate\": false,\n"
-        + "    \"includeRevReason\": true,\n"
-        + "    \"responderIdByName\": true\n"
-        + "  }],\n"
+        + "  \"responseOptions\": [{\"name\": \"response1\", \"embedCertsMode\": \"CERT\",\n"
+        + "    \"includeRevReason\": true}],\n"
         + "  \"signers\": [{\n"
         + "    \"name\": \"signer1\",\n"
         + "    " + signerMembers + "\n"
@@ -153,9 +157,6 @@ public final class OcspTestUtil {
         + "    \"name\": \"store1\",\n"
         + "    \"ignoreExpiredCert\": true,\n"
         + "    \"ignoreNotYetValidCert\": true,\n"
-        + "    \"includeArchiveCutoff\": false,\n"
-        + "    \"includeCrlId\": false,\n"
-        + "    \"retentionInterval\": -1,\n"
         + "    \"minNextUpdatePeriod\": \"1d\",\n"
         + "    \"unknownCertBehaviour\": \"" + unknownCertBehaviour + "\",\n"
         + "    \"updateInterval\": \"10m\",\n"
@@ -165,6 +166,15 @@ public final class OcspTestUtil {
     Path file = Files.createTempFile(dir, "ocsp-responder", ".json");
     Files.writeString(file, conf);
     return file;
+  }
+
+  /** Opens the database with the given configuration file. */
+  static DataSourceWrapper datasource(Path conf) throws Exception {
+    ConfigurableProperties props = new ConfigurableProperties();
+    try (InputStream in = Files.newInputStream(conf)) {
+      props.load(in);
+    }
+    return new DataSourceFactory().createDataSource("ocsp-test", props);
   }
 
 }

@@ -9,7 +9,7 @@ import org.xipki.asn1.ocsp.TBSRequest;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.ocsp.api.RequestIssuer;
+import org.xipki.ocsp.api.X509RequestIssuer;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -189,9 +189,9 @@ public class OcspRequest {
       throw new EncodingException("serialNumber is negative");
     }
 
-    RequestIssuer issuer;
+    X509RequestIssuer issuer;
     try {
-      issuer = new RequestIssuer(request, hdrCertId.readerIndex,
+      issuer = new X509RequestIssuer(request, hdrCertId.readerIndex,
           hdrKeyHash.end() - hdrCertId.readerIndex);
     } catch (NoSuchAlgorithmException ex) {
       throw new EncodingException(ex);
@@ -221,7 +221,7 @@ public class OcspRequest {
         out.write(certId0.getIssuerNameHash().getEncoded());
         out.write(certId0.getIssuerKeyHash().getEncoded());
         byte[] encodedIssuer = out.toByteArray();
-        RequestIssuer issuer = new RequestIssuer(encodedIssuer,0, encodedIssuer.length);
+        X509RequestIssuer issuer = new X509RequestIssuer(encodedIssuer,0, encodedIssuer.length);
         CertID certId = new CertID(issuer, certId0.serialNumber());
         requestList.add(certId);
       } catch (IOException | NoSuchAlgorithmException ex) {

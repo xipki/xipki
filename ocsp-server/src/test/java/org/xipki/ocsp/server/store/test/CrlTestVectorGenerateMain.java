@@ -5,7 +5,7 @@ package org.xipki.ocsp.server.store.test;
 
 import org.xipki.asn1.x509.AuthorityKeyIdentifier;
 import org.xipki.asn1.x509.CRLReason;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.pkix.Securities;
@@ -45,11 +45,11 @@ public class CrlTestVectorGenerateMain {
 
       ConcurrentSigner csigner = securities.securityFactory()
           .createSigner("PKCS12", conf, (CertVariant) null);
-      X509Cert caCert = csigner.cert().x509Cert();
+      X509Cert caCert = csigner.cert().x509();
 
       Signer signer = csigner.borrowSigner();
       // no revoked certs
-      CertificateList.V2CRLBuilder builder = getBuilder(caCert, true, true);
+      X509CertificateList.V2CRLBuilder builder = getBuilder(caCert, true, true);
       buildCrl(builder, signer, "no-revoked-certs.crl");
 
       Instant now = Instant.now();
@@ -82,18 +82,18 @@ public class CrlTestVectorGenerateMain {
     }
   }
 
-  private static void buildCrl(CertificateList.V2CRLBuilder builder, Signer signer, String fn)
+  private static void buildCrl(X509CertificateList.V2CRLBuilder builder, Signer signer, String fn)
       throws Exception {
     byte[] encoded = builder.build(signer.contentSigner()).getEncoded();
     IoUtil.save("output/" + fn, encoded);
   }
 
-  private static CertificateList.V2CRLBuilder getBuilder(
+  private static X509CertificateList.V2CRLBuilder getBuilder(
       X509Cert caCert, boolean addCrlNumber, boolean addAki)
       throws Exception {
     Instant thisUpdate = Instant.now();
-    CertificateList.V2CRLBuilder builder =
-        new CertificateList.V2CRLBuilder(caCert.subject(), thisUpdate);
+    X509CertificateList.V2CRLBuilder builder =
+        new X509CertificateList.V2CRLBuilder(caCert.subject(), thisUpdate);
     builder.setNextUpdate(thisUpdate.plus(50 * 365, ChronoUnit.DAYS));
     if (addCrlNumber) {
       builder.addExtension(Extension.ofCRLNumber(false, 1));

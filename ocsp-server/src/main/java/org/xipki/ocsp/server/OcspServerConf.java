@@ -133,7 +133,7 @@ public class OcspServerConf {
     private final String name;
 
     /**
-     * version of the request, current support values are v1.
+     * versions of the X.509 request, current support values are v1. {@code null} for v1.
      */
     private final List<String> versions;
 
@@ -149,7 +149,7 @@ public class OcspServerConf {
 
     public RequestOption(String name, List<String> versions, Nonce nonce) {
       this.name = Args.notBlank(name, "name");
-      this.versions = Args.notEmpty(versions, "versions");
+      this.versions = versions;
       this.nonce = Args.notNull(nonce, "nonce");
     }
 
@@ -226,7 +226,7 @@ public class OcspServerConf {
 
     public static RequestOption parse(JsonMap json) throws CodecException {
       RequestOption ret = new RequestOption(
-          json.getNnString("name"), json.getNnStringList("versions"),
+          json.getNnString("name"), json.getStringList("versions"),
           Nonce.parse(json.getNnMap("nonce")));
 
       ret.setSupportsHttpGet(json.getBool("supportsHttpGet", false));
@@ -737,7 +737,9 @@ public class OcspServerConf {
 
       String str = json.getString("unknownCertBehaviour");
       if (str != null) {
-        ret.setUnknownCertBehaviour(UnknownCertBehaviour.valueOf(str));
+        // notIssued is the name of unknown in the C509 OCSP
+        ret.setUnknownCertBehaviour("notIssued".equals(str) ? UnknownCertBehaviour.unknown
+            : UnknownCertBehaviour.valueOf(str));
       }
 
       ret.setIncludeArchiveCutoff(json.getBool("includeArchiveCutoff"));

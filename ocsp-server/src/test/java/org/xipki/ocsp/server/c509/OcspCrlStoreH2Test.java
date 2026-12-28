@@ -1,21 +1,21 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.server.test;
+package org.xipki.ocsp.server.c509;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.ocsp.OcspCertStatus;
-import org.xipki.asn1.x509.CRLReason;
+import org.xipki.c509.ocsp.C509CertStatus;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.ocsp.server.OcspServer;
 import org.xipki.ocsp.server.Responder;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.C509Util;
 
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -38,7 +38,7 @@ public class OcspCrlStoreH2Test {
 
   private static Responder responder;
 
-  private static X509Cert caCert;
+  private static C509Cert caCert;
 
   private static BigInteger good;
 
@@ -48,15 +48,15 @@ public class OcspCrlStoreH2Test {
 
   @BeforeClass
   public static void init() throws Exception {
-    env = new CaH2TestEnv();
+    env = new CaH2TestEnv(new CaH2TestEnv.Options().certFormat(CertFormat.C509));
     CaManagerImpl caManager = env.caManager();
-    caCert = env.caCert();
+    caCert = env.c509CaCert();
 
     good = issue(caManager, "crl-good.example.org");
     revoked = issue(caManager, "crl-revoked.example.org");
     onHold = issue(caManager, "crl-hold.example.org");
-    caManager.revokeCertificate(CA, revoked, CrlReason.KEY_COMPROMISE, null);
-    caManager.revokeCertificate(CA, onHold, CrlReason.CERTIFICATE_HOLD, null);
+    caManager.revokeCertificate(CA, revoked, CrlReason.KEY_COMPROMISE);
+    caManager.revokeCertificate(CA, onHold, CrlReason.CERTIFICATE_HOLD);
 
     Path crlsDir = env.workDir().resolve("crls");
     Path crlDir = crlsDir.resolve("crl-" + CA);
@@ -98,29 +98,28 @@ public class OcspCrlStoreH2Test {
 
   @Test
   public void revokedCertificate() throws Exception {
-    OcspCertStatus status = status(revoked);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.keyCompromise, status.getRevoked().getRevocationReason());
+    C509CertStatus status = status(revoked);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.KEY_COMPROMISE.code(), status.reason());
   }
 
   @Test
   public void certificateOnHold() throws Exception {
-    Assert.assertEquals(CRLReason.certificateHold,
-        status(onHold).getRevoked().getRevocationReason());
+    Assert.assertEquals(CrlReason.CERTIFICATE_HOLD.code(), status(onHold).reason());
   }
 
   @Test
   public void certificateNotInCrlIsGood() throws Exception {
     // a CRL lists only revoked certificates: unknownCertBehaviour good, as shipped
-    Assert.assertEquals(OcspCertStatus.GOOD, status(good));
+    Assert.assertEquals(C509CertStatus.Kind.GOOD, status(good).kind());
   }
 
-  private static OcspCertStatus status(BigInteger serial) throws Exception {
+  private static C509CertStatus status(BigInteger serial) throws Exception {
     return OcspTestUtil.status(server, responder, caCert, serial);
   }
 
   private static BigInteger issue(CaManagerImpl caManager, String commonName) throws Exception {
-    return X509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
+    return C509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
         "CN=" + commonName + ",O=myorg,C=DE", null, null).cert()).serialNumber();
   }
 

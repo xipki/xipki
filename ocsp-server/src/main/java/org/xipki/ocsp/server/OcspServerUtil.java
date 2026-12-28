@@ -22,11 +22,11 @@ import org.xipki.ocsp.server.store.EjbcaCertStatusStore;
 import org.xipki.ocsp.server.type.ExtendedExtension;
 import org.xipki.ocsp.server.type.OID;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.sign.CertPathValidationModel;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.SignerConf;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.CollectionUtil;
@@ -57,23 +57,19 @@ public class OcspServerUtil {
 
   private static final String STORE_TYPE_XIPKI_CA_DB = "xipki-ca-db";
 
-  private static final String STORE_TYPE_CRL = "crl";
-
   private static final String STORE_TYPE_EJBCA_DB = "ejbca-db";
+
+  private static final String STORE_TYPE_CRL = "crl";
 
   static ResponseSigner initSigner(
       OcspServerConf.Signer signerType, SecurityFactory securityFactory,
       String basedir)
       throws InvalidConfException {
-    X509Cert[] explicitCertificateChain = null;
+    CertVariant[] explicitCertificateChain = null;
 
-    X509Cert explicitResponderCert = null;
     if (signerType.cert() != null) {
-      explicitResponderCert = parseCert(signerType.cert(), basedir);
-    }
-
-    if (explicitResponderCert != null) {
-      Set<X509Cert> caCerts = null;
+      CertVariant explicitResponderCert = parseCert(signerType.cert(), basedir);
+      Set<CertVariant> caCerts = null;
       if (signerType.caCerts() != null) {
         caCerts = new HashSet<>();
 
@@ -82,7 +78,7 @@ public class OcspServerUtil {
         }
       }
 
-      explicitCertificateChain = X509Util.buildCertPath(explicitResponderCert, caCerts);
+      explicitCertificateChain = CertUtil.buildCertPath(explicitResponderCert, caCerts);
     }
 
     String responderSignerType = signerType.type();
@@ -105,24 +101,23 @@ public class OcspServerUtil {
 
       try {
         ConcurrentSigner requestorSigner = securityFactory.createSigner(
-            responderSignerType, new SignerConf(signerConf),
-            X509Util.toCertVariants(explicitCertificateChain));
+            responderSignerType, new SignerConf(signerConf), explicitCertificateChain);
         singleSigners.add(requestorSigner);
         succSigAlgos.add(sigAlgo);
       } catch (Exception ex) {
         failSigAlgos.add(sigAlgo);
         String errorMessage = ex.getMessage();
 
-        boolean logExcepion = true;
+        boolean logException = true;
         if (errorMessage != null) {
           if (errorMessages.contains(errorMessage)) {
-            logExcepion = false;
+            logException = false;
           } else {
             errorMessages.add(errorMessage);
           }
         }
 
-        if (logExcepion) {
+        if (logException) {
           LogUtil.warn(LOG, ex, "error creating signer group " + name);
         }
       }
@@ -183,9 +178,10 @@ public class OcspServerUtil {
     int retentionInterval = (interval == null) ? -1 : interval;
     store.setRetentionInterval(retentionInterval);
     store.setUnknownCertBehaviour(conf.unknownCertBehaviour());
-
     store.setIncludeArchiveCutoff(getBoolean(conf.includeArchiveCutoff(), true));
-    store.setIncludeCrlId(getBoolean(conf.includeCrlId(), true));
+    // the EJBCA store does not support includeCrlId
+    store.setIncludeCrlId(getBoolean(conf.includeCrlId(),
+        !(store instanceof EjbcaCertStatusStore)));
     store.setIgnoreExpiredCert(getBoolean(conf.ignoreExpiredCert(), true));
     store.setIgnoreNotYetValidCert(getBoolean(conf.ignoreNotYetValidCert(), true));
 
@@ -222,22 +218,20 @@ public class OcspServerUtil {
   } // method newStore
 
   static boolean canBuildCertPath(
-      X509Cert[] certsInReq, RequestOption requestOption, Instant referenceTime) {
-    X509Cert target = certsInReq[0];
+      CertVariant target, RequestOption requestOption, Instant referenceTime) {
+    Set<CertVariant> trustanchors = requestOption.trustanchors();
+    Set<CertVariant> certstore = new HashSet<>(trustanchors);
 
-    Set<X509Cert> trustanchors = requestOption.trustanchors();
-    Set<X509Cert> certstore = new HashSet<>(trustanchors);
-
-    Set<X509Cert> configuredCerts = requestOption.certs();
+    Set<CertVariant> configuredCerts = requestOption.certs();
     if (CollectionUtil.isNotEmpty(configuredCerts)) {
       certstore.addAll(requestOption.certs());
     }
 
-    X509Cert[] certpath = X509Util.buildCertPath(target, certstore);
+    CertVariant[] certpath = CertUtil.buildCertPath(target, certstore);
     CertPathValidationModel model = requestOption.certpathValidationModel();
 
     if (model == null || model == CertPathValidationModel.PKIX) {
-      for (X509Cert m : certpath) {
+      for (CertVariant m : certpath) {
         if (m.notBefore().isAfter(referenceTime) || m.notAfter().isBefore(referenceTime)) {
           return false;
         }
@@ -249,8 +243,8 @@ public class OcspServerUtil {
     }
 
     for (int i = certpath.length - 1; i >= 0; i--) {
-      X509Cert targetCert = certpath[i];
-      for (X509Cert m : trustanchors) {
+      CertVariant targetCert = certpath[i];
+      for (CertVariant m : trustanchors) {
         if (m.equals(targetCert)) {
           return true;
         }
@@ -264,10 +258,11 @@ public class OcspServerUtil {
     return (bo == null) ? defaultValue : bo;
   }
 
-  private static X509Cert parseCert(FileOrBinary certConf, String basedir)
+  private static CertVariant parseCert(FileOrBinary certConf, String basedir)
       throws InvalidConfException {
     try {
-      return X509Util.parseCert(certConf.readContent(basedir));
+      byte[] bytes = CertUtil.toRawEncoded(certConf.readContent(basedir));
+      return CertUtil.parseCert(bytes);
     } catch (IOException | CertificateException ex) {
       String msg = "could not parse certificate";
       if (certConf.file() != null) {

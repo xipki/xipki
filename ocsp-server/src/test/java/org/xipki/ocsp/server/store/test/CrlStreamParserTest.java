@@ -5,14 +5,13 @@ package org.xipki.ocsp.server.store.test;
 
 import org.junit.Assert;
 import org.junit.Test;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.codec.asn1.Asn1Primitive;
 import org.xipki.codec.asn1.Asn1Sequence;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.ocsp.server.store.CrlStreamParser;
 import org.xipki.ocsp.server.store.CrlStreamParser.RevokedCertsIterator;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,7 +32,7 @@ public class CrlStreamParserTest {
 
   private static final String baseDir = "src/test/resources/crls/";
 
-  private static Certificate getIssuerSigner() throws CertificateEncodingException, IOException {
+  private static X509Certificate getIssuerSigner() throws CertificateEncodingException, IOException {
     return parseCert(baseDir + "ca.crt");
   }
 
@@ -76,7 +75,7 @@ public class CrlStreamParserTest {
 
   @Test
   public void parseCrl_revoked() throws Exception {
-    Certificate issuerSigner = getIssuerSigner();
+    X509Certificate issuerSigner = getIssuerSigner();
     CrlStreamParser parser = getParser("revoked-certs.crl");
 
     Assert.assertEquals("version", 1, parser.version());
@@ -99,7 +98,7 @@ public class CrlStreamParserTest {
 
   @Test
   public void parseCrlWithInvalidityDate() throws Exception {
-    Certificate issuerSigner = getIssuerSigner();
+    X509Certificate issuerSigner = getIssuerSigner();
     CrlStreamParser parser = getParser("invaliditydate.crl");
 
     Assert.assertEquals("version", 1, parser.version());
@@ -122,7 +121,7 @@ public class CrlStreamParserTest {
 
   @Test
   public void parseCrlWithNoRevokedCerts() throws Exception {
-    Certificate issuerSigner = getIssuerSigner();
+    X509Certificate issuerSigner = getIssuerSigner();
     CrlStreamParser parser = getParser("no-revoked-certs.crl");
 
     Assert.assertEquals("version", 1, parser.version());
@@ -145,7 +144,7 @@ public class CrlStreamParserTest {
 
   @Test
   public void parseCrlWithNoCrlNumber() throws Exception {
-    Certificate issuerSigner = getIssuerSigner();
+    X509Certificate issuerSigner = getIssuerSigner();
     CrlStreamParser parser = getParser("no-crlnumber.crl");
 
     Assert.assertEquals("version", 1, parser.version());
@@ -168,7 +167,7 @@ public class CrlStreamParserTest {
 
   @Test
   public void parseCrlWithNoExtension() throws Exception {
-    Certificate issuerSigner = getIssuerSigner();
+    X509Certificate issuerSigner = getIssuerSigner();
     CrlStreamParser parser = getParser("no-extensions.crl");
 
     Assert.assertEquals("version", 1, parser.version());
@@ -189,10 +188,10 @@ public class CrlStreamParserTest {
     Assert.assertEquals("#revokedCertificates", 2, numRevokedCerts);
   }
 
-  private static Certificate parseCert(String fileName)
+  private static X509Certificate parseCert(String fileName)
       throws IOException, CertificateEncodingException {
     try {
-      return Certificate.fromEncoded(
+      return X509Certificate.fromEncoded(
           CertUtil.toRawEncoded(Files.readAllBytes(Paths.get(fileName))));
     } catch (CodecException ex) {
       throw new CertificateEncodingException("error decoding certificate: " + ex.getMessage());

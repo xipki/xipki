@@ -60,10 +60,11 @@ public class CrlInfo {
       str = getNotBlankValue(pairs, NEXT_UPDATE);
       this.nextUpdate = DateUtil.parseUtcTimeyyyyMMddhhmmss(str);
 
-      str = getNotBlankValue(pairs, CRL_ID);
-      this.crlId = CrlID.fromEncoded(Base64.decodeFast(str));
+      // absent for C509 CRLs
+      str = pairs.value(CRL_ID);
+      this.crlId = StringUtil.isBlank(str) ? null : CrlID.fromEncoded(Base64.decodeFast(str));
     } catch (CodecException e) {
-      throw new IllegalArgumentException("invalid CRL_ID " + str);
+      throw new IllegalArgumentException("invalid CrlInfo " + str);
     }
     initEncoded();
   } // constructor
@@ -82,7 +83,7 @@ public class CrlInfo {
     this.baseCrlNumber = baseCrlNumber;
     this.thisUpdate = Args.notNull(thisUpdate, "thisUpdate");
     this.nextUpdate = Args.notNull(nextUpdate, "nextUpdate");
-    this.crlId = Args.notNull(crlId, "crlId");
+    this.crlId = crlId;
     initEncoded();
   }
 
@@ -95,8 +96,9 @@ public class CrlInfo {
       pairs.putPair(BASE_CRL_NUMBER, baseCrlNumber.toString(16));
     }
 
-    byte[] encodedCrlId = crlId.getEncoded();
-    pairs.putPair(CRL_ID, Base64.getEncoder().encodeToString(encodedCrlId));
+    if (crlId != null) {
+      pairs.putPair(CRL_ID, Base64.getEncoder().encodeToString(crlId.getEncoded()));
+    }
     this.encoded = pairs.getEncoded();
   } // method initEncoded
 

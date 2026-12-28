@@ -4,6 +4,7 @@
 package org.xipki.ocsp.server;
 
 import org.xipki.asn1.ocsp.CertHash;
+import org.xipki.asn1.ocsp.CrlID;
 import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.ocsp.server.type.ASN1Type;
@@ -88,6 +89,10 @@ class ResponseTemplate {
     ASN1Type.writeGeneralizedTime(archiveCutoff, encoded, len - 17);
     return new WritableOnlyExtension(encoded);
   } // method getArchiveOffExtension
+
+  public static Extension getCrlIdExtension(CrlID crlId) {
+    return new ExtendedExtension(OID.ID_PKIX_OCSP_CRL, false, crlId.getEncoded());
+  }
 
   public static byte[] getEncodeRevokedInfo(CrlReason reason, Instant revocationTime) {
     byte[] encoded;

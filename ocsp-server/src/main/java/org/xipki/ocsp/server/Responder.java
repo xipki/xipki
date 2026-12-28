@@ -3,6 +3,7 @@
 
 package org.xipki.ocsp.server;
 
+import org.xipki.c509.ocsp.C509OCSPResponse;
 import org.xipki.codec.util.Args;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.ocsp.api.OcspStore;
@@ -21,12 +22,6 @@ public class Responder {
 
   private final String name;
 
-  /**
-   * Distinguishes the cached responses of different responders: the first 8 bytes of
-   * SHA-256(name).
-   */
-  private final byte[] cacheTag;
-
   private final ResponderOption responderOption;
 
   private final RequestOption requestOption;
@@ -40,8 +35,6 @@ public class Responder {
   Responder(String name, ResponderOption responderOption, RequestOption requestOption,
             ResponseOption responseOption, ResponseSigner signer, List<OcspStore> stores) {
     this.name = Args.notBlank(name, "name");
-    this.cacheTag = Arrays.copyOf(
-        HashAlgo.SHA256.hash(name.getBytes(StandardCharsets.UTF_8)), 8);
     this.responderOption = Args.notNull(responderOption, "responderOption");
     this.requestOption = Args.notNull(requestOption, "requestOption");
     this.responseOption = Args.notNull(responseOption, "responseOption");
@@ -53,8 +46,27 @@ public class Responder {
     return name;
   }
 
-  byte[] cacheTag() {
-    return cacheTag;
+  /** The tag of cached X.509 responses, see {@link #cacheTag(String)}. */
+  byte[] x509CacheTag(HashAlgo certIdHashAlgo) {
+    return cacheTag("X509/" + certIdHashAlgo);
+  }
+
+  /**
+   * The tag of cached C509 responses, see {@link #cacheTag(String)}.
+   * @param issuerHashLength the length of the issuer hash in the request, which may be truncated.
+   */
+  byte[] c509CacheTag(HashAlgo hashAlgo, int issuerHashLength, C509OCSPResponse.Kind kind) {
+    return cacheTag("C509/" + hashAlgo + "/" + issuerHashLength + "/" + kind);
+  }
+
+  /**
+   * Distinguishes the cached responses of different responders, and those of one responder which
+   * do not fit the same request: the first 8 bytes of SHA-256(name || "/" || variant). The name
+   * of a responder does not contain a slash.
+   */
+  private byte[] cacheTag(String variant) {
+    byte[] text = (name + "/" + variant).getBytes(StandardCharsets.UTF_8);
+    return Arrays.copyOf(HashAlgo.SHA256.hash(text), 8);
   }
 
   ResponderOption responderOption() {

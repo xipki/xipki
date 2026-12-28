@@ -7,12 +7,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.asn1.ocsp.CrlID;
 import org.xipki.asn1.x500.X500Name;
-import org.xipki.asn1.x509.TBSCertificate;
+import org.xipki.c509.crl.C509CertificateList;
+import org.xipki.c509.crl.C509PerIssuerRevokedCerts;
+import org.xipki.c509.crl.C509RevokedCertsControl;
+import org.xipki.c509.name.C509Name;
+import org.xipki.c509.name.C509NameVariant;
+import org.xipki.c509.registry.ConstCertificateType;
 import org.xipki.codec.Base64;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
@@ -20,10 +26,12 @@ import org.xipki.datasource.SqlUtil;
 import org.xipki.ocsp.server.store.CrlStreamParser.RevokedCert;
 import org.xipki.ocsp.server.store.CrlStreamParser.RevokedCertsIterator;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CrlVariant;
+import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.util.CertUtil;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.KeyUtil;
 import org.xipki.util.misc.DateUtil;
 import org.xipki.util.misc.LogUtil;
 
@@ -68,11 +76,12 @@ class ImportCrl {
 
     private long invalidityTime;
 
-    boolean isDifferent(RevokedCert revokedCert, int crlId) {
+    boolean isDifferent(
+        int reason, long revocationTime, long invalidityTime, int crlId) {
       return this.crlId != crlId || !revoked
-          || revocationReason != revokedCert.reason().code()
-          || revocationTime != revokedCert.revocationDate()
-          || invalidityTime != revokedCert.invalidityDate();
+          || this.revocationReason != reason
+          || this.revocationTime != revocationTime
+          || this.invalidityTime != invalidityTime;
     }
 
   } // class CertInfo
@@ -117,9 +126,9 @@ class ImportCrl {
 
   private static class CertWrapper {
 
-    private final X509Cert cert;
+    private final CertVariant cert;
 
-    private final X500Name subject;
+    private final NameVariant subject;
 
     private final String base64Sha1Fp;
 
@@ -129,7 +138,7 @@ class ImportCrl {
 
     private Integer databaseId;
 
-    CertWrapper(X509Cert cert) {
+    CertWrapper(CertVariant cert) {
       this.cert = cert;
       this.subject = cert.subject();
       byte[] encoded = cert.getEncoded();
@@ -140,7 +149,7 @@ class ImportCrl {
 
   } // class CertWrapper
 
-  private static class ImportCrlException extends Exception {
+  static class ImportCrlException extends Exception {
 
     public ImportCrlException(String message, Throwable cause) {
       super(message, cause);
@@ -190,6 +199,9 @@ class ImportCrl {
 
   private final HashAlgo certhashAlgo;
 
+  /** The format of the certificates and CRLs. */
+  private final CertFormat certFormat;
+
   private final int sqlBatchCommit;
 
   private final boolean ignoreExpiredCrls;
@@ -218,6 +230,7 @@ class ImportCrl {
     this.datasource = Args.notNull(datasource, "datasource");
     this.basedir = Args.notNull(basedir, "basedir");
     this.certhashAlgo = DbCertStatusStore.getCertHashAlgo(datasource);
+    this.certFormat = AbstractDbCertStatusStore.getCertFormat(datasource);
     this.sqlSelectIdCert = datasource.buildSelectFirstSql(1, CORE_SQL_SELECT_ID_CERT);
   }
 
@@ -441,36 +454,66 @@ class ImportCrl {
 
       File caCertFile = new File(crlDir, "ca.crt");
       try {
-        X509Cert cert = X509Util.parseCert(caCertFile);
-        caCert = new CertWrapper(cert);
+        caCert = new CertWrapper(checkFormat(CertUtil.parseCert(caCertFile)));
       } catch (CertificateException ex) {
         LOG.error("could not parse CA certificate {}", caCertFile.getPath(), ex);
         return;
       }
 
       CrlStreamParser crl = null;
+      C509CertificateList c509Crl = null;
       CrlInfo crlInfo = null;
+      boolean isDelta = false;
 
       if (!crlDirInfo.deleteMe && crlDirInfo.revocationinfo == null) {
-        crl = new CrlStreamParser(crlDirInfo.crlFile);
+        NameVariant issuer;
+        BigInteger crlNumber;
+        BigInteger baseCrlNumber;
+        Instant thisUpdate;
+        Instant nextUpdate;
+
+        if (certFormat == CertFormat.C509) {
+          CrlVariant crlVariant = CertUtil.parseCrl(crlDirInfo.crlFile);
+          if (!crlVariant.hasC509()) {
+            LOG.error("the CRL is not a C509 CRL, ignore it");
+            return;
+          }
+
+          c509Crl = crlVariant.c509().getC509();
+          C509Name c509Issuer = c509Name(c509Crl.authority(), "authority of the CRL");
+          issuer = NameVariant.ofC509(c509Issuer);
+          crlNumber = crlVariant.crlNumber();
+          baseCrlNumber = crlVariant.baseCrlNumber();
+          thisUpdate = crlVariant.thisUpdate();
+          nextUpdate = crlVariant.nextUpdate();
+          isDelta = baseCrlNumber != null;
+        } else {
+          // X.509 CRLs may be very large
+          crl = new CrlStreamParser(crlDirInfo.crlFile);
+          issuer = NameVariant.ofX509(crl.issuer());
+          crlNumber = crl.crlNumber();
+          baseCrlNumber = crl.baseCrlNumber();
+          thisUpdate = crl.thisUpdate();
+          nextUpdate = crl.nextUpdate();
+          isDelta = crl.isDeltaCrl();
+        }
+
         Instant now = Instant.now();
-        if (crl.nextUpdate() != null && crl.nextUpdate().isBefore(now)) {
+        if (nextUpdate != null && nextUpdate.isBefore(now)) {
           if (ignoreExpiredCrls) {
             LOG.error("CRL is expired, ignore it");
             return;
           }
-        } else if (crl.thisUpdate().isAfter(now)) {
+        } else if (thisUpdate.isAfter(now)) {
           LOG.error("CRL is not valid yet, ignore it");
           return;
         }
 
-        X500Name issuer = crl.issuer();
-
-        X509Cert crlSignerCert;
+        CertVariant crlSignerCert;
         if (caCert.subject.equals(issuer)) {
           crlSignerCert = caCert.cert;
         } else {
-          X509Cert crlIssuerCert = null;
+          CertVariant crlIssuerCert = null;
           File issuerCertFile = new File(crlDir, "issuer.crt");
           if (issuerCertFile.exists()) {
             crlIssuerCert = parseCert(issuerCertFile);
@@ -489,39 +532,40 @@ class ImportCrl {
           crlSignerCert = crlIssuerCert;
         }
 
-        if (crl.crlNumber() == null) {
+        if (crlNumber == null) {
           LOG.error("crlNumber is not specified, ignore the CRL");
           return;
         }
 
-        LOG.info("The CRL is a {}", crl.isDeltaCrl() ? "DeltaCRL" : "FullCRL");
-        File urlFile = new File(basedir, "crl.url");
-        // Construct CrlID
-        String crlDp = null;
-        if (crlDirInfo.crlDownloded) {
-          File crlDownloadFile = new File(basedir, "crl.download");
-          Properties props = CrlDbCertStatusStore.loadProperties(crlDownloadFile);
-          crlDp = props.getProperty("crldp");
+        LOG.info("The CRL is a {}", isDelta ? "DeltaCRL" : "FullCRL");
+        CrlID crlId = null;
+        if (crl != null) {
+          File urlFile = new File(crlDirInfo.crlDir, "crl.url");
+          // Construct CrlID
+          String crlDp = null;
+          if (crlDirInfo.crlDownloded) {
+            File crlDownloadFile = new File(crlDirInfo.crlDir, "crl.download");
+            Properties props = CrlDbCertStatusStore.loadProperties(crlDownloadFile);
+            crlDp = props.getProperty("crldp");
 
-          if (urlFile.exists()) {
-            LOG.warn("use {} only, ignore {}", crlDownloadFile.getPath(), urlFile.getPath());
+            if (urlFile.exists()) {
+              LOG.warn("use {} only, ignore {}", crlDownloadFile.getPath(), urlFile.getPath());
+            }
+          } else {
+            if (urlFile.exists()) {
+              crlDp = StringUtil.toUtf8String(IoUtil.read(urlFile)).trim();
+            }
           }
-        } else {
-          if (urlFile.exists()) {
-            crlDp = StringUtil.toUtf8String(IoUtil.read(urlFile)).trim();
-          }
+
+          crlId = new CrlID(crlDp, crlNumber, thisUpdate);
         }
-
-        CrlID crlId = new CrlID(crlDp, crl.crlNumber(), crl.thisUpdate());
-        BigInteger crlNumber = crl.crlNumber();
-        BigInteger baseCrlNumber = crl.baseCrlNumber();
 
         String str = datasource.getFirstStringValue(conn, "CRL_INFO", "INFO",
                       "ID='" + id + "'");
         boolean addNew = str == null;
 
         if (addNew) {
-          if (crl.isDeltaCrl()) {
+          if (isDelta) {
             LOG.error("Given CRL is a DeltaCRL for the full CRL with " +
                 "number {}, please import this full CRL first.", baseCrlNumber);
             return;
@@ -535,7 +579,7 @@ class ImportCrl {
             return;
           }
 
-          if (crl.isDeltaCrl()) {
+          if (isDelta) {
             BigInteger lastFullCrlNumber = oldCrlInfo.baseCrlNumber();
             if (lastFullCrlNumber == null) {
               lastFullCrlNumber = oldCrlInfo.crlNumber();
@@ -550,12 +594,15 @@ class ImportCrl {
         }
 
         // Verify the signature
-        if (!crl.verifySignature(crlSignerCert.subjectPublicKeyInfo())) {
+        boolean sigValid = (crl != null)
+            ? crl.verifySignature(crlSignerCert.publicKey())
+            : c509Crl.verify(KeyUtil.getContentVerifierFactory(crlSignerCert.publicKey()));
+        if (!sigValid) {
           LOG.error("signature of CRL is invalid, ignore the CRL");
           return;
         }
 
-        crlInfo = new CrlInfo(crlNumber, baseCrlNumber, crl.thisUpdate(), crl.nextUpdate(), crlId);
+        crlInfo = new CrlInfo(crlNumber, baseCrlNumber, thisUpdate, nextUpdate, crlId);
       }
 
       if (crlDirInfo.deleteMe) {
@@ -566,7 +613,7 @@ class ImportCrl {
 
       commit(conn);
 
-      if (crl == null) {
+      if (crlInfo == null) {
         LOG.info("Ignored CRL (name={}) in the folder {}: CA is revoked",
             crlName, crlDir.getPath());
       } else {
@@ -574,10 +621,15 @@ class ImportCrl {
             crlDirInfo.shareCaWithOtherCrl, caCert.base64Sha1Fp);
         commit(conn);
 
-        importCrlRevokedCertificates(conn, id, caCert, crl, crlDir, startTimeSec);
+        if (crl != null) {
+          importRevokedCerts(conn, id, caCert, crl, startTimeSec);
+        } else {
+          importRevokedCerts(conn, id, caCert, c509Crl, startTimeSec);
+        }
+        importCerts(conn, id, caCert, crlDir);
         commit(conn);
 
-        if (!crl.isDeltaCrl()) {
+        if (!isDelta) {
           deleteEntriesNotUpdatedSince(conn, id, startTimeSec);
           commit(conn);
         }
@@ -706,7 +758,7 @@ class ImportCrl {
 
         sql = SqlUtil.buildInsertSql("ISSUER", "ID,SUBJECT,NBEFORE,NAFTER,S1C,CERT,REV_INFO");
         ps = datasource.prepareStatement(conn, sql);
-        String subject = X509Util.x500NameText(caCert.subject);
+        String subject = caCert.subject.nameText();
 
         ps.setInt(offset++, issuerId);
         ps.setString(offset++, subject);
@@ -785,9 +837,8 @@ class ImportCrl {
     }
   } // method importCrlInfo
 
-  private void importCrlRevokedCertificates(
-      Connection conn, int crlInfoId, CertWrapper caCert,
-      CrlStreamParser crl, File crlDir, long startTimeSec)
+  private void importRevokedCerts(
+      Connection conn, int crlInfoId, CertWrapper caCert, CrlStreamParser crl, long startTimeSec)
       throws DataAccessException, ImportCrlException, IOException {
     int caId = caCert.databaseId;
     AtomicLong maxId = new AtomicLong(datasource.getMax(conn, "CERT", "ID"));
@@ -813,79 +864,23 @@ class ImportCrl {
         long rit = revCert.invalidityDate();
         CrlReason reason = revCert.reason();
         X500Name issuer = revCert.certificateIssuer();
-        if (issuer != null && !issuer.equals(caCert.subject)) {
+        if (issuer != null && !issuer.equals(caCert.subject.x509())) {
           throw new ImportCrlException("invalid CRLEntry for certificate number " + serial);
         }
 
-        String sql = null;
-        try {
-          if (reason == CrlReason.REMOVE_FROM_CRL) {
-            if (isDeltaCrl) {
-              // delete the entry
-              sql = SQL_DELETE_CERT;
-              psDeleteCert.setInt(1, caId);
-              psDeleteCert.setString(2, serial.toString(16));
-              psDeleteCert.executeUpdate();
-            } else {
-              LOG.warn("ignore CRL entry with reason removeFromCRL in non-Delta CRL");
-            }
-            continue;
-          }
-
-          CertInfo existingCertInfo = getCertInfo(caId, serial);
-          PreparedStatement ps;
-
-          if (existingCertInfo == null) {
-            sql = SQL_INSERT_CERT_REV;
-            long id = maxId.incrementAndGet();
-            ps = psInsertCertRev;
-            int offset = 1;
-
-            ps.setLong(offset++, id);
-            ps.setInt(offset++, caId);
-            ps.setString(offset++, serial.toString(16));
-            ps.setInt(offset++, 1);
-            ps.setInt(offset++, reason.code());
-            ps.setLong(offset++, rt);
-            if (rit != 0) {
-              ps.setLong(offset++, rit);
-            } else {
-              ps.setNull(offset++, Types.BIGINT);
-            }
-            ps.setLong(offset++, updateTimeSec);
-            ps.setInt(offset, crlInfoId);
+        if (reason == CrlReason.REMOVE_FROM_CRL) {
+          if (isDeltaCrl) {
+            deleteCert(caId, serial);
           } else {
-            if (existingCertInfo.isDifferent(revCert, crlInfoId)) {
-              sql = SQL_UPDATE_CERT_REV;
-              ps = psUpdateCertRev;
-              int offset = 1;
-
-              ps.setInt(offset++, 1);
-              ps.setInt(offset++, reason.code());
-              ps.setLong(offset++, rt);
-              if (rit != 0) {
-                ps.setLong(offset++, rit);
-              } else {
-                ps.setNull(offset++, Types.BIGINT);
-              }
-              ps.setLong(offset++, updateTimeSec);
-              ps.setInt(offset++, crlInfoId);
-              ps.setLong(offset, existingCertInfo.id);
-            } else {
-              sql = SQL_UPDATE_CERT_LUPDATE;
-              ps = psUpdateCertLastupdate;
-              ps.setLong(1, updateTimeSec);
-              ps.setLong(2, existingCertInfo.id);
-            }
+            LOG.warn("ignore CRL entry with reason removeFromCRL in non-Delta CRL");
           }
+          continue;
+        }
 
-          ps.executeUpdate();
+        saveRevokedCert(caId, crlInfoId, serial, reason.code(), rt, rit, updateTimeSec, maxId);
 
-          if (num % sqlBatchCommit == 0) {
-            commit(conn);
-          }
-        } catch (SQLException ex) {
-          throw datasource.translate(sql, ex);
+        if (num % sqlBatchCommit == 0) {
+          commit(conn);
         }
       }
 
@@ -893,6 +888,223 @@ class ImportCrl {
     }
 
     commit(conn);
+  } // method importRevokedCerts
+
+  private void importRevokedCerts(
+      Connection conn, int crlInfoId, CertWrapper caCert, C509CertificateList crl,
+      long startTimeSec) throws DataAccessException, ImportCrlException {
+    int caId = caCert.databaseId;
+    AtomicLong maxId = new AtomicLong(datasource.getMax(conn, "CERT", "ID"));
+
+    for (C509PerIssuerRevokedCerts perIssuer : crl.body().groups()) {
+      importPerIssuerRevokedCerts(caId, caCert.subject.c509(), crl.authority().c509Name(),
+          crlInfoId, crl.isDelta(), perIssuer, conn, startTimeSec, maxId);
+    }
+  }
+
+  /**
+   * Returns the C509 name. The names of other types, e.g. of an X.509 CA, are not supported: the
+   * CA certificate is a C509 certificate.
+   */
+  static C509Name c509Name(C509NameVariant name, String desc) throws ImportCrlException {
+    C509Name c509Name = name.c509Name();
+    if (c509Name == null) {
+      throw new ImportCrlException("cannot import the C509 CRL: the " + desc
+          + " is not a C509 name but a name of the type "
+          + ConstCertificateType.describe(name.type()) + ", which is not supported");
+    }
+    return c509Name;
+  }
+
+  private void importPerIssuerRevokedCerts(
+      int caId, C509Name caCertSubject,
+      C509Name crlAuthority, int crlInfoId, boolean isDeltaCrl,
+      C509PerIssuerRevokedCerts perIssuerRevokedCerts, Connection conn,
+      long startTimeSec, AtomicLong maxId)
+      throws ImportCrlException, DataAccessException {
+    C509RevokedCertsControl layout = perIssuerRevokedCerts.layout();
+    if (layout == null) {
+      // no entries
+      return;
+    }
+
+    int serialLength = layout.serialLength();
+    int dateLength = layout.dateLength();
+    if (dateLength < 1) {
+      throw new ImportCrlException("cannot import CRL without revocation time");
+    }
+
+    int removedEntryLen = layout.removedEntrySize();
+    int revokedEntryLen = layout.revokedEntrySize();
+    long baseDate = layout.baseDate();
+    boolean hasReasons = layout.hasReasons();
+
+    C509NameVariant issuerVariant = perIssuerRevokedCerts.issuer();
+    C509Name issuer;
+    if (issuerVariant == null) {
+      issuer = crlAuthority;
+    } else {
+      issuer = c509Name(issuerVariant, "issuer of the revoked certificates");
+    }
+
+    if (issuer != null && !issuer.equals(caCertSubject)) {
+      throw new ImportCrlException("could not import CRL with issuer '" + issuer + "'");
+    }
+
+    byte[] removedBytes = perIssuerRevokedCerts.removedBytes();
+    int removedBytesLen = removedBytes == null ? 0 : removedBytes.length;
+    if (removedBytesLen > 0 && !isDeltaCrl) {
+      LOG.warn("ignore removed-from-CRL entries in non-Delta CRL");
+    }
+
+    if (removedBytesLen > 0 && isDeltaCrl) {
+      if (removedBytesLen % removedEntryLen != 0) {
+        throw new ImportCrlException("number of the removed-from-CRL is not multiple of "
+            + removedEntryLen + ": " + removedBytesLen);
+      }
+
+      int num = removedBytesLen / removedEntryLen;
+      int off = 0;
+      for (int i = 0; i < num; i++) {
+        byte[] serialBytes = Arrays.copyOfRange(removedBytes, off, off + serialLength);
+        // entry: serial | date
+        off += removedEntryLen;
+
+        deleteCert(caId, new BigInteger(1, serialBytes));
+
+        if (i > 0 && i % sqlBatchCommit == 0) {
+          commit(conn);
+        }
+      }
+      commit(conn);
+
+      LOG.info("Deleted {} removed-from-CRL certificates", num);
+    }
+
+    byte[] revokedBytes = perIssuerRevokedCerts.revokedBytes();
+    int revokedBytesLen = revokedBytes == null ? 0 : revokedBytes.length;
+
+    if (revokedBytesLen > 0) {
+      if (revokedBytesLen % revokedEntryLen != 0) {
+        throw new ImportCrlException("revokedBytes.length is not multiple of "
+            + revokedEntryLen + ": " + revokedBytesLen);
+      }
+
+      // If the system time is adjusted to a previous time point during the
+      // import process, Instant.now() may be before startTime.
+      // Since all entries in the database whose Last-Update is before
+      // startTime will be deleted, we must ensure that the Last-Update is
+      // not before startTime.
+      long updateTimeSec = Math.max(Instant.now().getEpochSecond(), startTimeSec);
+
+      int num = revokedBytesLen / revokedEntryLen;
+      int off = 0;
+
+      for (int i = 0; i < num; i++) {
+        byte[] serialBytes = Arrays.copyOfRange(revokedBytes, off, off + serialLength);
+        off += serialLength;
+
+        byte[] dateBytes = Arrays.copyOfRange(revokedBytes, off, off + dateLength);
+        off += dateLength;
+        long rt = revocationTime(baseDate, dateBytes);
+        int reasonCode = 0; // CrlReason.UNSPECIFIED.code();
+        if (hasReasons) {
+          reasonCode = 0xff & revokedBytes[off++];
+        }
+
+        BigInteger serial = new BigInteger(1, serialBytes);
+
+        saveRevokedCert(caId, crlInfoId, serial, reasonCode, rt, 0, updateTimeSec, maxId);
+
+        if (i % sqlBatchCommit == 0) {
+          commit(conn);
+        }
+      }
+
+      commit(conn);
+      LOG.info("Imported/updated {} revoked certificates", num);
+    }
+  }
+
+  private void deleteCert(int caId, BigInteger serial) throws DataAccessException {
+    try {
+      psDeleteCert.setInt(1, caId);
+      psDeleteCert.setString(2, serial.toString(16));
+      psDeleteCert.executeUpdate();
+    } catch (SQLException ex) {
+      throw datasource.translate(SQL_DELETE_CERT, ex);
+    }
+  }
+
+  private void saveRevokedCert(
+      int caId, int crlInfoId, BigInteger serial, int reasonCode, long rt, long rit,
+      long updateTimeSec, AtomicLong maxId) throws DataAccessException {
+    String sql = null;
+    try {
+      CertInfo existingCertInfo = getCertInfo(caId, serial);
+      PreparedStatement ps;
+
+      if (existingCertInfo == null) {
+        sql = SQL_INSERT_CERT_REV;
+        ps = psInsertCertRev;
+
+        int offset = 1;
+
+        long id = maxId.incrementAndGet();
+        ps.setLong(offset++, id);
+        ps.setInt(offset++, caId);
+        ps.setString(offset++, serial.toString(16));
+        ps.setInt(offset++, 1);
+        ps.setInt(offset++, reasonCode);
+        ps.setLong(offset++, rt);
+        if (rit != 0) {
+          ps.setLong(offset++, rit);
+        } else {
+          ps.setNull(offset++, Types.BIGINT);
+        }
+        ps.setLong(offset++, updateTimeSec);
+        ps.setInt(offset, crlInfoId);
+      } else if (existingCertInfo.isDifferent(reasonCode, rt, rit, crlInfoId)) {
+        sql = SQL_UPDATE_CERT_REV;
+        ps = psUpdateCertRev;
+        int offset = 1;
+
+        ps.setInt(offset++, 1);
+        ps.setInt(offset++, reasonCode);
+        ps.setLong(offset++, rt);
+        if (rit != 0) {
+          ps.setLong(offset++, rit);
+        } else {
+          ps.setNull(offset++, Types.BIGINT);
+        }
+        ps.setLong(offset++, updateTimeSec);
+        ps.setInt(offset++, crlInfoId);
+        ps.setLong(offset, existingCertInfo.id);
+      } else {
+        sql = SQL_UPDATE_CERT_LUPDATE;
+        ps = psUpdateCertLastupdate;
+        ps.setLong(1, updateTimeSec);
+        ps.setLong(2, existingCertInfo.id);
+      }
+
+      ps.executeUpdate();
+    } catch (SQLException ex) {
+      throw datasource.translate(sql, ex);
+    }
+  } // method saveRevokedCert
+
+  /** Checks that the certificate has the format of the database. */
+  private CertVariant checkFormat(CertVariant cert) throws CertificateException {
+    if (cert.certFormat() != certFormat) {
+      throw new CertificateException("the certificate is not a " + certFormat + " certificate");
+    }
+    return cert;
+  }
+
+  private void importCerts(Connection conn, int crlInfoId, CertWrapper caCert, File crlDir)
+      throws DataAccessException {
+    int caId = caCert.databaseId;
+    AtomicLong maxId = new AtomicLong(datasource.getMax(conn, "CERT", "ID"));
 
     // import the certificates
     // cert dirs
@@ -921,9 +1133,9 @@ class ImportCrl {
       int num = 0;
       for (File certFile : certFiles) {
         num++;
-        X509Cert cert;
+        CertVariant cert;
         try {
-          cert = X509Util.parseCert(certFile);
+          cert = checkFormat(CertUtil.parseCert(certFile));
         } catch (IllegalArgumentException | IOException | CertificateException ex) {
           LOG.warn("could not parse certificate {}, ignore it", certFile.getPath());
           continue;
@@ -968,13 +1180,13 @@ class ImportCrl {
 
       commit(conn);
     }
-  } // method importCrlRevokedCertificates
+  } // method importCerts
 
-  private static X509Cert parseCert(File certFile) throws ImportCrlException {
+  private static CertVariant parseCert(File certFile) throws ImportCrlException {
     try {
-      return X509Util.parseCert(certFile);
+      return CertUtil.parseCert(certFile);
     } catch (CertificateException | IOException ex) {
-      throw new ImportCrlException("could not parse X.509 certificate " +
+      throw new ImportCrlException("could not parse certificate " +
           "from file " + certFile + ": " + ex.getMessage(), ex);
     }
   } // method parseCert
@@ -1006,7 +1218,7 @@ class ImportCrl {
   } // method getCertInfo
 
   private void addCertificate(
-      AtomicLong maxId, int crlInfoId, CertWrapper caCert, X509Cert cert, String certLogId)
+      AtomicLong maxId, int crlInfoId, CertWrapper caCert, CertVariant cert, String certLogId)
       throws DataAccessException {
     int caId = caCert.databaseId;
 
@@ -1058,11 +1270,10 @@ class ImportCrl {
         // last update LUPDATE
         ps.setLong(offset++, Instant.now().getEpochSecond());
 
-        TBSCertificate tbsCert = cert.getCert().getTBSCertificate();
         // not before NBEFORE
-        ps.setLong(offset++, tbsCert.notBefore().getEpochSecond());
+        ps.setLong(offset++, cert.notBefore().getEpochSecond());
         // not after NAFTER
-        ps.setLong(offset++, tbsCert.notAfter().getEpochSecond());
+        ps.setLong(offset++, cert.notAfter().getEpochSecond());
         ps.setInt(offset++, crlInfoId);
 
         ps.setString(offset, b64CertHash);
@@ -1075,11 +1286,10 @@ class ImportCrl {
           // last update LUPDATE
           ps.setLong(offset++, Instant.now().getEpochSecond());
 
-          TBSCertificate tbsCert = cert.getCert().getTBSCertificate();
           // not before NBEFORE
-          ps.setLong(offset++, tbsCert.notBefore().getEpochSecond());
+          ps.setLong(offset++, cert.notBefore().getEpochSecond());
           // not after NAFTER
-          ps.setLong(offset++, tbsCert.notAfter().getEpochSecond());
+          ps.setLong(offset++, cert.notAfter().getEpochSecond());
           ps.setInt(offset++, crlInfoId);
 
           ps.setString(offset++, b64CertHash);
@@ -1221,5 +1431,25 @@ class ImportCrl {
 
     return StringUtil.isBlank(dirName) ? null : crlName;
   } // method getCrlNameFromDir
+
+  /**
+   * Returns the revocation time (epoch second).
+   *
+   * @param baseDate the base date (epoch second).
+   * @param date the offset to the base date in seconds, unsigned big-endian, 1 to 8 bytes.
+   */
+  static long revocationTime(long baseDate, byte[] date) throws ImportCrlException {
+    long offset = 0;
+    for (byte b : date) {
+      offset = (offset << 8) | (b & 0xff);
+    }
+
+    // offset is negative if it does not fit in a long
+    long time = baseDate + offset;
+    if (offset < 0 || (baseDate > 0 && time < 0)) {
+      throw new ImportCrlException("revocation time is out of range");
+    }
+    return time;
+  }
 
 }

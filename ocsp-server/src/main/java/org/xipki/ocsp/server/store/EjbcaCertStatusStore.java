@@ -5,13 +5,9 @@ package org.xipki.ocsp.server.store;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.xipki.asn1.x509.Certificate;
 import org.xipki.codec.Hex;
-import org.xipki.codec.asn1.Asn1Encoding;
-import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
-import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
@@ -24,25 +20,21 @@ import org.xipki.ocsp.api.RequestIssuer;
 import org.xipki.ocsp.server.IssuerFilter;
 import org.xipki.ocsp.server.OcspServerConf;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.CompareUtil;
 import org.xipki.util.misc.LogUtil;
 
-import java.io.File;
-import java.io.IOException;
 import java.math.BigInteger;
 import java.security.cert.CertificateEncodingException;
-import java.security.cert.CertificateException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -52,7 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Ejbca Cert Status Store definition.
+ * Ejbca Cert Status Store definition. The certificates are always X.509 certificates.
  *
  * @author Lijun Liao (xipki)
  */
@@ -65,6 +57,9 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
   private EjbcaIssuerStore issuerStore;
 
   private boolean initializationFailed;
+
+  /** Whether CertificateData has the column invalidityDate: absent in old versions of EJBCA. */
+  private boolean hasInvalidityDate;
 
   @Override
   protected void updateIssuerStore() {
@@ -99,20 +94,20 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
               continue;
             }
 
-            X509Cert cert = X509Util.parseCert(StringUtil.toUtf8Bytes(b64Cert.trim()));
+            CertVariant cert = CertVariant.ofX509(
+                X509Util.parseCert(StringUtil.toUtf8Bytes(b64Cert.trim())));
 
             EjbcaIssuerEntry issuerEntry = new EjbcaIssuerEntry(cert);
             String sha1Fp = issuerEntry.id();
 
-            if (!issuerFilter.includeIssuerWithSha1Fp(sha1Fp)) {
+            // the filter uses base64, the EJBCA database (id of the entry) hex fingerprints
+            if (!issuerFilter.includeIssuerWithSha1Fp(
+                HashAlgo.SHA1.base64Hash(cert.getEncoded()))) {
               continue;
             }
 
-            RequestIssuer reqIssuer = new RequestIssuer(HashAlgo.SHA1,
-                issuerEntry.getEncodedHash(HashAlgo.SHA1));
-
             for (EjbcaIssuerEntry m : newIssuers.values()) {
-              if (m.matchHash(reqIssuer)) {
+              if (m.hashes.conflicts(issuerEntry.hashes)) {
                 throw new Exception("found at least two issuers with the same subject and key");
               }
             }
@@ -135,7 +130,7 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
           Set<String> newIds = newIssuers.keySet();
           Set<String> ids = (issuerStore != null) ? issuerStore.ids() : Collections.emptySet();
 
-          boolean issuersUnchanged = (ids.size() == newIds.size())
+          boolean issuersUnchanged = issuerStore != null && (ids.size() == newIds.size())
               && ids.containsAll(newIds) && newIds.containsAll(ids);
 
           if (issuersUnchanged) {
@@ -150,6 +145,8 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
           }
 
           if (issuersUnchanged) {
+            // the previous update may have failed
+            initializationFailed = false;
             return;
           }
 
@@ -187,10 +184,6 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
   protected CertStatusInfo getCertStatus0(
       Instant time, RequestIssuer reqIssuer, BigInteger serialNumber, boolean includeCertHash,
       boolean includeRit, boolean inheritCaRevocation) throws OcspStoreException {
-    if (includeRit) {
-      throw new OcspStoreException("EJBCA store does not support includeRit");
-    }
-
     if (serialNumber.signum() != 1) { // non-positive serial number
       return CertStatusInfo.getUnknownCertStatusInfo(Instant.now(), null);
     }
@@ -221,6 +214,7 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
       boolean revoked = false;
       int reason = 0;
       long revTime = 0;
+      long invalTime = 0;
 
       PreparedStatement ps = datasource.prepareStatement(sql);
 
@@ -258,6 +252,10 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
             if (revoked) {
               reason = rs.getInt("revocationReason");
               revTime = rs.getLong("revocationDate") / 1000;
+              if (includeRit && hasInvalidityDate) {
+                // NULL and -1 if not set
+                invalTime = Math.max(0, rs.getLong("invalidityDate") / 1000);
+              }
             }
           }
         } // end if (rs.next())
@@ -276,8 +274,10 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
         byte[] certHash = (hexCertHash == null) ? null : Hex.decode(hexCertHash);
 
         if (revoked) {
-          CertRevocationInfo revInfo = new CertRevocationInfo(reason,
-              Instant.ofEpochSecond(revTime), null);
+          Instant invTime = (invalTime == 0 || invalTime == revTime)
+              ? null : Instant.ofEpochSecond(invalTime);
+          CertRevocationInfo revInfo = revocationInfo(reqIssuer,
+              new CertRevocationInfo(reason, Instant.ofEpochSecond(revTime), invTime));
 
           certStatusInfo = CertStatusInfo.getRevokedCertStatusInfo(revInfo,
               certHashAlgo, certHash, thisUpdate, null, null);
@@ -371,22 +371,32 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
 
     this.datasource = Args.notNull(datasource, "datasource");
 
+    try {
+      hasInvalidityDate = datasource.tableHasColumn(null, "CertificateData", "invalidityDate");
+    } catch (DataAccessException ex) {
+      throw new OcspStoreException("could not determine whether the table CertificateData has "
+          + "the column invalidityDate: " + ex.getMessage(), ex);
+    }
+    LOG.info("Store {}: the table CertificateData has {} column invalidityDate", name,
+        hasInvalidityDate ? "the" : "no");
+
     String coreSql = "notBefore,expireDate,status,revocationReason," +
+        (hasInvalidityDate ? "invalidityDate," : "") +
         "revocationDate FROM CertificateData WHERE cAFingerprint=? AND serialNumber=?";
     sqlCs = datasource.buildSelectFirstSql(1, coreSql);
 
     sqlCsWithCertHash = datasource.buildSelectFirstSql(1, "fingerprint," + coreSql);
 
-    Set<X509Cert> includeIssuers = null;
-    Set<X509Cert> excludeIssuers = null;
+    Set<CertVariant> includeIssuers = null;
+    Set<CertVariant> excludeIssuers = null;
 
     if (caCerts != null) {
       if (CollectionUtil.isNotEmpty(caCerts.includes())) {
-        includeIssuers = parseCerts(caCerts.includes(), basedir);
+        includeIssuers = DbCertStatusStore.parseCerts(caCerts.includes(), basedir);
       }
 
       if (CollectionUtil.isNotEmpty(caCerts.excludes())) {
-        excludeIssuers = parseCerts(caCerts.excludes(), basedir);
+        excludeIssuers = DbCertStatusStore.parseCerts(caCerts.excludes(), basedir);
       }
     }
 
@@ -399,32 +409,19 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
 
   @Override
   public boolean knowsIssuer(RequestIssuer reqIssuer) {
-    return null != issuerStore.getIssuerForFp(reqIssuer);
+    return issuerStore != null && null != issuerStore.getIssuerForFp(reqIssuer);
   }
 
   @Override
-  public X509Cert getIssuerCert(RequestIssuer reqIssuer) {
-    EjbcaIssuerEntry issuer = issuerStore.getIssuerForFp(reqIssuer);
+  public CertVariant getIssuerCert(RequestIssuer reqIssuer) {
+    EjbcaIssuerEntry issuer =
+        issuerStore == null ? null : issuerStore.getIssuerForFp(reqIssuer);
     return (issuer == null) ? null : issuer.cert();
   }
 
   protected boolean isInitializationFailed() {
     return initializationFailed;
   }
-
-  private static Set<X509Cert> parseCerts(Collection<String> certFiles, String basedir)
-      throws OcspStoreException {
-    Set<X509Cert> certs = new HashSet<>(certFiles.size());
-    for (String certFile : certFiles) {
-      try {
-        certs.add(X509Util.parseCert(new File(IoUtil.resolvePath(basedir, certFile))));
-      } catch (CertificateException | IOException ex) {
-        throw new OcspStoreException("could not parse X.509 certificate " +
-            "from file " + certFile + ": " + ex.getMessage(), ex);
-      }
-    }
-    return certs;
-  } // method parseCerts
 
   /**
    * Extracts the first value of the given type in the entry of the key in the CA data (a map
@@ -466,67 +463,28 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
 
     private final String id;
 
-    private final Map<HashAlgo, byte[]> issuerHashMap;
+    private final IssuerHashes hashes;
 
     private final Instant notBefore;
 
-    private final X509Cert cert;
+    private final CertVariant cert;
 
     private CertRevocationInfo revocationInfo;
 
-    public EjbcaIssuerEntry(X509Cert cert) throws CertificateEncodingException {
+    public EjbcaIssuerEntry(CertVariant cert) throws CertificateEncodingException {
       this.cert = Args.notNull(cert, "cert");
       this.notBefore = cert.notBefore();
       byte[] encodedCert = cert.getEncoded();
       this.id = HashAlgo.SHA1.hexHash(encodedCert);
-      this.issuerHashMap = getIssuerHashAndKeys(encodedCert);
+      this.hashes = new IssuerHashes(cert);
     }
-
-    private static Map<HashAlgo, byte[]> getIssuerHashAndKeys(byte[] encodedCert)
-        throws CertificateEncodingException {
-      byte[] encodedName;
-      byte[] encodedKey;
-      try {
-        Certificate bcCert = Certificate.fromEncoded(encodedCert);
-        encodedName = bcCert.getSubject().getEncoded(Asn1Encoding.DER);
-        encodedKey  = bcCert.getSubjectPublicKeyInfo().subjectPublicKey();
-      } catch (IllegalArgumentException | CodecException ex) {
-        throw new CertificateEncodingException(ex.getMessage(), ex);
-      }
-
-      Map<HashAlgo, byte[]> hashes = new HashMap<>();
-      for (HashAlgo ha : HashAlgo.values()) {
-        int hlen = ha.length();
-        byte[] nameAndKeyHash = new byte[(2 + hlen) << 1];
-        int offset = 0;
-        nameAndKeyHash[offset++] = 0x04;
-        nameAndKeyHash[offset++] = (byte) hlen;
-        System.arraycopy(ha.hash(encodedName), 0, nameAndKeyHash, offset, hlen);
-        offset += hlen;
-
-        nameAndKeyHash[offset++] = 0x04;
-        nameAndKeyHash[offset++] = (byte) hlen;
-        System.arraycopy(ha.hash(encodedKey), 0, nameAndKeyHash, offset, hlen);
-
-        hashes.put(ha, nameAndKeyHash);
-      }
-      return hashes;
-    } // method getIssuerHashAndKeys
 
     public String id() {
       return id;
     }
 
-    public byte[] getEncodedHash(HashAlgo hashAlgo) {
-      byte[] data = issuerHashMap.get(hashAlgo);
-      return Arrays.copyOf(data, data.length);
-    }
-
     public boolean matchHash(RequestIssuer reqIssuer) {
-      byte[] issuerHash = issuerHashMap.get(reqIssuer.hashAlgorithm());
-      return issuerHash != null &&
-          CompareUtil.areEqual(issuerHash, 0, reqIssuer.data(),
-              reqIssuer.nameHashFrom(), issuerHash.length);
+      return hashes.match(reqIssuer);
     }
 
     public void setRevocationInfo(Instant revocationTime) {
@@ -542,7 +500,7 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
       return notBefore;
     }
 
-    public X509Cert cert() {
+    public CertVariant cert() {
       return cert;
     }
 
@@ -563,7 +521,7 @@ public class EjbcaCertStatusStore extends AbstractDbCertStatusStore {
 
       EjbcaIssuerEntry other = (EjbcaIssuerEntry) obj;
       return id.equals(other.id) && CompareUtil.equals(revocationInfo, other.revocationInfo);
-      // The comparison of id implies the comparison of issuerHashMap, notBefore and cert.
+      // The comparison of id implies the comparison of hashes, notBefore and cert.
     } // method equals
 
   }

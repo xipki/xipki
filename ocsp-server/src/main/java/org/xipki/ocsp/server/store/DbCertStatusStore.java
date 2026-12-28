@@ -10,6 +10,7 @@ import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataAccessException;
 import org.xipki.datasource.DataSourceWrapper;
@@ -21,9 +22,9 @@ import org.xipki.ocsp.api.RequestIssuer;
 import org.xipki.ocsp.server.IssuerFilter;
 import org.xipki.ocsp.server.OcspServerConf;
 import org.xipki.pkix.cert.CertRevocationInfo;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.LogUtil;
 
@@ -111,12 +112,9 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
             }
 
             int id = rs.getInt("ID");
-            Instant revTime = null;
             String str = rs.getString("REV_INFO");
-            if (str != null) {
-              revTime = CertRevocationInfo.fromEncoded(str).revocationTime();
-            }
-            newIssuers.put(id, new SimpleIssuerEntry(id, revTime));
+            CertRevocationInfo revInfo = str == null ? null : CertRevocationInfo.fromEncoded(str);
+            newIssuers.put(id, new SimpleIssuerEntry(id, revInfo));
           }
 
           // no change in the issuerStore
@@ -143,6 +141,7 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
         }
       } // end if(initialized)
 
+      CertFormat certFormat = getCertFormat(datasource);
       final String sql = "SELECT ID,NBEFORE,REV_INFO,S1C,CERT,CRL_ID FROM ISSUER";
       PreparedStatement ps = preparedStatement(sql);
 
@@ -156,21 +155,16 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
             continue;
           }
 
-          X509Cert cert = X509Util.parseCert(StringUtil.toUtf8Bytes(rs.getString("CERT")));
-          IssuerEntry caInfoEntry = new IssuerEntry(rs.getInt("ID"), cert);
-          RequestIssuer reqIssuer = new RequestIssuer(HashAlgo.SHA1,
-              caInfoEntry.getEncodedHash(HashAlgo.SHA1));
-
-          for (IssuerEntry existingIssuer : caInfos) {
-            if (existingIssuer.matchHash(reqIssuer)) {
-              throw new Exception("found at least two issuers with the same subject and key");
-            }
-          }
+          int id = rs.getInt("ID");
+          CertVariant cert = parseIssuerCert(certFormat, id,
+              StringUtil.toUtf8Bytes(rs.getString("CERT")));
+          IssuerEntry caInfoEntry = new IssuerEntry(id, cert);
+          checkNoConflict(caInfoEntry, caInfos);
 
           String str = rs.getString("REV_INFO");
           if (str != null) {
             CertRevocationInfo revInfo = CertRevocationInfo.fromEncoded(str);
-            caInfoEntry.setRevocationInfo(revInfo.revocationTime());
+            caInfoEntry.setRevocationInfo(revInfo);
           }
 
           caInfoEntry.setCrlId(rs.getInt("CRL_ID"));
@@ -354,8 +348,8 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
         if (revoked) {
           Instant invTime = (invalTime == 0 || invalTime == revTime)
               ? null : Instant.ofEpochSecond(invalTime);
-          CertRevocationInfo revInfo = new CertRevocationInfo(reason,
-              Instant.ofEpochSecond(revTime), invTime);
+          CertRevocationInfo revInfo = revocationInfo(reqIssuer,
+              new CertRevocationInfo(reason, Instant.ofEpochSecond(revTime), invTime));
           certStatusInfo = CertStatusInfo.getRevokedCertStatusInfo(revInfo,
               certHashAlgo, certHash, thisUpdate, nextUpdate, null);
         } else {
@@ -377,7 +371,7 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
             date = issuer.notBefore();
           } else {
             Instant t1 = Instant.now().minus(retentionInterval, ChronoUnit.DAYS);
-            date = issuer.notBefore().isBefore(t1) ? issuer.notBefore() : t1;
+            date = issuer.notBefore().isAfter(t1) ? issuer.notBefore() : t1;
           }
 
           certStatusInfo.setArchiveCutOff(date);
@@ -388,7 +382,7 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
         return certStatusInfo;
       }
 
-      CertRevocationInfo caRevInfo = issuer.revocationInfo();
+      CertRevocationInfo caRevInfo = issuer.revocationInfo(reqIssuer);
       CertStatus certStatus = certStatusInfo.certStatus();
       boolean replaced = false;
       if (certStatus == CertStatus.GOOD) {
@@ -463,8 +457,8 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
           ex);
     }
 
-    Set<X509Cert> includeIssuers = null;
-    Set<X509Cert> excludeIssuers = null;
+    Set<CertVariant> includeIssuers = null;
+    Set<CertVariant> excludeIssuers = null;
 
     if (caCerts != null) {
       if (CollectionUtil.isNotEmpty(caCerts.includes())) {
@@ -489,19 +483,19 @@ public class DbCertStatusStore extends AbstractDbCertStatusStore {
   }
 
   @Override
-  public X509Cert getIssuerCert(RequestIssuer reqIssuer) {
+  public CertVariant getIssuerCert(RequestIssuer reqIssuer) {
     IssuerEntry issuer = issuerStore.getIssuerForFp(reqIssuer);
     return (issuer == null) ? null : issuer.cert();
   }
 
-  static Set<X509Cert> parseCerts(Collection<String> certFiles, String basedir)
+  static Set<CertVariant> parseCerts(Collection<String> certFiles, String basedir)
       throws OcspStoreException {
-    Set<X509Cert> certs = new HashSet<>(certFiles.size());
+    Set<CertVariant> certs = new HashSet<>(certFiles.size());
     for (String certFile : certFiles) {
       try {
-        certs.add(X509Util.parseCert(new File(IoUtil.resolvePath(basedir, certFile))));
+        certs.add(CertUtil.parseCert(new File(IoUtil.resolvePath(basedir, certFile))));
       } catch (CertificateException | IOException ex) {
-        throw new OcspStoreException("could not parse X.509 certificate from file " +
+        throw new OcspStoreException("could not parse certificate from file " +
             certFile + ": " + ex.getMessage(), ex);
       }
     }

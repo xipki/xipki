@@ -7,9 +7,9 @@ import org.xipki.codec.exception.InvalidConfException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.crypto.core.HashAlgo;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.sign.CertPathValidationModel;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.conf.FileOrBinary;
 import org.xipki.util.conf.QuadrupleState;
 import org.xipki.util.misc.CollectionUtil;
@@ -19,7 +19,9 @@ import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -58,9 +60,9 @@ public class RequestOption {
 
   private final Set<HashAlgo> hashAlgos;
 
-  private final Set<X509Cert> trustanchors;
+  private final Set<CertVariant> trustanchors;
 
-  private final Set<X509Cert> certs;
+  private final Set<CertVariant> certs;
 
   private final CertPathValidationModel certpathValidationModel;
 
@@ -99,7 +101,11 @@ public class RequestOption {
     // Request versions
 
     versions = new HashSet<>();
-    for (String m : conf.versions()) {
+    List<String> confVersions = conf.versions();
+    if (confVersions == null) {
+      confVersions = Collections.singletonList("v1");
+    }
+    for (String m : confVersions) {
       if ("v1".equalsIgnoreCase(m)) {
         versions.add(0);
       } else {
@@ -143,7 +149,7 @@ public class RequestOption {
     certpathValidationModel = certpathConf.validationModel();
 
     try {
-      Set<X509Cert> tmpCerts = getCerts(certpathConf.trustanchors(), basedir);
+      Set<CertVariant> tmpCerts = getCerts(certpathConf.trustanchors(), basedir);
       trustanchors = new HashSet<>(tmpCerts.size());
       trustanchors.addAll(tmpCerts);
     } catch (Exception ex) {
@@ -203,7 +209,7 @@ public class RequestOption {
     return certpathValidationModel;
   }
 
-  public Set<X509Cert> trustanchors() {
+  public Set<CertVariant> trustanchors() {
     return trustanchors;
   }
 
@@ -211,18 +217,18 @@ public class RequestOption {
     return versions == null || versions.contains(version);
   }
 
-  public Set<X509Cert> certs() {
+  public Set<CertVariant> certs() {
     return certs;
   }
 
-  private static Set<X509Cert> getCerts(OcspServerConf.CertCollection conf, String basedir)
+  private static Set<CertVariant> getCerts(OcspServerConf.CertCollection conf, String basedir)
       throws CertificateException, IOException {
     Args.notNull(conf, "conf");
-    Set<X509Cert> tmpCerts = new HashSet<>();
+    Set<CertVariant> tmpCerts = new HashSet<>();
 
     if (conf.certs() != null) {
       for (FileOrBinary fn : conf.certs()) {
-        tmpCerts.add(X509Util.parseCert(fn.readContent(basedir)));
+        tmpCerts.add(CertUtil.parseCert(fn.readContent(basedir)));
       }
     } else if (conf.dir() != null) {
       File dir = new File(IoUtil.resolvePath(basedir, conf.dir()));
@@ -230,7 +236,7 @@ public class RequestOption {
       if (files != null) {
         for (File file : files) {
           if (file.exists() && file.isFile()) {
-            tmpCerts.add(X509Util.parseCert(file));
+            tmpCerts.add(CertUtil.parseCert(file));
           }
         }
       }

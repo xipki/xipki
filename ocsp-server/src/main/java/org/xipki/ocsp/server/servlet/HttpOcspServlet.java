@@ -12,6 +12,7 @@ import org.xipki.codec.util.StringUtil;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.ocsp.server.OcspRespWithCacheInfo;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
 import org.xipki.ocsp.server.ResponderAndPath;
 import org.xipki.util.http.HttpConstants;
@@ -40,10 +41,6 @@ class HttpOcspServlet {
   private static final Logger LOG = LoggerFactory.getLogger(HttpOcspServlet.class);
 
   private static final long DFLT_CACHE_MAX_AGE = 60; // 1 minute
-
-  private static final String CT_REQUEST = "application/ocsp-request";
-
-  private static final String CT_RESPONSE = "application/ocsp-response";
 
   // IMF-fixdate as specified in RFC 9110, e.g. Sun, 06 Nov 1994 08:49:37 GMT
   private static final DateTimeFormatter HTTP_DATE_FORMATTER =
@@ -83,10 +80,15 @@ class HttpOcspServlet {
         return new HttpResponse(HttpStatusCode.SC_NOT_FOUND);
       }
 
-      // accept only "application/ocsp-request" as content type
+      // The content type specifies the type of the OCSP request. If it is not present, the type
+      // is determined by the request itself.
       String reqContentType = req.getHeader("Content-Type");
-      if (!CT_REQUEST.equalsIgnoreCase(reqContentType)) {
-        return new HttpResponse(HttpStatusCode.SC_UNSUPPORTED_MEDIA_TYPE);
+      OcspType type = null;
+      if (reqContentType != null && !reqContentType.trim().isEmpty()) {
+        type = OcspType.ofRequestContentType(reqContentType);
+        if (type == null) {
+          return new HttpResponse(HttpStatusCode.SC_UNSUPPORTED_MEDIA_TYPE);
+        }
       }
 
       Responder responder = responderAndPath.responder();
@@ -96,7 +98,15 @@ class HttpOcspServlet {
         return new HttpResponse(HttpStatusCode.SC_REQUEST_ENTITY_TOO_LARGE);
       }
 
-      OcspRespWithCacheInfo ocspRespWithCacheInfo = server.answer(responder, reqContent, false);
+      if (type == null) {
+        if (reqContent.length == 0) {
+          return new HttpResponse(HttpStatusCode.SC_BAD_REQUEST);
+        }
+        type = OcspType.ofRequest(reqContent);
+      }
+
+      OcspRespWithCacheInfo ocspRespWithCacheInfo =
+          server.answer(type, responder, reqContent, false);
       if (ocspRespWithCacheInfo == null || ocspRespWithCacheInfo.response() == null) {
         LOG.error("processRequest returned null, this should not happen");
         return new HttpResponse(HttpStatusCode.SC_INTERNAL_SERVER_ERROR);
@@ -108,7 +118,8 @@ class HttpOcspServlet {
             LogUtil.base64Encode(reqContent), LogUtil.base64Encode(encodedOcspResp));
       }
 
-      return new HttpResponse(HttpStatusCode.SC_OK, CT_RESPONSE, null, encodedOcspResp);
+      return new HttpResponse(HttpStatusCode.SC_OK, type.responseContentType(), null,
+          encodedOcspResp);
     } catch (Throwable th) {
       if (th instanceof EOFException) {
         LogUtil.warn(LOG, th, "Connection reset by peer");
@@ -159,11 +170,14 @@ class HttpOcspServlet {
       }
 
       byte[] ocsReqBytes = base64Decode(StringUtil.toUtf8Bytes(b64OcspReq));
-      if (ocsReqBytes == null) {
+      if (ocsReqBytes == null || ocsReqBytes.length == 0) {
         return new HttpResponse(HttpStatusCode.SC_BAD_REQUEST);
       }
 
-      OcspRespWithCacheInfo ocspRespWithCacheInfo = server.answer(responder, ocsReqBytes, true);
+      // a GET request has no content, hence no content type
+      OcspType type = OcspType.ofRequest(ocsReqBytes);
+      OcspRespWithCacheInfo ocspRespWithCacheInfo =
+          server.answer(type, responder, ocsReqBytes, true);
       if (ocspRespWithCacheInfo == null || ocspRespWithCacheInfo.response() == null) {
         LOG.error("processRequest returned null, this should not happen");
         return new HttpResponse(HttpStatusCode.SC_INTERNAL_SERVER_ERROR);
@@ -215,7 +229,8 @@ class HttpOcspServlet {
             Long.toString(maxAge), ",public,no-transform,must-revalidate"));
       } // end if (ocspRespWithCacheInfo)
 
-      return new HttpResponse(HttpStatusCode.SC_OK, CT_RESPONSE, headers, encodedOcspResp);
+      return new HttpResponse(HttpStatusCode.SC_OK, type.responseContentType(), headers,
+          encodedOcspResp);
     } catch (Throwable th) {
       LOG.error("Throwable thrown, this should not happen!", th);
       return new HttpResponse(HttpStatusCode.SC_INTERNAL_SERVER_ERROR);

@@ -17,8 +17,8 @@ import org.xipki.datasource.SqlUtil;
 import org.xipki.ocsp.api.RequestIssuer;
 import org.xipki.ocsp.server.OcspRespWithCacheInfo;
 import org.xipki.ocsp.server.OcspRespWithCacheInfo.ResponseCacheInfo;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.util.CertUtil;
 import org.xipki.util.conf.Validity;
 import org.xipki.util.misc.LogUtil;
 
@@ -205,7 +205,7 @@ public class ResponseCacher implements Closeable {
     return issuerStore.getIssuerForFp(reqIssuer);
   }
 
-  public synchronized IssuerEntry storeIssuer(X509Cert issuerCert)
+  public synchronized IssuerEntry storeIssuer(CertVariant issuerCert)
       throws CertificateException, DataAccessException {
     if (!master) {
       throw new IllegalStateException("storeIssuer is not permitted in slave mode");
@@ -256,7 +256,8 @@ public class ResponseCacher implements Closeable {
   /**
    * Returns the cached response.
    * @param responderTag
-   *        Distinguishes the responses of different responders.
+   *        Distinguishes the responses of different responders, and those of one responder which
+   *        do not fit the same request.
    */
   public OcspRespWithCacheInfo getOcspResponse(
       int issuerId, byte[] responderTag, BigInteger serialNumber, SignAlgo sigAlgo)
@@ -474,7 +475,7 @@ public class ResponseCacher implements Closeable {
             ps.setInt(1, id);
             rs = ps.executeQuery();
             rs.next();
-            X509Cert cert = X509Util.parseCert(StringUtil.toUtf8Bytes(rs.getString("CERT")));
+            CertVariant cert = CertUtil.parseCert(StringUtil.toUtf8Bytes(rs.getString("CERT")));
             IssuerEntry caInfoEntry = new IssuerEntry(id, cert);
             issuerStore.addIssuer(caInfoEntry);
             LOG.info("added issuer {}", id);

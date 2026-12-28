@@ -3,10 +3,10 @@
 
 package org.xipki.ocsp.server.store;
 
-import java.time.Instant;
+import org.xipki.pkix.cert.CertRevocationInfo;
 
 /**
- * Simple IssuerEntry containing only the id and RevocationTime.
+ * Simple IssuerEntry containing only the id and the revocation times.
  *
  * @author Lijun Liao (xipki)
  */
@@ -14,11 +14,11 @@ class SimpleIssuerEntry {
 
   private final int id;
 
-  private final Instant revocationTime;
+  private final CertRevocationInfo revocationInfo;
 
-  SimpleIssuerEntry(int id, Instant revocationTime) {
+  SimpleIssuerEntry(int id, CertRevocationInfo revocationInfo) {
     this.id = id;
-    this.revocationTime = revocationTime;
+    this.revocationInfo = revocationInfo;
   }
 
   public boolean match(IssuerEntry issuer) {
@@ -26,13 +26,15 @@ class SimpleIssuerEntry {
       return false;
     }
 
-    if (revocationTime == null) {
+    if (revocationInfo == null) {
       return issuer.revocationInfo() == null;
     }
 
     return issuer.revocationInfo() != null
-        && revocationTime == Instant.ofEpochSecond(
-            issuer.revocationInfo().revocationTime().getEpochSecond());
+        && revocationInfo.revocationTime().getEpochSecond()
+            == issuer.revocationInfo().revocationTime().getEpochSecond()
+        && AbstractDbCertStatusStore.earlierTime(revocationInfo).getEpochSecond()
+            == issuer.c509RevocationTime().getEpochSecond();
   }
 
 } // class SimpleIssuerEntry

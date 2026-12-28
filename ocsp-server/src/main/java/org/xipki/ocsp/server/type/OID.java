@@ -4,8 +4,8 @@
 package org.xipki.ocsp.server.type;
 
 import org.xipki.codec.asn1.Asn1Oid;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.OcspOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.OcspOIDs;
 import org.xipki.util.misc.CompareUtil;
 
 /**
@@ -20,6 +20,7 @@ public enum OID {
   ID_ISISMTT_AT_CERTHASH(ExtensionOIDs.isismtt_at_certHash),
 
   ID_INVALIDITY_DATE(ExtensionOIDs.invalidityDate),
+  ID_PKIX_OCSP_CRL(OcspOIDs.id_pkix_ocsp_crl),
   ID_PKIX_OCSP_ARCHIVE_CUTOFF(OcspOIDs.id_pkix_ocsp_archive_cutoff),
   ID_PKIX_OCSP_RESPONSE(OcspOIDs.id_pkix_ocsp_response);
 

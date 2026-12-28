@@ -1,13 +1,16 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.server.test;
+package org.xipki.ocsp.server.x509;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.xipki.asn1.ocsp.BasicOCSPResponse;
+import org.xipki.asn1.ocsp.CertID;
 import org.xipki.asn1.ocsp.OCSPRequest;
+import org.xipki.asn1.ocsp.OCSPResponse;
 import org.xipki.asn1.ocsp.Request;
 import org.xipki.asn1.ocsp.TBSRequest;
 import org.xipki.asn1.x509.Extension;
@@ -15,9 +18,11 @@ import org.xipki.asn1.x509.Extensions;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.server.OcspServer;
+import org.xipki.ocsp.server.OcspType;
 import org.xipki.ocsp.server.Responder;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.util.X509Util;
@@ -98,6 +103,29 @@ public class OcspResponseCacheH2Test {
     Assert.assertEquals(before + 1, cacheEntries());
   }
 
+  /** The cached response has the hash algorithm of the request. */
+  @Test
+  public void hashAlgorithm() throws Exception {
+    BigInteger serial = issue("cache-hash.example.org");
+    int before = cacheEntries();
+    HashAlgo[] hashAlgos = {HashAlgo.SHA1, HashAlgo.SHA256};
+    byte[][] responses = new byte[2][];
+
+    for (int round = 0; round < 2; round++) {
+      for (int i = 0; i < 2; i++) {
+        byte[] response = answer(OcspTestUtil.request(
+            OcspTestUtil.certId(hashAlgos[i], caCert, serial)));
+        Assert.assertEquals(hashAlgos[i].oid(), certId(response).getHashAlgorithm().getAlgorithm());
+        if (round == 0) {
+          responses[i] = response;
+        } else {
+          Assert.assertArrayEquals("from the cache", responses[i], response);
+        }
+      }
+    }
+    Assert.assertEquals(before + 2, cacheEntries());
+  }
+
   @Test
   public void responseWithNonceIsNotCached() throws Exception {
     BigInteger serial = issue("cache-nonce.example.org");
@@ -109,8 +137,14 @@ public class OcspResponseCacheH2Test {
     Assert.assertEquals("no cache entry for a request with nonce", before, cacheEntries());
   }
 
+  private static CertID certId(byte[] response) throws Exception {
+    BasicOCSPResponse basic = BasicOCSPResponse.fromEncoded(
+        OCSPResponse.fromEncoded(response).getResponseBytes().getResponse().getOctets());
+    return basic.getTbsResponseData().getResponses().get(0).getCertID();
+  }
+
   private static byte[] answer(byte[] request) throws Exception {
-    return server.answer(responder, request, false).response();
+    return server.answer(OcspType.X509, responder, request, false).response();
   }
 
   private static BigInteger issue(String commonName) throws Exception {

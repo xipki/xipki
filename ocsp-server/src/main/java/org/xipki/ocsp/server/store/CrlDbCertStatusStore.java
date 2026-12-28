@@ -6,11 +6,14 @@ package org.xipki.ocsp.server.store;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xipki.codec.Hex;
+import org.xipki.codec.cbor.CborDecoder;
+import org.xipki.codec.cbor.StreamCborDecoder;
 import org.xipki.codec.exception.CodecException;
 import org.xipki.codec.json.JsonMap;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.api.OcspStoreException;
@@ -23,6 +26,7 @@ import org.xipki.util.misc.DateUtil;
 import org.xipki.util.misc.LogUtil;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -121,6 +125,8 @@ public class CrlDbCertStatusStore extends DbCertStatusStore {
   private static final Logger LOG = LoggerFactory.getLogger(CrlDbCertStatusStore.class);
 
   private static final String CT_PKIX_CRL = "application/pkix-crl";
+
+  private static final String CT_C509_CRL = "application/c509-crl+cbor";
 
   private final CrlUpdateService storeUpdateService = new CrlUpdateService();
 
@@ -463,9 +469,11 @@ public class CrlDbCertStatusStore extends DbCertStatusStore {
     }
     String contentType = downResult.contentType();
 
-    if (!CT_PKIX_CRL.equals(contentType)) {
+    CertFormat certFormat = getCertFormat(datasource);
+    String expectedContentType = certFormat == CertFormat.C509 ? CT_C509_CRL : CT_PKIX_CRL;
+    if (!expectedContentType.equals(contentType)) {
       LOG.error("Downloading CRL failed, expected content type {}, but received {}",
-          CT_PKIX_CRL, contentType);
+          expectedContentType, contentType);
       return;
     }
 
@@ -480,8 +488,50 @@ public class CrlDbCertStatusStore extends DbCertStatusStore {
     }
 
     // Extract CRLNumber from the CRL
-    CrlStreamParser newCrlStreamParser = new CrlStreamParser(tmpCrlFile);
-    BigInteger newCrlNumber = newCrlStreamParser.crlNumber();
+    /**
+     * C509CertificateList = [
+     *   TBSCertList,
+     *   signatureValue : any,
+     * ]
+     *
+     * TBSCertList = (
+     *   CRLInfoData,
+     *   revokedCertsList       : [+ PerIssuerRevokedCerts] / null
+     * )
+     *
+     * C509CRLInfo = [ CRLInfoData ]
+     *
+     * CRLInfoData = (
+     *   crlType                : 0, ; int16
+     *   signatureAlgorithm     : IntAlgorithmIdentifier,
+     *   authoritySubject       : Name / #6.121(bytes),
+     *   authorityKeyIdentifier : bytes,
+     *   crlNumber              : CRLNumber,
+     *   thisUpdate             : ~time,
+     *   nextUpdate             : uint63,
+     *   baseCrlNumber          : CRLNumber / null,
+     *   crlExtensions          : IntExtensions,
+     * )
+     */
+    BigInteger newCrlNumber;
+    if (certFormat == CertFormat.X509) {
+      newCrlNumber = new CrlStreamParser(tmpCrlFile).crlNumber();
+      if (newCrlNumber == null) {
+        LOG.error("Downloading CRL failed, the CRL has no crlNumber");
+        return;
+      }
+    } else {
+      try (CborDecoder decoder = new StreamCborDecoder(new FileInputStream(tmpCrlFile))) {
+        // C509CertificateList = [ CRLInfoData..., revokedCertsList, signatureValue ]
+        decoder.readArrayLength();
+        // crlNumber is the fifth element
+        decoder.readInt(); // crlType
+        decoder.readInt(); // signatureAlgorithm
+        decoder.readNext(); // authoritySubject
+        decoder.readByteString(); // authorityKeyIdentifier
+        newCrlNumber = BigInteger.valueOf(decoder.readLong());
+      }
+    }
 
     boolean useNewCrl = crlNumber == null || newCrlNumber.compareTo(crlNumber) > 0;
 

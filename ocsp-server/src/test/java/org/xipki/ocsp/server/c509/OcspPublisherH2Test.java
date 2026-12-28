@@ -1,24 +1,24 @@
 // Copyright (c) 2013-2026 xipki. All rights reserved.
 // License Apache License 2.0
 
-package org.xipki.ocsp.server.test;
+package org.xipki.ocsp.server.c509;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
-import org.xipki.asn1.ocsp.OcspCertStatus;
-import org.xipki.asn1.x509.CRLReason;
+import org.xipki.c509.ocsp.C509CertStatus;
 import org.xipki.ca.api.mgmt.entry.PublisherEntry;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
 import org.xipki.ca.server.test.CaH2TestEnv;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.ocsp.server.OcspServer;
 import org.xipki.ocsp.server.Responder;
+import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CrlReason;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.util.X509Util;
+import org.xipki.pkix.util.C509Util;
 import org.xipki.util.conf.ConfigurableProperties;
 import org.xipki.util.misc.NameId;
 
@@ -51,13 +51,14 @@ public class OcspPublisherH2Test {
 
   private static Responder responder;
 
-  private static X509Cert caCert;
+  private static C509Cert caCert;
 
   @BeforeClass
   public static void init() throws Exception {
-    env = new CaH2TestEnv(true);
+    env = new CaH2TestEnv(
+        new CaH2TestEnv.Options().certFormat(CertFormat.C509).extraDatabases("ocsp"));
     caManager = env.caManager();
-    caCert = env.caCert();
+    caCert = env.c509CaCert();
 
     // the publisher publishes the CA when it is added to the CA
     caManager.addPublisher(new PublisherEntry(new NameId(null, PUBLISHER), "ocsp",
@@ -67,7 +68,7 @@ public class OcspPublisherH2Test {
     server = new OcspServer(env.workDir().toString());
     server.setSecurityFactory(env.securities().securityFactory());
     server.setConfFile(OcspTestUtil.writeResponderConf(env.workDir(), env.ocspDbConf(),
-        "{\"datasource\": \"ocspdb\", \"type\": \"xipki-db\", \"conf\": {}}", "unknown", "")
+        "{\"datasource\": \"ocspdb\", \"type\": \"xipki-db\", \"conf\": {}}", "notIssued", "")
         .toString());
     server.init(true);
     responder = server.getResponder("responder1");
@@ -87,30 +88,56 @@ public class OcspPublisherH2Test {
   @Test
   public void goodCertificate() throws Exception {
     BigInteger serial = issue("ocsp-good.example.org");
-    Assert.assertEquals("good", OcspCertStatus.GOOD, status(serial));
+    Assert.assertEquals("good", C509CertStatus.Kind.GOOD, status(serial).kind());
   }
 
   @Test
   public void revokedCertificate() throws Exception {
     BigInteger serial = issue("ocsp-revoked.example.org");
-    caManager.revokeCertificate(CA, serial, CrlReason.KEY_COMPROMISE, null);
-    OcspCertStatus status = status(serial);
-    Assert.assertNotNull("revoked", status.getRevoked());
-    Assert.assertEquals(CRLReason.keyCompromise, status.getRevoked().getRevocationReason());
+    caManager.revokeCertificate(CA, serial, CrlReason.KEY_COMPROMISE);
+    C509CertStatus status = status(serial);
+    Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+    Assert.assertEquals(CrlReason.KEY_COMPROMISE.code(), status.reason());
+  }
+
+  /** The mandatory reason must not disclose the real one if includeRevReason is false. */
+  @Test
+  public void revocationReasonIsNotDisclosed() throws Exception {
+    BigInteger serial = issue("ocsp-no-reason.example.org");
+    caManager.revokeCertificate(CA, serial, CrlReason.KEY_COMPROMISE);
+
+    Path conf = OcspTestUtil.writeResponderConf(
+        Files.createTempDirectory("xipki-ocsp-no-reason"), env.ocspDbConf(),
+        "{\"datasource\": \"ocspdb\", \"type\": \"xipki-db\", \"conf\": {}}", "notIssued", "");
+    String text = Files.readString(conf);
+    String changed = text.replace("\"includeRevReason\": true", "\"includeRevReason\": false");
+    Assert.assertNotEquals(text, changed);
+    Files.writeString(conf, changed);
+
+    OcspServer server2 = new OcspServer(env.workDir().toString());
+    try {
+      server2.setSecurityFactory(env.securities().securityFactory());
+      server2.setConfFile(conf.toString());
+      server2.init(true);
+      C509CertStatus status = OcspTestUtil.status(
+          server2, server2.getResponder("responder1"), caCert, serial);
+      Assert.assertEquals(C509CertStatus.Kind.REVOKED, status.kind());
+      Assert.assertEquals(CrlReason.UNSPECIFIED.code(), status.reason());
+    } finally {
+      server2.close();
+    }
   }
 
   @Test
   public void suspendedAndUnsuspendedCertificate() throws Exception {
     BigInteger serial = issue("ocsp-hold.example.org");
-    caManager.revokeCertificate(CA, serial, CrlReason.CERTIFICATE_HOLD, null);
-    Assert.assertEquals(CRLReason.certificateHold,
-        status(serial).getRevoked().getRevocationReason());
+    caManager.revokeCertificate(CA, serial, CrlReason.CERTIFICATE_HOLD);
+    Assert.assertEquals(CrlReason.CERTIFICATE_HOLD.code(), status(serial).reason());
 
     caManager.unsuspendCertificate(CA, serial);
-    Assert.assertEquals("good after unsuspend", OcspCertStatus.GOOD, status(serial));
+    Assert.assertEquals("good after unsuspend", C509CertStatus.Kind.GOOD, status(serial).kind());
   }
 
-  /** RFC 6960, section 2.2: non-issued certificates are revoked, certificateHold, time 0. */
   @Test
   public void removedCertificateIsNonIssued() throws Exception {
     BigInteger serial = issue("ocsp-removed.example.org");
@@ -134,13 +161,14 @@ public class OcspPublisherH2Test {
     assertNonIssued(status(serial));
 
     caManager.republishCertificates(CA, List.of(PUBLISHER), 1);
-    Assert.assertEquals("good", OcspCertStatus.GOOD, status(serial));
+    Assert.assertEquals("good", C509CertStatus.Kind.GOOD, status(serial).kind());
   }
 
   // ---------------------------------------------------------------- helpers
 
-  private static void assertNonIssued(OcspCertStatus status) {
-    OcspTestUtil.assertNonIssued(status);
+  /** unknownCertBehaviour notIssued: a certificate unknown to the store is not issued. */
+  private static void assertNonIssued(C509CertStatus status) {
+    Assert.assertEquals(C509CertStatus.Kind.NOT_ISSUED, status.kind());
   }
 
   private static DataSourceWrapper datasource(Path conf) throws Exception {
@@ -152,11 +180,11 @@ public class OcspPublisherH2Test {
   }
 
   private static BigInteger issue(String commonName) throws Exception {
-    return X509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
+    return C509Util.parseCert(caManager.generateKeyCert(CA, CaH2TestEnv.PROFILE_TLS,
         "CN=" + commonName + ",O=myorg,C=DE", null, null).cert()).serialNumber();
   }
 
-  private static OcspCertStatus status(BigInteger serial) throws Exception {
+  private static C509CertStatus status(BigInteger serial) throws Exception {
     return OcspTestUtil.status(server, responder, caCert, serial);
   }
 

@@ -5,7 +5,7 @@ package org.xipki.ocsp.server;
 
 import org.xipki.codec.util.Args;
 import org.xipki.crypto.core.HashAlgo;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.cert.CertVariant;
 import org.xipki.util.misc.CollectionUtil;
 
 import java.util.HashSet;
@@ -22,12 +22,12 @@ public class IssuerFilter {
 
   private final Set<String> excludeSha1Fps;
 
-  public IssuerFilter(Set<X509Cert> includes, Set<X509Cert> excludes) {
+  public IssuerFilter(Set<CertVariant> includes, Set<CertVariant> excludes) {
     if (CollectionUtil.isEmpty(includes)) {
       includeSha1Fps = null;
     } else {
       includeSha1Fps = new HashSet<>(includes.size());
-      for (X509Cert include : includes) {
+      for (CertVariant include : includes) {
         includeSha1Fps.add(HashAlgo.SHA1.base64Hash(include.getEncoded()));
       }
     }
@@ -36,7 +36,7 @@ public class IssuerFilter {
       excludeSha1Fps = null;
     } else {
       excludeSha1Fps = new HashSet<>(excludes.size());
-      for (X509Cert exclude : excludes) {
+      for (CertVariant exclude : excludes) {
         excludeSha1Fps.add(HashAlgo.SHA1.base64Hash(exclude.getEncoded()));
       }
     }
