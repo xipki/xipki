@@ -1,0 +1,22 @@
+# Gets a KEM challenge via CMP for the key in output/$1.p12, if the EE key cannot sign (KEMC
+# is true: X25519, X448, ML-KEM and composite ML-KEM).
+#
+# Arguments: $1 name of the keystore output/$1.p12, $2 CA name, $3 certificate profile.
+#
+# Sets KEMC_OPT to "--kem-challenge output/$1.kemchall" if KEMC is true, otherwise to "". The
+# commands csr-p12, cmp-enroll-p12 and cmp-update-p12 take ${KEMC_OPT} as option.
+
+if "$KEMC" eq "true"
+  rm --force output/$1.pubkey
+  rm --force output/$1.kemchall
+
+  export-pubkey-p12 --p12 output/$1.p12 --password CHANGEIT --out output/$1.pubkey
+
+  cmp-kemc --ca $2 --profile $3 --pubkey output/$1.pubkey --out output/$1.kemchall \
+    --signer-password $[cmp.client.keyPassword] \
+    --signer-p12 xipki/keycerts/cmp-client.p12
+
+  set KEMC_OPT --kem-challenge output/$1.kemchall
+else
+  set KEMC_OPT ""
+fi

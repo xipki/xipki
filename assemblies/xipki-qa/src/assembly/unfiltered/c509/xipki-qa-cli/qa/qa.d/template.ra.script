@@ -1,0 +1,451 @@
+## Generate CRL
+gen-crl --ca rootca1 --outform $OUTFORM --out output/rootca1-camgmt-gen.crl
+
+gen-crl --ca subcawithcrl1 --outform $OUTFORM \
+  --out output/subcawithcrl1-camgmt-gen.crl
+
+gen-crl --ca subca1 --outform $OUTFORM --out output/subca1-camgmt-gen.crl
+
+## Get CRL
+get-crl --ca rootca1 --outform $OUTFORM --out output/rootca1-camgmt-get.crl
+
+get-crl --ca subcawithcrl1 --outform $OUTFORM \
+  --out output/subcawithcrl1-camgmt-get.crl
+
+csr-p12 --c509 REPLACEME-RSAPSS --p12 output/cross1.p12 --password CHANGEIT \
+  --subject "CN=cross1,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/cross1.csr
+
+enroll-cert --ca rootca1 --profile cross --csr output/cross1.csr \
+  --outform $OUTFORM --out output/cross1.crt
+
+echo "#################################################################"
+echo "#                Manage certificate over REST                   #"
+echo "#################################################################"
+
+source qa/qa.d/restart-tomcat.script gateway $[gateway.https.port] https
+
+set BASE_URL https://localhost:$[gateway.https.port]/crest
+set CT_CSR "Content-Type: application/cose-c509-pkcs10+cbor"
+
+set SUBCA_SHA1FP $(cert-info --fingerprint --hash SHA1 --in output/subca1.crt)
+
+set SUBCAwCRL_SHA1FP $(cert-info --fingerprint --hash SHA1 --in output/subcawithcrl1.crt)
+
+## Enroll certificates
+# Certificate ocsp1
+
+## Create the CSR
+csr-p12 --c509 REPLACEME-RSAPSS --p12 output/ocsp1.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/ocsp1.csr \
+  --subject "CN=ocsp1,ORGID=VATDE-123456789,O=myorg,C=DE"
+
+curl --out output/ocsp1.crt \
+  --data-file output/ocsp1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subcawithcrl/enroll-cert?profile=OCSP"
+
+update-cert-p12 --p12 output/ocsp1.p12 --password CHANGEIT \
+  --cert output/ocsp1.crt --ca-cert output/subcawithcrl1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate ocsp2
+
+## Create the CSR
+csr-p12 --c509 REPLACEME-RSAPSS --p12 output/ocsp2.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/ocsp2.csr \
+  --subject "CN=ocsp2,ORGID=VATDE-123456789,O=myorg,C=DE"
+
+curl --out output/ocsp2.crt \
+  --data-file output/ocsp2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subcawithcrl/enroll-cert?profile=OCSP"
+
+update-cert-p12 --p12 output/ocsp2.p12 --password CHANGEIT \
+  --cert output/ocsp2.crt --ca-cert output/subcawithcrl1.crt \
+  --ca-cert output/rootca1.crt
+
+source qa/qa.d/ra-serverkeygen.script
+
+## Revocate certificates
+
+set SERIAL $(cert-info --serial --hex --in output/ocsp2.crt)
+
+echo "revoke output/ocsp2.crt with reason=keyCompromise"
+curl "$BASE_URL/revoke-cert?ca-sha1=${SUBCAwCRL_SHA1FP}&serial-number=${SERIAL}&reason=keyCompromise"
+
+# Certificate multiple-ous
+
+## Create the CSR
+source qa/qa.d/kemc.script multiple-ous1 subcawithcrl multiple-ous
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/multiple-ous1.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/multiple-ous1.csr \
+  --subject "CN=multiple-ous1,OU=A12345,OU=54321,O=myorg,C=DE"
+
+curl --out output/multiple-ous1.crt \
+  --data-file output/multiple-ous1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subcawithcrl/enroll-cert?profile=multiple-ous"
+
+update-cert-p12 --p12 output/multiple-ous1.p12 --password CHANGEIT \
+  --cert output/multiple-ous1.crt --ca-cert output/subcawithcrl1.crt \
+  --ca-cert output/rootca1.crt
+
+## Create the CSR
+source qa/qa.d/kemc.script multiple-ous2 subcawithcrl multiple-ous
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/multiple-ous2.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/multiple-ous2.csr \
+  --subject "CN=multiple-ous2,OU=54321,OU=A12345,O=myorg,C=DE"
+
+curl --out output/multiple-ous2.crt \
+  --data-file output/multiple-ous2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subcawithcrl/enroll-cert?profile=multiple-ous"
+
+update-cert-p12 --p12 output/multiple-ous2.p12 --password CHANGEIT \
+  --cert output/multiple-ous2.crt --ca-cert output/subcawithcrl1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate fixed-partial-subject1
+
+source qa/qa.d/kemc.script fixed-partial-subject1 subca fixed-partial-subject
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/fixed-partial-subject1.p12 \
+  --password CHANGEIT --out output/fixed-partial-subject1.csr \
+  --subject "CN=fixed-partial-subject1"
+
+curl --out output/fixed-partial-subject1.crt \
+  --data-file output/fixed-partial-subject1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=fixed-partial-subject"
+
+update-cert-p12 --p12 output/fixed-partial-subject1.p12 --password CHANGEIT \
+  --cert output/fixed-partial-subject1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate fixed-partial-subject2
+
+source qa/qa.d/kemc.script fixed-partial-subject2 subca fixed-partial-subject
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/fixed-partial-subject2.p12 \
+  --password CHANGEIT --out output/fixed-partial-subject2.csr \
+  --subject "CN=fixed-partial-subject2"
+
+curl --out output/fixed-partial-subject2.crt \
+  --data-file output/fixed-partial-subject2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=fixed-partial-subject"
+
+update-cert-p12 --p12 output/fixed-partial-subject2.p12 --password CHANGEIT \
+  --cert output/fixed-partial-subject2.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate ee-complex1 with complex subject (parsable in openssl)
+
+source qa/qa.d/kemc.script ee-complex1 subca ee-complex
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/ee-complex1.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/ee-complex1.csr \
+  --subject \
+  "UID=abc-def,CN=ee-complex1,O=myorg,C=DE,JIC=CN,JIS=Guandong,JIL=Shenzhen" \
+  --san '[0]1.2.3.1=UTF8STRING:SAN-I am PrintableString' \
+  --san '[0]1.2.3.2=HEX:0C1949206164205554463853747269676E67206F746865724E616D65' \
+  --san '[0]1.2.3.3=BASE64:FhhJIGFtIElBNVN0cmluZyBvdGhlck5hbWU=' \
+  --san '[1]SNA-info@myorg.org' \
+  --san '[2]SAN-dns.myorg.org' \
+  --san '[4]CN=demo,C=DE' \
+  --san '[6]SAN-uri.myorg.org' \
+  --san '[7]69.1.2.190' \
+  --san '[8]2.3.4.5' \
+  --sia 'caRepository=http://carepository.my/abc'
+
+curl --out output/ee-complex1.crt \
+  --data-file output/ee-complex1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=ee-complex"
+
+update-cert-p12 --p12 output/ee-complex1.p12 --password CHANGEIT \
+  --cert output/ee-complex1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate ee-complex2 with complex subject (not parsable in openssl due to \
+  complex subject)
+
+source qa/qa.d/kemc.script ee-complex2 subca ee-complex
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/ee-complex2.p12 --password CHANGEIT \
+  --outform $OUTFORM --out output/ee-complex2.csr \
+  --subject \
+  "UID=abc-def,CN=ee-complex2,O=myorg,C=DE,JIC=CN,JIS=Guandong,JIL=Shenzhen" \
+  --san '[0]1.2.3.1=UTF8STRING:SAN-I am PrintableString' \
+  --san '[0]1.2.3.2=HEX:0C1949206164205554463853747269676E67206F746865724E616D65' \
+  --san '[0]1.2.3.3=BASE64:FhhJIGFtIElBNVN0cmluZyBvdGhlck5hbWU=' \
+  --san '[1]SNA-info@myorg.org' \
+  --san '[2]SAN-dns.myorg.org' \
+  --san '[4]CN=demo,C=DE' \
+  --san '[6]SAN-uri.myorg.org' \
+  --san '[7]69.1.2.190' \
+  --san '[8]2.3.4.5' \
+  --sia 'caRepository=http://carepository.my/abc'
+
+curl --out output/ee-complex2.crt \
+  --data-file output/ee-complex2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=ee-complex"
+
+update-cert-p12 --p12 output/ee-complex2.p12 --password CHANGEIT \
+  --cert output/ee-complex2.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificates constant-ext1
+
+set list [ constant-ext ]
+
+for it in $list
+  set certname $it
+
+  source qa/qa.d/kemc.script ${certname}1 subca ${certname}
+
+  csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --subject "CN=${certname}1,O=myorg,C=DE" \
+    --p12 output/${certname}1.p12 --password CHANGEIT --outform $OUTFORM \
+    --out output/${certname}1.csr
+
+  curl --out output/${certname}1.crt \
+    --data-file output/${certname}1.csr \
+    --header "${CT_CSR}" \
+    "$BASE_URL/subca/enroll-cert?profile=${certname}"
+
+  update-cert-p12 --p12 output/${certname}1.p12 --password CHANGEIT \
+    --cert output/${certname}1.crt --ca-cert output/subca1.crt \
+    --ca-cert output/rootca1.crt
+done
+
+# Certificate smime1
+
+source qa/qa.d/kemc.script smime1 subca smime
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/smime1.p12 --password CHANGEIT \
+  --subject "CN=smime1,E=InFo@myorg.com,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/smime1.csr
+
+curl --out output/smime1.crt \
+  --data-file output/smime1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=smime"
+
+update-cert-p12 --p12 output/smime1.p12 --password CHANGEIT \
+  --cert output/smime1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate smime-alias
+
+set CN smime-alias
+
+curl --out output/${CN}-cose-pem.cbor \
+  --data "subject=CN={CN},E=InFo@myorg.com,O=myorg,C=DE" \
+  --header "Content-Type: text/plain;charset=utf-8" \
+  "$BASE_URL/subca/enroll-serverkeygen?profile=smime-alias"
+
+# Certificate smime-legacy1
+
+source qa/qa.d/kemc.script smime-legacy1 subca smime-legacy
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/smime-legacy1.p12 --password CHANGEIT \
+  --subject "CN=smime-legacy1,E=InFo@myorg.com,O=myorg,C=DE" \
+  --outform $OUTFORM --out output/smime-legacy1.csr
+
+curl --out output/smime-legacy1.crt \
+  --data-file output/smime-legacy1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=smime-legacy"
+
+update-cert-p12 --p12 output/smime-legacy1.p12 --password CHANGEIT \
+  --cert output/smime-legacy1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate tls1
+
+source qa/qa.d/kemc.script tls1 subca tls
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/tls1.p12 --password CHANGEIT \
+  --subject "CN=tls1.myorg.org,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/tls1.csr
+
+curl --out output/tls1.crt \
+  --data-file output/tls1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=tls"
+
+update-cert-p12 --p12 output/tls1.p12 --password CHANGEIT \
+  --cert output/tls1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate tls2
+
+source qa/qa.d/kemc.script tls2 subca tls
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/tls2.p12 --password CHANGEIT \
+  --subject "CN=tls2.myorg.org,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/tls2.csr
+
+curl --out output/tls2.crt \
+  --data-file output/tls2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=tls"
+
+update-cert-p12 --p12 output/tls2.p12 --password CHANGEIT \
+  --cert output/tls2.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate tls-alias1
+
+set CN tls-alias1
+
+curl --out output/${CN}-cose-pem.cbor \
+  --data "subject=CN=${CN}.org,O=myorg,C=DE" \
+  --header "Content-Type: text/plain;charset=utf-8" \
+  "$BASE_URL/subca/enroll-serverkeygen?profile=tls-alias1"
+
+# Certificate tls-alias2
+
+set CN tls-alias2
+
+curl --out output/${CN}-cose-pem.cbor \
+  --data "subject=CN=${CN}.org,O=myorg,C=DE" \
+  --header "Content-Type: text/plain;charset=utf-8" \
+  "$BASE_URL/subca/enroll-serverkeygen?profile=tls-alias2"
+
+## Suspend certificates
+
+set SERIAL $(cert-info --serial --hex --in output/tls2.crt)
+
+echo "revoke output/tls2.crt with reason=certificateHold"
+curl "$BASE_URL/revoke-cert?ca-sha1=${SUBCA_SHA1FP}&serial-number=${SERIAL}&reason=certificateHold"
+
+echo "unsuspend output/tls2.crt"
+curl "$BASE_URL/unsuspend-cert?ca-sha1=${SUBCA_SHA1FP}&serial-number=${SERIAL}"
+
+## Revoke certificates
+echo "re-revoke output/tls2.crt with reason=affiliationChanged"
+curl "$BASE_URL/revoke-cert?ca-sha1=${SUBCA_SHA1FP}&serial-number=${SERIAL}&reason=affiliationChanged"
+
+## Enroll certificates
+
+# Certificate tls-c1
+
+source qa/qa.d/kemc.script tls-c1 subca tls-c
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/tls-c1.p12 --password CHANGEIT \
+  --subject "CN=tls-c1,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/tls-c1.csr
+
+curl --out output/tls-c1.crt \
+  --data-file output/tls-c1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=tls-c"
+
+update-cert-p12 --p12 output/tls-c1.p12 --password CHANGEIT \
+  --cert output/tls-c1.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate tls-c2
+
+source qa/qa.d/kemc.script tls-c2 subca tls-c
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/tls-c2.p12 --password CHANGEIT \
+  --subject "CN=tls-c2,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/tls-c2.csr
+
+curl --out output/tls-c2.crt \
+  --data-file output/tls-c2.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=tls-c"
+
+update-cert-p12 --p12 output/tls-c2.p12 --password CHANGEIT \
+  --cert output/tls-c2.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+## Revocate certificates
+
+set SERIAL $(cert-info --serial --hex --in output/tls-c2.crt)
+
+echo "revoke output/tls-c2.crt with reason=affiliationChanged"
+curl "$BASE_URL/revoke-cert?ca-sha1=${SUBCA_SHA1FP}&serial-number=${SERIAL}&reason=affiliationChanged"
+
+# Certificate rfc3739
+
+source qa/qa.d/kemc.script rfc3739 subca rfc3739
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/rfc3739.p12 --password CHANGEIT \
+  --subject "CN=rfc3739.myorg.org,O=myorg,C=DE" \
+  --extensions-file qa/extensions/rfc3739.cbor \
+  --outform $OUTFORM \
+  --out output/rfc3739.csr
+
+curl --out output/rfc3739.crt \
+  --data-file output/rfc3739.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=rfc3739"
+
+update-cert-p12 --p12 output/rfc3739.p12 --password CHANGEIT \
+  --cert output/rfc3739.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate othernames
+
+source qa/qa.d/kemc.script othernames subca othernames
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/othernames.p12 --password CHANGEIT \
+  --subject "CN=othernames.myorg.org,O=myorg,C=DE" \
+  --extensions-file qa/extensions/othernames.cbor \
+  --outform $OUTFORM \
+  --out output/othernames.csr
+
+curl --out output/othernames.crt \
+  --data-file output/othernames.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=othernames"
+
+update-cert-p12 --p12 output/othernames.p12 --password CHANGEIT \
+  --cert output/othernames.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate rfc9608
+
+source qa/qa.d/kemc.script rfc9608 subca rfc9608
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/rfc9608.p12 --password CHANGEIT \
+  --subject "CN=rfc9608.myorg.org,O=myorg,C=DE" \
+  --outform $OUTFORM \
+  --out output/rfc9608.csr
+
+curl --out output/rfc9608.crt \
+  --data-file output/rfc9608.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subca/enroll-cert?profile=rfc9608"
+
+update-cert-p12 --p12 output/rfc9608.p12 --password CHANGEIT \
+  --cert output/rfc9608.crt --ca-cert output/subca1.crt \
+  --ca-cert output/rootca1.crt
+
+# Certificate max-time1
+
+source qa/qa.d/kemc.script max-time1 subcawithcrl max-time
+
+csr-p12 --c509 REPLACEME-RSAPSS ${KEMC_OPT} --p12 output/max-time1.p12 --password CHANGEIT \
+  --subject "CN=max-time1.myorg.org,O=myorg,C=DE" --outform $OUTFORM \
+  --out output/max-time1.csr
+
+curl --out output/max-time1.crt \
+  --data-file output/max-time1.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/subcawithcrl/enroll-cert?profile=max-time"
+
+update-cert-p12 --p12 output/max-time1.p12 --password CHANGEIT \
+  --cert output/max-time1.crt --ca-cert output/subcawithcrl1.crt \
+  --ca-cert output/rootca1.crt
+
+## Get CRL
+curl --out output/subcawithcrl1-1-get.crl $BASE_URL/crl

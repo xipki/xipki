@@ -1,0 +1,257 @@
+set printUsage "false"
+set argsValid "true"
+set errMsg ""
+set ocsp "false"
+
+if "$1" eq "" or "$1" eq "help"
+  set printUsage "true"
+  set argsValid "true"
+else
+  if "$1" eq "-ocsp"
+    set ocsp "true"
+    set KEYSPEC $2
+  else
+    set KEYSPEC $1
+  fi
+
+  if "$KEYSPEC" eq ""
+    set argsValid "false"
+    set errMsg "no key-spec is specified"
+  fi
+fi
+
+if "$argsValid" eq "false"
+  echo "$errMsg"
+  echo ""
+  set printUsage "true"
+fi
+
+if "$printUsage" eq "true"
+  echo "Usage: "
+  echo ""
+  echo "source xipki/client-script/rest-client.script [option] <key spec>"
+  echo "       keyspec:      RSA2048, RSA3072, RSA4096,"
+  echo "                     P256, P384, P521, SM2,"
+  echo "                     BRAINPOOLP256R1, BRAINPOOLP384R1, BRAINPOOLP512R1,"
+  echo "                     MLDSA44, MLDSA65, MLDSA87"
+  echo "                     X25519, X448, MLKEM512, MLKEM768, MLKEM1024"
+  echo "options"
+  echo "    -ocsp:           Also test the OCSP status"
+  # exit current script file
+  return
+fi
+
+## URL pattern: https://<host>:<port>/crest/<CA-name>. To enroll
+## certificate, the profile parameter shall be specified. e.g.
+## https://$[gateway.host]:$[gateway.https.port]/crest/$[ca.alias]/enroll-cert?profile=smime
+#
+set BASE_URL https://$[gateway.host]:$[gateway.https.port]/crest/$[ca.alias]
+
+## Short URL is possible (without the "profile" parameter)
+##   For all aliases:     https://<host>:<port>/crest/<alias>
+##   For alias "default": https://<host>:<port>/crest/
+##
+## To use the short URL, you need to configure the "CaProfiles" field
+## in the REST proxy (rest-proxy.conf) with given alias.
+
+echo "#################################################################"
+echo "#               Manage certificate via REST API                 #"
+echo "#################################################################"
+
+set CUR_TIME $(date -f 'yyyyMMdd-HHmmss')
+
+if "$OUT_ROOT" eq ""
+  set OUT_DIR output/rest-${CUR_TIME}
+else
+  set OUT_DIR $OUT_ROOT/rest-${CUR_TIME}
+fi
+
+set CT_CSR "Content-Type: application/cose-c509-pkcs10+cbor"
+
+set CACERT ${OUT_DIR}/cacert.crt
+
+echo "# Get CA certificate"
+
+curl --out ${CACERT} $BASE_URL/cacert
+
+curl --out ${OUT_DIR}/cacerts.cosec509 $BASE_URL/cacerts
+
+set CA_SHA1FP $(cert-info --fingerprint --hash SHA1 --in ${CACERT})
+
+set CT_PUBKEY "Content-Type: application/cose-c509-pubkey+cbor"
+
+## X25519, X448, ML-KEM and composite ML-KEM keys cannot sign: the CSR proves the
+## possession of the key with a KEM challenge (kemc).
+set KEMC "false"
+if $KEYSPEC in X25519 X448 MLKEM512 MLKEM768 MLKEM1024 MLKEM768-RSA2048 \
+  MLKEM768-RSA3072 MLKEM768-RSA4096 MLKEM768-X25519 MLKEM768-P256 MLKEM768-P384 \
+  MLKEM768-BP256 MLKEM1024-RSA3072 MLKEM1024-P384 MLKEM1024-BP384 MLKEM1024-X448 \
+  MLKEM1024-P521
+  set KEMC "true"
+fi
+
+## Enroll certificate (profile smime)
+
+echo "=====REST: Enroll====="
+
+set CN rest-smime-${CUR_TIME}
+
+keypair-p12 --c509 --keyspec $KEYSPEC --password CHANGEIT --out ${OUT_DIR}/${CN}.p12
+
+if "$KEMC" eq "true"
+  export-pubkey-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --out ${OUT_DIR}/${CN}.pubkey
+
+  curl --header "${CT_PUBKEY}" --out ${OUT_DIR}/${CN}.kemchall \
+    --data-file ${OUT_DIR}/${CN}.pubkey "$BASE_URL/kemc?profile=smime"
+
+  csr-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --kem-challenge ${OUT_DIR}/${CN}.kemchall \
+    --subject "C=DE,O=myorg,E=info@myorg.com,CN=${CN}" \
+    --out ${OUT_DIR}/${CN}.csr
+else
+  csr-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --subject "C=DE,O=myorg,E=info@myorg.com,CN=${CN}" \
+    --out ${OUT_DIR}/${CN}.csr
+fi
+
+curl --out ${OUT_DIR}/${CN}.crt --data-file ${OUT_DIR}/${CN}.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/enroll-cert?profile=smime"
+
+## Enroll certificate (profile tls)
+
+echo "=====REST: Enroll (CA generates keypair)====="
+
+set CN rest-tls-genkey-${CUR_TIME}
+
+curl --out ${OUT_DIR}/${CN}.c509pem \
+  --data "subject=C=DE,O=myorg,CN=${CN}.myorg.org" \
+  --header "Content-Type: text/plain; encoding=utf-8" \
+  "$BASE_URL/enroll-serverkeygen?profile=tls"
+
+echo "=====REST: Rekey (CA generates keypair)====="
+export-keycert-pem ${OUT_DIR}/${CN}.c509pem ${OUT_DIR}/${CN}.key \
+  ${OUT_DIR}/${CN}.crt
+set SERIAL $(cert-info --serial --hex --in ${OUT_DIR}/${CN}.crt)
+
+set REKEY_CN rest-tls-genkey-rekey-${CUR_TIME}
+
+curl --out ${OUT_DIR}/${REKEY_CN}.c509pem \
+  --data "subject=C=DE,O=myorg,CN=${REKEY_CN}.myorg.org" \
+  --header "Content-Type: text/plain; encoding=utf-8" \
+  "$BASE_URL/rekey-serverkeygen?ca-sha1=${CA_SHA1FP}&oldcert-serial=${SERIAL}"
+
+echo "=====REST: Enroll====="
+
+set CN rest-tls-${CUR_TIME}
+
+keypair-p12 --c509 --keyspec $KEYSPEC --password CHANGEIT --out ${OUT_DIR}/${CN}.p12
+
+if "$KEMC" eq "true"
+  export-pubkey-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --out ${OUT_DIR}/${CN}.pubkey
+
+  curl --header "${CT_PUBKEY}" --out ${OUT_DIR}/${CN}.kemchall \
+    --data-file ${OUT_DIR}/${CN}.pubkey "$BASE_URL/kemc?profile=tls"
+
+  csr-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --kem-challenge ${OUT_DIR}/${CN}.kemchall \
+    --subject "C=DE,O=myorg,CN=${CN}.myorg.org" --out ${OUT_DIR}/${CN}.csr
+else
+  csr-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+    --subject "C=DE,O=myorg,CN=${CN}.myorg.org" --out ${OUT_DIR}/${CN}.csr
+fi
+
+curl --out ${OUT_DIR}/${CN}.crt --data-file ${OUT_DIR}/${CN}.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/enroll-cert?profile=tls"
+
+set SERIAL $(cert-info --serial --hex --in ${OUT_DIR}/${CN}.crt)
+
+echo "=====REST: Rekey ====="
+
+set REKEY_CN rest-tls-rekey-${CUR_TIME}
+
+keypair-p12 --c509 --keyspec $KEYSPEC --password CHANGEIT \
+  --out ${OUT_DIR}/${REKEY_CN}.p12
+
+if "$KEMC" eq "true"
+  export-pubkey-p12 --c509 --p12 ${OUT_DIR}/${REKEY_CN}.p12 --password CHANGEIT \
+    --out ${OUT_DIR}/${REKEY_CN}.pubkey
+
+  curl --header "${CT_PUBKEY}" --out ${OUT_DIR}/${REKEY_CN}.kemchall \
+    --data-file ${OUT_DIR}/${REKEY_CN}.pubkey "$BASE_URL/kemc"
+
+  csr-p12 --c509 --p12 ${OUT_DIR}/${REKEY_CN}.p12 --password CHANGEIT \
+    --kem-challenge ${OUT_DIR}/${REKEY_CN}.kemchall \
+    --subject "C=DE,O=myorg,CN=${REKEY_CN}.myorg.org" \
+    --out ${OUT_DIR}/${REKEY_CN}.csr
+else
+  csr-p12 --c509 --p12 ${OUT_DIR}/${REKEY_CN}.p12 --password CHANGEIT \
+    --subject "C=DE,O=myorg,CN=${REKEY_CN}.myorg.org" \
+    --out ${OUT_DIR}/${REKEY_CN}.csr
+fi
+
+curl --out ${OUT_DIR}/${REKEY_CN}.crt --data-file ${OUT_DIR}/${REKEY_CN}.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/rekey-cert?ca-sha1=${CA_SHA1FP}&oldcert-serial=${SERIAL}"
+
+echo "=====REST: Suspend====="
+
+if "$ocsp" eq "true"
+  echo "Current OCSP status"
+  ocsp-status --c509 --issuer ${CACERT} --cert ${OUT_DIR}/${CN}.crt --verbose
+fi
+
+curl "$BASE_URL/revoke-cert?ca-sha1=${CA_SHA1FP}&serial-number=${SERIAL}&reason=certificateHold"
+
+if "$ocsp" eq "true"
+  echo "Current OCSP status"
+  ocsp-status --c509 --issuer ${CACERT} --cert ${OUT_DIR}/${CN}.crt --verbose
+fi
+
+echo "=====REST: Unsuspend====="
+
+curl "$BASE_URL/unsuspend-cert?ca-sha1=${CA_SHA1FP}&serial-number=${SERIAL}"
+
+if "$ocsp" eq "true"
+  echo "Current OCSP status"
+  ocsp-status --c509 --issuer ${CACERT} --cert ${OUT_DIR}/${CN}.crt --verbose
+fi
+
+echo "=====REST: Revoke====="
+
+curl "$BASE_URL/revoke-cert?ca-sha1=${CA_SHA1FP}&serial-number=${SERIAL}&reason=keyCompromise"
+
+if "$ocsp" eq "true"
+  echo "Current OCSP Status"
+  ocsp-status --c509 --issuer ${CACERT} --cert ${OUT_DIR}/${CN}.crt --verbose
+fi
+
+echo "=====REST: Get CRL====="
+
+curl --out ${OUT_DIR}/rest-get.crl $BASE_URL/crl
+
+echo "=====REST: Enroll Chinese SM2 Twin TLS Certificates (CA generates all keypairs)====="
+
+set CN rest-tls-sm2-twin-genkey-${CUR_TIME}
+
+curl --out ${OUT_DIR}/${CN}.c509pem \
+  --data "subject=C=CN,O=myorg,CN=${CN}.myorg.org" \
+  --header "Content-Type: text/plain; encoding=utf-8" \
+  "$BASE_URL/enroll-serverkeygen-twin?profile=tls-sm2"
+
+echo "=====REST: Enroll Chinese SM2 Twin TLS Certificates====="
+echo "=====(CA generates only keypair for the encryption)====="
+
+set CN rest-tls-sm2-twin-${CUR_TIME}
+
+keypair-p12 --c509 --keyspec SM2 --password CHANGEIT --out ${OUT_DIR}/${CN}.p12
+
+csr-p12 --c509 --p12 ${OUT_DIR}/${CN}.p12 --password CHANGEIT \
+  --subject "C=CN,O=myorg,CN=${CN}.myorg.org" --out ${OUT_DIR}/${CN}.csr
+
+curl --out ${OUT_DIR}/${CN}.c509pem --data-file ${OUT_DIR}/${CN}.csr \
+  --header "${CT_CSR}" \
+  "$BASE_URL/enroll-cert-twin?profile=tls-sm2"

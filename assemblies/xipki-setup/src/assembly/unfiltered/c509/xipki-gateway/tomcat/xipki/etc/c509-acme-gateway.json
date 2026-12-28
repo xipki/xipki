@@ -1,0 +1,53 @@
+{
+  // CBOR ACME (draft-liao-acme-c509): ACME with CBOR, CWT and COSE for natively signed
+  // C509 certificates. The database must have the certificate format C509, see README.md.
+  "acme": {
+    "baseUrl": "https://$[gateway.host]:$[gateway.https.port]/cacme/",
+    "nonceNumBytes": 16,
+    "tokenNumBytes": 16,
+    "cacheSize": 1000,
+    "syncDbSeconds": 60,
+    "dbConf": "etc/c509-acme/database/acme-db.properties",
+    // Explicit opt-in for validating http-01 against private or internal addresses.
+    // The secure default is false.
+    //"allowPrivateChallengeTargets": false,
+    // Enable DNSSEC verification for dns-01 challenge validation.
+    //"dnssecValidation": true,
+    // Optional explicit recursive resolvers for all challenge types, e.g. "192.0.2.53",
+    // "192.0.2.53:5353", "[2001:db8::53]:5353". If unset, the name servers in
+    // /etc/resolv.conf are used (must be set on Windows). /etc/hosts is not used.
+    //"dnsResolvers": [
+    //  "1.1.1.1",
+    //  "8.8.8.8"
+    //],
+    // Required if dnssecValidation is enabled. This file contains DNS root
+    // trust anchors in DS or DNSKEY zone-file format.
+    //"dnssecTrustAnchorsFile": "etc/acme/root-trust-anchors.zone",
+    //"contactVerifier": "org.example.MyContactVerifier",
+    //"termsOfService": "http://example.org/tos",
+    // External account binding (RFC 8555, Section 7.3.4). With eabKeys, every binding is
+    // verified (MAC key: base64url); without, a binding is ignored. externalAccountRequired
+    // (default false) requires a binding in newAccount and needs eabKeys. Each kid (1 to 100
+    // characters) can be bound to only one account.
+    // In the EAB CWT, kid is the UTF-8 encoding of the configured kid.
+    //"externalAccountRequired": true,
+    //"eabKeys": [{
+    //  "kid": "kid-1",
+    //  "key": "<base64url-encoded MAC key>"
+    //}],
+    "website": "http://example.org/doc/acme",
+    // tls-alpn-01 is not supported: it needs a TLS implementation with C509 certificates.
+    "challengeTypes": ["dns-01", "http-01"],
+    "cleanupOrder": {
+      "expiredCertDays": 390,
+      "expiredOrderDays": 390
+    },
+    // keyTypes: the C509 public key algorithms (subjectPublicKeyAlgorithm) of the CSR, e.g.
+    // 1: EC P-256, 2: EC P-384, 3: EC P-521, 12: Ed25519, 13: Ed448, 0: RSA.
+    "caProfiles": [{
+      "ca": "$[ca.alias]",
+      "tlsProfile": "tls",
+      "keyTypes": ["1", "2", "3", "12", "13", "0"]
+    }]
+  }
+}

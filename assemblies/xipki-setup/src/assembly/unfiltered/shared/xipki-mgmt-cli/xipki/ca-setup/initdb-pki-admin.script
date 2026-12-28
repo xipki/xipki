@@ -1,0 +1,16 @@
+echo "#################################################################"
+echo "#              Initialize the PKI Admin Database                  #"
+echo "#################################################################"
+
+# Usage: source xipki/ca-setup/initdb-pki-admin.script <pki-admin-db.properties>
+#   e.g. <pki-admin tomcat>/xipki/etc/pki-admin/database/pki-admin-db.properties
+# Set SQL_FORCE to yes to run the script without confirmation.
+# The script drops and creates the tables of the PKI Admin database.
+
+set PKI_ADMIN_DB "$1"
+
+if "${SQL_FORCE}" eq "yes"
+  sql --force --db-conf "${PKI_ADMIN_DB}" xipki/sql/pki-admin-init.sql
+else
+  sql --db-conf "${PKI_ADMIN_DB}" xipki/sql/pki-admin-init.sql
+fi

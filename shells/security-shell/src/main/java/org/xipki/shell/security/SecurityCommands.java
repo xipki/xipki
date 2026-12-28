@@ -6,10 +6,9 @@ package org.xipki.shell.security;
 import org.xipki.asn1.cms.CertificateChoice;
 import org.xipki.asn1.cms.ContentInfo;
 import org.xipki.asn1.cms.SignedData;
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.asn1.x509.CertificateList;
+import org.xipki.asn1.x509.X509Certificate;
+import org.xipki.asn1.x509.X509CertificateList;
 import org.xipki.asn1.x509.Extension;
-import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.cert.CoseC509;
 import org.xipki.c509.crl.C509CertificateList;
 import org.xipki.c509.key.C509PEM;
@@ -21,24 +20,23 @@ import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
 import org.xipki.crypto.api.CryptoApi;
 import org.xipki.crypto.api.CryptoApiFactory;
 import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.pem.PemObject;
 import org.xipki.crypto.core.pem.PemReader;
 import org.xipki.pkix.Securities;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.JceX509Certificate;
 import org.xipki.pkix.cert.X509Cert;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.PKCS8Encryptor;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.xi.Completers;
 import org.xipki.util.misc.CompareUtil;
@@ -50,16 +48,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.Console;
-import java.io.File;
-import java.io.FileReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
+import java.io.*;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -67,7 +56,6 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.CertificateEncodingException;
-import java.security.cert.X509Certificate;
 import java.security.spec.InvalidKeySpecException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -151,26 +139,22 @@ class SecurityCommands {
       try {
         // X.509 or C509
         CertVariant cert = CertUtil.parseCert(IoUtil.read(inFile));
-        X509Cert x509 = cert.hasX509() ? cert.x509Cert() : null;
-        C509Cert c509 = cert.hasC509() ? cert.c509Cert() : null;
         String result;
         if (text) {
-          result = x509 != null ? x509.toString() : c509.toString();
+          result = cert.toString();
         } else if (serial) {
           result = getNumber(cert.serialNumber());
         } else if (subject) {
           if (der) {
-            result = Hex.encode(x509 != null ? x509.subject().getEncoded()
-                : c509.subject().getEncoded());
+            result = Hex.encode(cert.subject().getEncoded());
           } else {
-            result = x509 != null ? x509.subjectText() : c509.subject().toString();
+            result = cert.subjectText();
           }
         } else if (issuer) {
           if (der) {
-            result = Hex.encode(x509 != null ? x509.issuer().getEncoded()
-                : c509.issuer().getEncoded());
+            result = Hex.encode(cert.issuer().getEncoded());
           } else {
-            result = x509 != null ? X509Util.x500NameText(x509.issuer()) : c509.issuer().toString();
+            result = cert.issuerText();
           }
         } else if (notBefore) {
           result = toUtcTime(cert.notBefore());
@@ -179,7 +163,7 @@ class SecurityCommands {
         } else if (fingerprint) {
           result = HashAlgo.getInstance(hashAlgo).hexHash(cert.getEncoded());
         } else {
-          result = x509 != null ? x509.toString() : c509.toString();
+          result = cert.toString();
         }
         println(result);
       } catch (Exception ex) {
@@ -225,6 +209,7 @@ class SecurityCommands {
     private String inType;
 
     @Option(names = "--inpwd", description = "password of the source keystore")
+    @Sensitive
     private String inPwdHint;
 
     @Option(names = "--out", required = true, description = "destination keystore file")
@@ -236,6 +221,7 @@ class SecurityCommands {
     private String outType;
 
     @Option(names = "--outpwd", description = "password of the destination keystore")
+    @Sensitive
     private String outPwdHint;
 
     @Override
@@ -268,13 +254,7 @@ class SecurityCommands {
             Pkcs12KeyStore outKs = new Pkcs12KeyStore();
             for (KsEntry e : entries) {
               // each entry in its format
-              if (e.c509Certs != null) {
-                if (e.isKeyEntry()) {
-                  outKs.setC509KeyEntry(e.alias, e.privateKeyInfo(), e.c509Certs);
-                } else {
-                  outKs.setC509CertificateEntry(e.alias, e.c509Certs.get(0));
-                }
-              } else if (e.isKeyEntry()) {
+              if (e.isKeyEntry()) {
                 outKs.setKeyEntry(e.alias, e.privateKeyInfo(), e.certs);
               } else {
                 outKs.setCertificateEntry(e.alias, e.certs.get(0));
@@ -284,14 +264,15 @@ class SecurityCommands {
           } else {
             KeyStore outKs = KeyUtil.loadKeyStore(outType, null, null);
             for (KsEntry e : entries) {
-              if (e.c509Certs != null) {
+              if (e.hasC509Certs()) {
                 throw new IllegalArgumentException("the entry " + e.alias + " has C509 "
                     + "certificates, they can be written only to a PKCS#12 or PEM keystore");
               }
               if (e.isKeyEntry()) {
                 outKs.setKeyEntry(e.alias, e.jceKey(), outPassword, toJceCerts(e.certs));
               } else {
-                outKs.setCertificateEntry(e.alias, new JceX509Certificate(e.certs.get(0)));
+                outKs.setCertificateEntry(e.alias,
+                    new JceX509Certificate(e.certs.get(0).x509().getCert()));
               }
             }
             outKs.store(bout, outPassword);
@@ -320,32 +301,24 @@ class SecurityCommands {
       private final PrivateKeyInfo privateKey;
 
       /**
-       * The X.509 certificate chain of a key entry (may be empty), or the X.509 certificate.
-       * Null for an entry with C509 certificates.
+       * The certificate chain of a key entry (may be empty), or the certificate. All
+       * certificates are X.509 or all are C509.
        */
-      private final List<Certificate> certs;
+      private final List<CertVariant> certs;
 
-      /**
-       * The C509 certificate chain of a key entry, or the C509 certificate. Null for an entry
-       * with X.509 certificates.
-       */
-      private final List<C509Certificate> c509Certs;
-
-      KsEntry(String alias, Key jceKey, PrivateKeyInfo privateKey, List<Certificate> certs) {
-        this(alias, jceKey, privateKey, certs, null);
-      }
-
-      KsEntry(String alias, Key jceKey, PrivateKeyInfo privateKey, List<Certificate> certs,
-              List<C509Certificate> c509Certs) {
+      KsEntry(String alias, Key jceKey, PrivateKeyInfo privateKey, List<CertVariant> certs) {
         this.alias = alias;
         this.jceKey = jceKey;
         this.privateKey = privateKey;
         this.certs = certs;
-        this.c509Certs = c509Certs;
       }
 
       boolean isKeyEntry() {
         return jceKey != null || privateKey != null;
+      }
+
+      boolean hasC509Certs() {
+        return certs != null && !certs.isEmpty() && certs.get(0).hasC509();
       }
 
       PrivateKeyInfo privateKeyInfo() throws CodecException {
@@ -375,17 +348,10 @@ class SecurityCommands {
       if (isPkcs12(type)) {
         Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore(in, password);
         for (String alias : ks.aliases()) {
-          if (ks.getC509Certificate(alias) != null) {
-            // C509 certificates
-            entries.add(ks.isKeyEntry(alias)
-                ? new KsEntry(alias, null, ks.getKey(alias), null,
-                    ks.getC509CertificateChain(alias))
-                : new KsEntry(alias, null, null, null, List.of(ks.getC509Certificate(alias))));
-          } else {
-            entries.add(ks.isKeyEntry(alias)
-                ? new KsEntry(alias, null, ks.getKey(alias), ks.getCertificateChain(alias))
-                : new KsEntry(alias, null, null, List.of(ks.getCertificate(alias))));
-          }
+          // X.509 or C509 certificates
+          entries.add(ks.isKeyEntry(alias)
+              ? new KsEntry(alias, null, ks.getKey(alias), ks.getCertificateChain(alias))
+              : new KsEntry(alias, null, null, List.of(ks.getCertificate(alias))));
         }
       } else {
         KeyStore ks = KeyUtil.loadKeyStore(type, in, password);
@@ -418,30 +384,25 @@ class SecurityCommands {
           }
         }
 
-        if (e.c509Certs != null) {
-          for (C509Certificate cert : e.c509Certs) {
-            out.write(PemEncoder.encode(cert.getEncoded(), PemEncoder.PemLabel.C509_CERTIFICATE));
-          }
-        } else {
-          for (Certificate cert : e.certs) {
-            out.write(PemEncoder.encode(cert.getEncoded(), PemEncoder.PemLabel.CERTIFICATE));
-          }
+        for (CertVariant cert : e.certs) {
+          out.write(cert.pemEncode());
         }
       }
     }
 
-    private static List<Certificate> fromJceCerts(java.security.cert.Certificate[] certs)
-        throws CertificateEncodingException {
-      List<Certificate> list = new ArrayList<>(certs == null ? 0 : certs.length);
+    private static List<CertVariant> fromJceCerts(java.security.cert.Certificate[] certs)
+        throws CertificateEncodingException, CodecException {
+      List<CertVariant> list = new ArrayList<>(certs == null ? 0 : certs.length);
       if (certs != null) {
         for (java.security.cert.Certificate cert : certs) {
-          list.add(Certificate.fromJceCert((X509Certificate) cert));
+          list.add(CertVariant.ofX509(
+              new X509Cert(X509Certificate.fromJceCert((java.security.cert.X509Certificate) cert))));
         }
       }
       return list;
     }
 
-    private static java.security.cert.Certificate[] toJceCerts(List<Certificate> certs)
+    private static java.security.cert.Certificate[] toJceCerts(List<CertVariant> certs)
         throws CertificateEncodingException {
       if (certs.isEmpty()) {
         return null;
@@ -449,7 +410,7 @@ class SecurityCommands {
 
       java.security.cert.Certificate[] jceCerts = new java.security.cert.Certificate[certs.size()];
       for (int i = 0; i < jceCerts.length; i++) {
-        jceCerts[i] = new JceX509Certificate(certs.get(i));
+        jceCerts[i] = new JceX509Certificate(certs.get(i).x509().getCert());
       }
       return jceCerts;
     }
@@ -468,6 +429,7 @@ class SecurityCommands {
     private String ksType;
 
     @Option(names = "--password", description = "password of the keystore")
+    @Sensitive
     private String ksPwdHint;
 
     @Option(names = {"--cert", "-c"}, required = true, split = ",",
@@ -518,25 +480,21 @@ class SecurityCommands {
         for (String certFile : certFiles) {
           // X.509 or C509
           CertVariant cert = CertUtil.parseCert(new File(certFile));
-          String baseAlias = cert.hasX509()
-              ? X509Util.getCommonName(cert.x509Cert().subject())
-              : C509Util.getCommonName(cert.c509Cert().subject());
+          String baseAlias = cert.subject().commonName();
           String alias = baseAlias;
           int idx = 2;
           while (aliases.contains(alias.toLowerCase(Locale.ROOT))) {
             alias = baseAlias + "-" + (idx++);
           }
 
-          if (cert.hasC509()) {
-            if (pkcs12Ks == null) {
-              throw new IllegalArgumentException("the C509 certificate " + certFile
-                  + " can be imported only to a PKCS#12 keystore");
-            }
-            pkcs12Ks.setC509CertificateEntry(alias, cert.c509Cert().getCert());
-          } else if (ks != null) {
-            ks.setCertificateEntry(alias, new JceX509Certificate(cert.x509Cert().getCert()));
+          if (pkcs12Ks != null) {
+            // X.509 or C509
+            pkcs12Ks.setCertificateEntry(alias, cert);
+          } else if (cert.hasC509()) {
+            throw new IllegalArgumentException("the C509 certificate " + certFile
+                + " can be imported only to a PKCS#12 keystore");
           } else {
-            pkcs12Ks.setCertificateEntry(alias, cert.x509Cert().getCert());
+            ks.setCertificateEntry(alias, new JceX509Certificate(cert.x509().getCert()));
           }
           aliases.add(alias.toLowerCase(Locale.ROOT));
         }
@@ -841,13 +799,13 @@ class SecurityCommands {
           return;
         }
 
-        CertificateList crl = CertificateList.fromEncoded(encoded);
+        X509CertificateList crl = X509CertificateList.fromEncoded(encoded);
         String result;
         if (crlNumber) {
           Extension extn = crl.getExtension(ExtensionOIDs.cRLNumber);
           result = extn == null ? "null" : getNumber(extn.cRLNumber());
         } else if (issuer) {
-          result = X509Util.x500NameText(crl.getIssuer());
+          result = X509Util.nameText(crl.getIssuer());
         } else if (thisUpdate) {
           result = toUtcTime(crl.thisUpdate());
         } else if (nextUpdate) {

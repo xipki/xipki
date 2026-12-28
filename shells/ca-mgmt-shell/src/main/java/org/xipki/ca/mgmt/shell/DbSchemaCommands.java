@@ -85,7 +85,7 @@ public class DbSchemaCommands {
     @Override
     public void run() {
       try {
-        Map<String, String> result = client().getDbSchemas();
+        Map<String, String> result = client().getDbSchemas(false);
         if (CollectionUtil.isEmpty(result)) {
           println("found no DBSchema entries");
           return;

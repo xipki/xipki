@@ -1,0 +1,31 @@
+{
+  // QA: dns-01 only. The TXT records are served by the DNS server of
+  // acme-enroll --dns-server 127.0.0.1:$[acme.dns.port] (qa/acme.script).
+  "acme": {
+    "baseUrl": "https://$[gateway.host]:$[gateway.https.port]/acme/",
+    "nonceNumBytes": 16,
+    "tokenNumBytes": 16,
+    "cacheSize": 1000,
+    "syncDbSeconds": 60,
+    "dbConf": "etc/acme/database/acme-db.properties",
+    "dnsResolvers": [
+      "127.0.0.1:$[acme.dns.port]"
+    ],
+    "website": "http://example.org/doc/acme",
+    "challengeTypes": ["dns-01"],
+    "cleanupOrder": {
+      "expiredCertDays": 390,
+      "expiredOrderDays": 390
+    },
+    "caProfiles": [{
+      "ca": "subca",
+      "tlsProfile": "tls-ec",
+      "keyTypes": ["1.2.840.10045.2.1"]
+    },{
+      // Merkle Tree CA (qa/mtc.script): ML-DSA-44 keys
+      "ca": "mtcca1",
+      "tlsProfile": "tls-mldsa",
+      "keyTypes": ["2.16.840.1.101.3.4.3.17"]
+    }]
+  }
+}

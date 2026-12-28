@@ -1,0 +1,22 @@
+# Exports the ACME database, initializes it again and imports it. The gateway is stopped
+# meanwhile.
+#
+# Usage: source qa/qa.d/reimport-acme.script <db-conf> <cert-format>
+#   db-conf:     the configuration file of the ACME database
+#   cert-format: X509 or C509
+
+rm --force --recursive output/dbexport-acme
+mkdir output/dbexport-acme
+
+echo "Export and import of the ACME database"
+exec $[tomcat.java.home] '$[test.basedir]/gateway-tomcat/bin/shutdown.sh'
+wait-server --stopped --timeout 60 $[gateway.https.port]
+
+export-acme --out-dir output/dbexport-acme/acme --password CHANGEIT --db-conf $1
+
+sql --force --db-conf "$1" --cert-format $2 xipki/sql/acme-init.sql
+
+import-acme --in-dir output/dbexport-acme/acme --password CHANGEIT --db-conf $1
+
+exec $[tomcat.java.home] '$[test.basedir]/gateway-tomcat/bin/startup.sh'
+wait-server --tls --timeout 120 $[gateway.https.port]

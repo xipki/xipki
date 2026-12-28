@@ -1,0 +1,20 @@
+# Exports the MTC database, initializes it again and imports it. The import verifies the
+# issuance logs. The CA is stopped meanwhile: export-mtc refuses to run with a running CA.
+
+source qa/setenv.script
+set MTC_DB_CONF ${CA_XIPKI_DIR}/etc/ca/database/mtc-db.properties
+rm --force --recursive output/dbexport-mtc
+mkdir output/dbexport-mtc
+
+echo "Export and import of the MTC database"
+exec $[tomcat.java.home] '$[test.basedir]/ca-tomcat/bin/shutdown.sh'
+wait-server --stopped --timeout 60 $[ca.https.port]
+
+export-mtc --out-dir output/dbexport-mtc/mtc --password CHANGEIT --db-conf ${MTC_DB_CONF}
+
+sql --force --db-conf "${MTC_DB_CONF}" xipki/sql/mtc-init.sql
+
+import-mtc --in-dir output/dbexport-mtc/mtc --password CHANGEIT --db-conf ${MTC_DB_CONF}
+
+exec $[tomcat.java.home] '$[test.basedir]/ca-tomcat/bin/startup.sh'
+wait-server --tls --timeout 120 $[ca.https.port]

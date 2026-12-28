@@ -1,0 +1,5 @@
+{
+  "peerCerts": {
+    "file": "xipki/keycerts/dh-pop-certs.pem"
+  }
+}

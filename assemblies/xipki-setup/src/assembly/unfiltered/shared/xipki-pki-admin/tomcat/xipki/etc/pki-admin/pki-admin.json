@@ -1,0 +1,42 @@
+{
+  // Configuration of the XiPKI PKI Admin. Relative paths are resolved against the base directory
+  // (servlet context parameter xipki.basedir, default <tomcat>/xipki).
+
+  // Database configuration, see the folders in etc/pki-admin/database.
+  "dbConf":"etc/pki-admin/database/pki-admin-db.properties",
+
+  // Administrator created at the first start; the password must be changed at the first login.
+  // Configure either adminPassword or adminPasswordFile (file with the password in one line).
+  "adminUsername":"admin",
+  "adminPassword":"changeit-admin",
+  //"adminPasswordFile":"etc/pki-admin/admin-password",
+
+  // Login: password, certificate or both (default). With certificate or both, the client
+  // certificate adminClientCertFile logs in as adminClientUsername.
+  "authMode":"password",
+  //"adminClientUsername":"admin",
+  //"adminClientCertFile":"keycerts/pki-admin-client.pem",
+
+  // valid values are NO, APACHE, NGINX, GENERAL
+  // Set it if the PKI Admin is behind a reverse proxy that terminates TLS and forwards the client
+  // certificate in the headers SSL_CLIENT_VERIFY and SSL_CLIENT_CERT, as for the CA and gateway.
+  //"reverseProxyMode":"GENERAL",
+
+  // Set the session cookie only over HTTPS.
+  "sessionCookieSecure":true,
+
+  // Optional: certificate of the gateway's RA requestor, registered by Quick Start.
+  //"gatewayRaCertFile":"keycerts/ra-sdk-client-cert.pem",
+
+  // Optional: temporary storage of uploaded PKCS#12 keys of intermediate CAs until registration,
+  // encrypted with the 32-byte secret in enrollmentKeyFile.
+  //"enrollmentKeyFile":"etc/pki-admin/enrollment-key",
+  //"enrollmentKeyDir":"etc/pki-admin/enrollment-keys",
+
+  // Management interface of the CA, and the TLS client key and trust anchors to access it.
+  // The password of the keystore is read from caClientPasswordFile.
+  "caUrl":"https://$[ca.host]:$[ca.https.port]/ca/mgmt",
+  "caClientKeystore":"keycerts/ca-mgmt-client.p12",
+  "caClientTrustanchors":"keycerts/ca-server-cert.pem",
+  "caClientPasswordFile":"keycerts/ca-mgmt-client.password"
+}

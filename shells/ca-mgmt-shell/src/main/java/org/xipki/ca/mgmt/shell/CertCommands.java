@@ -3,8 +3,6 @@
 
 package org.xipki.ca.mgmt.shell;
 
-import org.xipki.asn1.x500.X500Name;
-import org.xipki.c509.name.C509Name;
 import org.xipki.ca.api.mgmt.CaMgmtException;
 import org.xipki.ca.api.mgmt.CertListInfo;
 import org.xipki.ca.api.mgmt.CertListOrderBy;
@@ -16,17 +14,16 @@ import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.codec.x509.EncryptedPrivateKeyInfo;
 import org.xipki.codec.x509.PrivateKeyInfo;
-import org.xipki.pkix.cert.CertFormat;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CrlReason;
 import org.xipki.pkix.cert.CrlVariant;
 import org.xipki.pkix.cert.KeyCertBytesPair;
-import org.xipki.pkix.cert.NameVariant;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.PKCS8Encryptor;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.xi.Completers;
 import org.xipki.util.misc.PemEncoder;
@@ -213,7 +210,7 @@ public class CertCommands {
     private String caName;
 
     @Option(names = "--subject", description = "subject pattern, * is allowed")
-    private String subjectPatternS;
+    private String subjectPattern;
 
     @Option(names = "--valid-from", description = "start UTC time yyyyMMdd or yyyyMMddHHmmss")
     private String validFromS;
@@ -230,16 +227,6 @@ public class CertCommands {
     @Override
     public void run() {
       try {
-        NameVariant subjectPattern = null;
-        if (StringUtil.isNotBlank(subjectPatternS)) {
-          CertFormat certFormat = client().getCertFormat(caName);
-          if (certFormat == CertFormat.C509) {
-            subjectPattern = NameVariant.ofC509(new C509Name(subjectPatternS));
-          } else {
-            subjectPattern = NameVariant.ofX509(new X500Name(subjectPatternS));
-          }
-        }
-
         CertListOrderBy orderBy = orderByS == null ? null : CertListOrderBy.forValue(orderByS);
         if (orderByS != null && orderBy == null) {
           throw new IllegalArgumentException("invalid order '" + orderByS + "'");
@@ -358,6 +345,7 @@ public class CertCommands {
     protected String outFile;
 
     @Option(names = "--key-password", description = "key password or password hint")
+    @Sensitive
     protected String keyPasswordHint;
 
     @Option(names = {"--profile", "-p"}, required = true, description = "profile name")
@@ -432,11 +420,7 @@ public class CertCommands {
       if (StringUtil.orEqualsIgnoreCase(keyOutform, "p12", "pkcs12")) {
         CertVariant cert = CertUtil.parseCert(pair.cert());
         Pkcs12KeyStore p12Ks = KeyUtil.loadPKCS12KeyStore((byte[]) null, keyPwd);
-        if (cert.hasX509()) {
-          p12Ks.setKeyEntry("main", privKeyInfo, cert.x509Cert().getCert());
-        } else {
-          p12Ks.setC509KeyEntry("main", privKeyInfo, cert.c509Cert().getCert());
-        }
+        p12Ks.setKeyEntry("main", privKeyInfo, cert);
         byte[] ksBytes;
         try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
           p12Ks.store(os, keyPwd);

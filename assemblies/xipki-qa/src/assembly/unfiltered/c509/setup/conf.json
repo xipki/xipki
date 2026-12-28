@@ -1,0 +1,305 @@
+{
+  "prefix": "$[",
+  "suffix": "]",
+  "basedir": "..",
+  "sections" : [
+    {
+      "description": "XiPKI Configuration",
+      "includes": {
+        "dirs": [
+          "setup",
+          "xipki-ca/",
+          "xipki-gateway/",
+          "xipki-ocsp/",
+          "xipki-dummy/",
+          "xipki-qa-cli/"
+        ],
+        "suffixes": [
+          "server.xml",
+          ".json",
+          ".script",
+          ".sh",
+          ".bat",
+          "org.xipki.ca.mgmt.client.cfg",
+          "crl.download"
+        ]
+      },
+      "replacements": {
+        "organization": "xipki QA",
+        "gateway.requestor.user1": "changeit-user1",
+        "gateway.requestor.password1": "changeit-password1",
+
+        "database.type": "${sys:database.type}",
+        "test.basedir": "${sys:test.basedir}",
+        "tomcat.java.home": "${sys:tomcat.java.home}",
+
+        // Dummy
+        "dummy.https.keyPassword": "changeit-dummy",
+        "dummy.https.certstorePassword": "changeit-dummy-certstore",
+        "dummy.shutdown.port": "8008",
+        "dummy.http.port": "8088",
+        "dummy.https.port": "8448",
+        "dummy.host": "localhost",
+        // OCSP
+        "ocsp.shutdown.port": "8005",
+        "ocsp.http.port": "8080",
+        "ocsp.host": "localhost",
+        // CA
+        "ca.https.keyPassword": "changeit-ca",
+        "ca.https.certstorePassword": "changeit-ca-certstore",
+        "ca.shutdown.port": "8006",
+        "ca.https.port": "8444",
+        "ca.host": "localhost",
+        "ca.name": "myca1",
+        "ca.alias": "myca",
+        // Gateway
+        "gateway.c509acme.enabled": "true",
+        // DNS server of acme-enroll --dns-server, the resolver of the ACME gateway
+        "acme.dns.port": "15353",
+        "gateway.c509est.enabled": "true",
+        "gateway.c509rest.enabled": "true",
+        "gateway.https.keyPassword": "changeit-gateway",
+        "gateway.https.certstorePassword": "changeit-gateway-certstore",
+        "gateway.shutdown.port": "8007",
+        "gateway.http.port": "8082",
+        "gateway.https.port": "8445",
+        "gateway.host": "localhost",
+        "ra.sdk.keyPassword": "changeit-rasdk",
+        "dh-pop.keyPassword":"changeit-dh",
+        // CLI
+        "est.client.ca.keyPassword": "changeit-estclientca",
+        "est.client.keyPassword": "changeit-estclient",
+        "rest.client.ca.keyPassword": "changeit-restclientca",
+        "rest.client.keyPassword": "changeit-restclient",
+        "ocsp.client.ca.keyPassword": "changeit-ocspclientca",
+        "ocsp.client.keyPassword": "changeit-ocspclient",
+        // MGMT CLI
+        "ca.mgmt.client.keyPassword": "changeit-camgmtclient"
+      }
+    },
+    {
+      "description": "XiPKI Database Configuration: MySQL",
+      "includes": {
+        "dirs": [
+          "xipki-ca/",
+          "xipki-gateway/",
+          "xipki-mtclog/",
+          "xipki-ocsp/"
+        ],
+        "suffixes": [
+          "-db.properties"
+        ]
+      },
+      "replacements": {
+        // ca
+        "mysql:ca.host": "127.0.0.1",
+        "mysql:ca.port": "3306",
+        "mysql:ca.user": "root",
+        "mysql:ca.password": "123456",
+        // caconf
+        "mysql:caconf.host": "127.0.0.1",
+        "mysql:caconf.port": "3306",
+        "mysql:caconf.user": "root",
+        "mysql:caconf.password": "123456",
+        // keypool
+        "mysql:keypool.host": "127.0.0.1",
+        "mysql:keypool.port": "3306",
+        "mysql:keypool.user": "root",
+        "mysql:keypool.password": "123456",
+        // mtc
+        "mysql:mtc.host": "127.0.0.1",
+        "mysql:mtc.port": "3306",
+        "mysql:mtc.user": "root",
+        "mysql:mtc.password": "123456",
+        // ocsp
+        "mysql:ocsp.host": "127.0.0.1",
+        "mysql:ocsp.port": "3306",
+        "mysql:ocsp.user": "root",
+        "mysql:ocsp.password": "123456",
+        // ocspcache
+        "mysql:ocspcache.host": "127.0.0.1",
+        "mysql:ocspcache.port": "3306",
+        "mysql:ocspcache.user": "root",
+        "mysql:ocspcache.password": "123456",
+        // ocspcrl
+        "mysql:ocspcrl.host": "127.0.0.1",
+        "mysql:ocspcrl.port": "3306",
+        "mysql:ocspcrl.user": "root",
+        "mysql:ocspcrl.password": "123456",
+        // acmec509 (CBOR ACME)
+        "mysql:acmec509.host": "127.0.0.1",
+        "mysql:acmec509.port": "3306",
+        "mysql:acmec509.user": "root",
+        "mysql:acmec509.password": "123456"
+      }
+    },
+    {
+      "description": "XiPKI Database Configuration: DB2",
+      "includes": {
+        "dirs": [
+          "xipki-ca/",
+          "xipki-gateway/",
+          "xipki-mtclog/",
+          "xipki-ocsp/"
+        ],
+        "suffixes": [
+          "-db.properties"
+        ]
+      },
+      "replacements": {
+        // ca
+        "db2:ca.host": "127.0.0.1",
+        "db2:ca.port": "50000",
+        "db2:ca.user": "db2inst1",
+        "db2:ca.password": "123456",
+        // caconf
+        "db2:caconf.host": "127.0.0.1",
+        "db2:caconf.port": "50000",
+        "db2:caconf.user": "db2inst1",
+        "db2:caconf.password": "123456",
+        // keypool
+        "db2:keypool.host": "127.0.0.1",
+        "db2:keypool.port": "50000",
+        "db2:keypool.user": "db2inst1",
+        "db2:keypool.password": "123456",
+        // mtc
+        "db2:mtc.host": "127.0.0.1",
+        "db2:mtc.port": "50000",
+        "db2:mtc.user": "db2inst1",
+        "db2:mtc.password": "123456",
+        // ocsp
+        "db2:ocsp.host": "127.0.0.1",
+        "db2:ocsp.port": "50000",
+        "db2:ocsp.user": "db2inst1",
+        "db2:ocsp.password": "123456",
+        // ocspcache
+        "db2:ocspcache.host": "127.0.0.1",
+        "db2:ocspcache.port": "50000",
+        "db2:ocspcache.user": "db2inst1",
+        "db2:ocspcache.password": "123456",
+        // ocspcrl
+        "db2:ocspcrl.host": "127.0.0.1",
+        "db2:ocspcrl.port": "50000",
+        "db2:ocspcrl.user": "db2inst1",
+        "db2:ocspcrl.password": "123456",
+        // acmec509 (CBOR ACME)
+        "db2:acmec509.host": "127.0.0.1",
+        "db2:acmec509.port": "50000",
+        "db2:acmec509.user": "db2inst1",
+        "db2:acmec509.password": "123456"
+      }
+    },
+    {
+      "description": "XiPKI Database Configuration: Oracle",
+      "includes": {
+        "dirs": [
+          "xipki-ca/",
+          "xipki-gateway/",
+          "xipki-mtclog/",
+          "xipki-ocsp/"
+        ],
+        "suffixes": [
+          "-db.properties"
+        ]
+      },
+      "replacements": {
+        // ca
+        "oracle:ca.host": "127.0.0.1",
+        "oracle:ca.port": "1521",
+        "oracle:ca.user": "orauserca",
+        "oracle:ca.password": "123456",
+        // caconf
+        "oracle:caconf.host": "127.0.0.1",
+        "oracle:caconf.port": "1521",
+        "oracle:caconf.user": "orausercaconf",
+        "oracle:caconf.password": "123456",
+        // keypool
+        "oracle:keypool.host": "127.0.0.1",
+        "oracle:keypool.port": "1521",
+        "oracle:keypool.user": "orauserkeypool",
+        "oracle:keypool.password": "123456",
+        // mtc
+        "oracle:mtc.host": "127.0.0.1",
+        "oracle:mtc.port": "1521",
+        "oracle:mtc.user": "orausermtc",
+        "oracle:mtc.password": "123456",
+        // ocsp
+        "oracle:ocsp.host": "127.0.0.1",
+        "oracle:ocsp.port": "1521",
+        "oracle:ocsp.user": "orauserocsp",
+        "oracle:ocsp.password": "123456",
+        // ocspcache
+        "oracle:ocspcache.host": "127.0.0.1",
+        "oracle:ocspcache.port": "1521",
+        "oracle:ocspcache.user": "orauserocspcache",
+        "oracle:ocspcache.password": "123456",
+        // ocspcrl
+        "oracle:ocspcrl.host": "127.0.0.1",
+        "oracle:ocspcrl.port": "1521",
+        "oracle:ocspcrl.user": "orauserocspcrl",
+        "oracle:ocspcrl.password": "123456",
+        // acmec509 (CBOR ACME)
+        "oracle:acmec509.host": "127.0.0.1",
+        "oracle:acmec509.port": "1521",
+        "oracle:acmec509.user": "orauseracmec509",
+        "oracle:acmec509.password": "123456"
+      }
+    },
+    {
+      "description": "XiPKI Database Configuration: PostgreSQL",
+      "includes": {
+        "dirs": [
+          "xipki-ca/",
+          "xipki-gateway/",
+          "xipki-mtclog/",
+          "xipki-ocsp/"
+        ],
+        "suffixes": [
+          "-db.properties"
+        ]
+      },
+      "replacements": {
+        // ca
+        "pgsql:ca.host": "127.0.0.1",
+        "pgsql:ca.port": "5432",
+        "pgsql:ca.user": "pguser1",
+        "pgsql:ca.password": "123456",
+        // caconf
+        "pgsql:caconf.host": "127.0.0.1",
+        "pgsql:caconf.port": "5432",
+        "pgsql:caconf.user": "pguser1",
+        "pgsql:caconf.password": "123456",
+        // keypool
+        "pgsql:keypool.host": "127.0.0.1",
+        "pgsql:keypool.port": "5432",
+        "pgsql:keypool.user": "pguser1",
+        "pgsql:keypool.password": "123456",
+        // mtc
+        "pgsql:mtc.host": "127.0.0.1",
+        "pgsql:mtc.port": "5432",
+        "pgsql:mtc.user": "pguser1",
+        "pgsql:mtc.password": "123456",
+        // ocsp
+        "pgsql:ocsp.host": "127.0.0.1",
+        "pgsql:ocsp.port": "5432",
+        "pgsql:ocsp.user": "pguser1",
+        "pgsql:ocsp.password": "123456",
+        // ocspcache
+        "pgsql:ocspcache.host": "127.0.0.1",
+        "pgsql:ocspcache.port": "5432",
+        "pgsql:ocspcache.user": "pguser1",
+        "pgsql:ocspcache.password": "123456",
+        // ocspcrl
+        "pgsql:ocspcrl.host": "127.0.0.1",
+        "pgsql:ocspcrl.port": "5432",
+        "pgsql:ocspcrl.user": "pguser1",
+        "pgsql:ocspcrl.password": "123456",
+        // acmec509 (CBOR ACME)
+        "pgsql:acmec509.host": "127.0.0.1",
+        "pgsql:acmec509.port": "5432",
+        "pgsql:acmec509.user": "pguser1",
+        "pgsql:acmec509.password": "123456"
+      }
+    }
+  ]
+}

@@ -11,14 +11,14 @@
     <!-- extra (JDBC) jars -->
     <fileSet>
       <directory>${project.build.directory}/t2/setup/jars</directory>
-      <outputDirectory>setup/jars</outputDirectory>
+      <outputDirectory>shared/setup/jars</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <!-- crypto jars -->
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-qa-cli/lib</directory>
-      <outputDirectory>setup/jars/crypto</outputDirectory>
+      <outputDirectory>shared/setup/jars/crypto</outputDirectory>
       <includes>
         <include>org.xipki.crypto.crypto-be-jdk-*</include>
       </includes>
@@ -50,7 +50,7 @@
 
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-qa-cli</directory>
-      <outputDirectory>xipki-qa-cli</outputDirectory>
+      <outputDirectory>shared/xipki-qa-cli</outputDirectory>
       <includes>
         <include>bin/xipki</include>
       </includes>
@@ -59,7 +59,7 @@
 
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-qa-cli</directory>
-      <outputDirectory>xipki-qa-cli</outputDirectory>
+      <outputDirectory>shared/xipki-qa-cli</outputDirectory>
       <excludes>
         <exclude>bin/xipki</exclude>
         <exclude>lib/org.xipki.crypto.crypto-be-jdk-*</exclude>
@@ -69,10 +69,10 @@
       <directoryMode>0755</directoryMode>
     </fileSet>
 
-    <!-- copy from xipki-setup -->
+    <!-- copy the folder shared of xipki-setup -->
     <fileSet>
-      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/xipki-mgmt-cli</directory>
-      <outputDirectory>xipki-qa-cli</outputDirectory>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/shared/xipki-mgmt-cli</directory>
+      <outputDirectory>shared/xipki-qa-cli</outputDirectory>
       <excludes>
         <exclude>bin/*</exclude>
         <exclude>lib/**</exclude>
@@ -83,8 +83,8 @@
       <directoryMode>0755</directoryMode>
     </fileSet>
     <fileSet>
-      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/xipki-mgmt-cli</directory>
-      <outputDirectory>xipki-qa-cli</outputDirectory>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/shared/xipki-mgmt-cli</directory>
+      <outputDirectory>shared/xipki-qa-cli</outputDirectory>
       <includes>
         <include>xipki/ca-setup/c14n-keyspec.script</include>
         <include>xipki/ca-setup/print-keyspecs.script</include>
@@ -93,8 +93,84 @@
       <directoryMode>0755</directoryMode>
     </fileSet>
     <fileSet>
-      <directory>${project.build.directory}/t2/xipki-setup-${project.version}</directory>
-      <outputDirectory>.</outputDirectory>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/shared</directory>
+      <outputDirectory>shared</outputDirectory>
+      <excludes>
+        <exclude>xipki-cli/**</exclude>
+        <exclude>xipki-mgmt-cli/**</exclude>
+        <exclude>*.sh</exclude>
+        <exclude>bin/xipki</exclude>
+        <exclude>setup/**</exclude>
+        <exclude>docs/**</exclude>
+        <exclude>INSTALL.md</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <!-- copy the folder x509 of xipki-setup -->
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/x509/xipki-mgmt-cli</directory>
+      <outputDirectory>x509/xipki-qa-cli</outputDirectory>
+      <excludes>
+        <exclude>bin/*</exclude>
+        <exclude>lib/**</exclude>
+        <exclude>demo/**</exclude>
+        <exclude>xipki/ca-setup/**</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/x509/xipki-mgmt-cli</directory>
+      <outputDirectory>x509/xipki-qa-cli</outputDirectory>
+      <includes>
+        <include>xipki/ca-setup/c14n-keyspec.script</include>
+        <include>xipki/ca-setup/print-keyspecs.script</include>
+      </includes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/x509</directory>
+      <outputDirectory>x509</outputDirectory>
+      <excludes>
+        <exclude>xipki-cli/**</exclude>
+        <exclude>xipki-mgmt-cli/**</exclude>
+        <exclude>*.sh</exclude>
+        <exclude>bin/xipki</exclude>
+        <exclude>setup/**</exclude>
+        <exclude>docs/**</exclude>
+        <exclude>INSTALL.md</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <!-- copy the folder c509 of xipki-setup -->
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/c509/xipki-mgmt-cli</directory>
+      <outputDirectory>c509/xipki-qa-cli</outputDirectory>
+      <excludes>
+        <exclude>bin/*</exclude>
+        <exclude>lib/**</exclude>
+        <exclude>demo/**</exclude>
+        <exclude>xipki/ca-setup/**</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/c509/xipki-mgmt-cli</directory>
+      <outputDirectory>c509/xipki-qa-cli</outputDirectory>
+      <includes>
+        <include>xipki/ca-setup/c14n-keyspec.script</include>
+        <include>xipki/ca-setup/print-keyspecs.script</include>
+      </includes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.directory}/t2/xipki-setup-${project.version}/c509</directory>
+      <outputDirectory>c509</outputDirectory>
       <excludes>
         <exclude>xipki-cli/**</exclude>
         <exclude>xipki-mgmt-cli/**</exclude>
@@ -112,8 +188,15 @@
   <files>
     <file>
       <source>${project.build.directory}/t2/xipki-dummy/tomcat/webapps/dummy-servlet.war</source>
-      <outputDirectory>xipki-dummy/tomcat/webapps</outputDirectory>
+      <outputDirectory>shared/xipki-dummy/tomcat/webapps</outputDirectory>
       <destName>dummy.war</destName>
+      <fileMode>0644</fileMode>
+    </file>
+    <file>
+      <!-- a webapp of its own: it does not depend on the CA database as the CRL download -->
+      <source>${project.build.directory}/t2/xipki-dummy/tomcat/webapps/mtc-servlet.war</source>
+      <outputDirectory>shared/xipki-dummy/tomcat/webapps</outputDirectory>
+      <destName>mtc.war</destName>
       <fileMode>0644</fileMode>
     </file>
   </files>

@@ -3,15 +3,18 @@
 
 package org.xipki.ca.mgmt.shell;
 
+import org.xipki.ca.mgmt.db.DbCertFormat;
 import org.xipki.ca.mgmt.db.DbWorker;
 import org.xipki.ca.mgmt.db.diffdb.DigestDiffWorker;
 import org.xipki.ca.mgmt.db.port.DbPortWorker;
 import org.xipki.codec.util.IoUtil;
+import org.xipki.crypto.core.CertFormat;
 import org.xipki.datasource.DataSourceFactory;
 import org.xipki.datasource.DataSourceWrapper;
 import org.xipki.datasource.ScriptRunner;
 import org.xipki.pkix.util.CertUtil;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.DirPathCompleter;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.security.XiShellBaseCommand;
@@ -28,6 +31,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -87,6 +93,7 @@ public class DbCommands {
   abstract static class DbPortCommand extends DbCommand {
 
     @Option(names = "--password", description = "password, as plaintext or PBE-encrypted")
+    @Sensitive
     private String passwordHint;
 
     protected char[] readPassword() throws IOException, GeneralSecurityException {
@@ -167,6 +174,11 @@ public class DbCommands {
     @Completion(FilePathCompleter.class)
     private String scriptFile;
 
+    @Option(names = "--cert-format",
+        description = "certificate format to be set in the table DBSCHEMA after the execution "
+            + "of the script, valid values are X509 and C509")
+    private CertFormat certFormat;
+
     @Option(names = {"--force", "-f"}, description = "without prompt")
     private boolean force;
 
@@ -198,10 +210,39 @@ public class DbCommands {
           Path createDbErrorLogPath = new File(logDir, "create_db_error.log").toPath();
           ScriptRunner.runScript(dataSource, p.toString(), createDbLogPath, createDbErrorLogPath);
           println("  End executing script " + p);
+          if (certFormat != null) {
+            setCertFormat(dataSource, certFormat);
+            println("  Set certificate format to " + certFormat);
+          }
           System.out.println(boundary);
         }
       } catch (Exception ex) {
         throw new RuntimeException("could not run SQL script: " + ex.getMessage(), ex);
+      }
+    }
+
+    /** Adds or updates the entry CERTFORMAT in the table DBSCHEMA. */
+    private static void setCertFormat(DataSourceWrapper dataSource, CertFormat certFormat)
+        throws Exception {
+      Connection conn = dataSource.getConnection();
+      try {
+        if (!executeUpdate(conn, "UPDATE DBSCHEMA SET VALUE2=? WHERE NAME=?", certFormat)) {
+          executeUpdate(conn, "INSERT INTO DBSCHEMA (VALUE2,NAME) VALUES (?,?)", certFormat);
+        }
+        if (!conn.getAutoCommit()) {
+          conn.commit();
+        }
+      } finally {
+        dataSource.returnConnection(conn);
+      }
+    }
+
+    private static boolean executeUpdate(Connection conn, String sql, CertFormat certFormat)
+        throws SQLException {
+      try (PreparedStatement ps = conn.prepareStatement(sql)) {
+        ps.setString(1, certFormat.name());
+        ps.setString(2, DbCertFormat.DBSCHEMA_CERTFORMAT);
+        return ps.executeUpdate() > 0;
       }
     }
 
@@ -344,6 +385,98 @@ public class DbCommands {
     protected DbPortWorker getDbWorker() throws Exception {
       return new DbPortWorker.ImportOcspFromCaDb(datasourceFactory, dbconfFile,
           publisherName, resume, indir, numCertsPerCommit, readPassword());
+    }
+  }
+
+  abstract static class ExportTablesCommand extends DbPortCommand {
+
+    @Option(names = "--db-conf", required = true, description = "database configuration file")
+    @Completion(FilePathCompleter.class)
+    protected String dbconfFile;
+
+    @Option(names = "--out-dir", required = true, description = "output directory")
+    @Completion(DirPathCompleter.class)
+    protected String outdir;
+
+    @Option(names = "-n", description = "number of table rows in one zip file")
+    protected Integer numRowsInBundle = 10000;
+
+    @Option(names = "-k", description = "number of table rows per SELECT")
+    protected Integer numRowsPerSelect = 100;
+
+    @Option(names = "--resume", description = "resume from the last successful point")
+    protected boolean resume;
+  }
+
+  abstract static class ImportTablesCommand extends DbPortCommand {
+
+    @Option(names = "--db-conf", required = true, description = "database configuration file")
+    @Completion(FilePathCompleter.class)
+    protected String dbconfFile;
+
+    @Option(names = "--in-dir", required = true, description = "input directory")
+    @Completion(DirPathCompleter.class)
+    protected String indir;
+
+    @Option(names = "-k", description = "number of table rows per commit")
+    protected Integer numRowsPerCommit = 100;
+
+    @Option(names = "--resume", description = "resume from the last successful point")
+    protected boolean resume;
+  }
+
+  @Command(name = "export-mtc",
+      description = "export MTC database (issuance logs of the Merkle Tree CAs). Stop the CA "
+          + "first, and export the CA database at the same time: the MTC database refers to it",
+      mixinStandardHelpOptions = true)
+  static class ExportMtcCommand extends ExportTablesCommand {
+
+    @Override
+    protected DbPortWorker getDbWorker() throws Exception {
+      return new DbPortWorker.ExportMtcDb(datasourceFactory, dbconfFile,
+          outdir, resume, numRowsInBundle, numRowsPerSelect, readPassword());
+    }
+  }
+
+  @Command(name = "import-mtc",
+      description = "import MTC database to an empty database and verify the issuance logs",
+      mixinStandardHelpOptions = true)
+  static class ImportMtcCommand extends ImportTablesCommand {
+
+    @Option(names = "--new-log",
+        description = "continue with a new, empty issuance log for each CA. Required if a CA has "
+            + "issued certificates after the export: otherwise it signs a second history of the "
+            + "same log")
+    private boolean newLog;
+
+    @Override
+    protected DbPortWorker getDbWorker() throws Exception {
+      return new DbPortWorker.ImportMtcDb(datasourceFactory, dbconfFile,
+          resume, indir, numRowsPerCommit, newLog, readPassword());
+    }
+  }
+
+  @Command(name = "export-acme",
+      description = "export ACME database (X.509 or C509). Stop the gateway first",
+      mixinStandardHelpOptions = true)
+  static class ExportAcmeCommand extends ExportTablesCommand {
+
+    @Override
+    protected DbPortWorker getDbWorker() throws Exception {
+      return new DbPortWorker.ExportAcmeDb(datasourceFactory, dbconfFile,
+          outdir, resume, numRowsInBundle, numRowsPerSelect, readPassword());
+    }
+  }
+
+  @Command(name = "import-acme",
+      description = "import ACME database (X.509 or C509) to an empty database",
+      mixinStandardHelpOptions = true)
+  static class ImportAcmeCommand extends ImportTablesCommand {
+
+    @Override
+    protected DbPortWorker getDbWorker() throws Exception {
+      return new DbPortWorker.ImportAcmeDb(datasourceFactory, dbconfFile,
+          resume, indir, numRowsPerCommit, readPassword());
     }
   }
 

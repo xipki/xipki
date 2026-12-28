@@ -1,0 +1,8 @@
+{
+  "datasource": {
+    "name": "mtc",
+    "conf": { "file": "etc/mtclog/database/mtc-db.properties" }
+  },
+  // the certificate trusted by the simulated cosigners, copied by qa/mtc.script
+  "caCerts": ["etc/mtc/cas/mtcca1.crt"]
+}

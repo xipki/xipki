@@ -1,0 +1,153 @@
+echo "#################################################################"
+echo "#     C509 Merkle Tree Certificates (draft-ietf-plants-merkle-  #"
+echo "#     tree-certs, draft-liao-cose-c509-additions)               #"
+echo "#################################################################"
+
+## Merkle Tree CA mtcca1:
+## - cosigner key ML-DSA-44, independent of the CA keyspec of the QA run,
+## - unsigned C509 CA certificate with the subject trustAnchorID=32473.1
+##   and the URL of the published log,
+## - issuance log in the MTC database (datasource mtc), a batch every second,
+##   a landmark every 30 seconds,
+## - external cosigners: the simulated witness witness1 (32473.901, C2SP tlog-witness) and the
+##   simulated mirror mirror1 (32473.903, C2SP tlog-mirror: it gets the entries of the log too)
+##   of the MTC webapp in the dummy Tomcat, configured in etc/ca/mtc-cosigners.json of the CA;
+##   both must cosign, one of them a mirror.
+## The CBOR ACME gateway enrolls ML-DSA-44 keys at mtcca1 (c509-acme-gateway.json).
+
+set MTC_DIR output/mtc
+set MTC_COSIGNERS '$[test.basedir]/ca-tomcat/xipki/etc/ca/mtc-cosigners.json'
+set COSIGNER_CAS '$[test.basedir]/dummy-tomcat/xipki/etc/mtc/cas'
+set MTC_LOG_URL http://localhost:$[dummy.http.port]/mtclog/32473.1
+set ACME_URL https://localhost:$[gateway.https.port]/cacme/directory
+set ACME_DNS 127.0.0.1:$[acme.dns.port]
+set ACME_TA xipki/keycerts/gateway-server-cert.pem
+
+rm --force --recursive $MTC_DIR
+mkdir $MTC_DIR
+
+keypair-p12 --c509 --keyspec MLDSA44 --password CHANGEIT --out $MTC_DIR/mtcca1.p12
+
+## the profile is required by gen-rootca, subject and extensions are set by the MTC control
+profile-add --name rootca --conf-file qa/certprofile/certprofile-rootca.json
+
+gen-rootca --name mtcca1 --subject "trustAnchorID=32473.1" --profile rootca \
+  --serial 1 --outform $OUTFORM --out $MTC_DIR/mtcca1.crt --permission all \
+  --sn-len 20 --next-crl-no 2 --max-validity 10y --signer-type PKCS12 \
+  --signer-conf "algo=MLDSA44,keystore=file:$MTC_DIR/mtcca1.p12,password=CHANGEIT" \
+  --ocsp-uri http://localhost:$[ocsp.http.port]/ocsp/responder1 \
+  --ca-cert-uri http://myorg.org/mtcca1.c509 \
+  --crl-uri "http://localhost:$[dummy.http.port]/dummy/crl/?type=crl&name=mtcca1" \
+  --validity-mode cutoff --save-cert yes --save-keypair no \
+  --keypair-gen software \
+  --crl-control \
+  "interval.hours=24,fullcrl.intervals=90,overlap=90d,interval.time=02:00" \
+  --mtc-control \
+  "caid=32473.1,datasource=mtc,batch.interval=1s,max.cert.lifetime=7d,landmark.interval=30s,cosigners=etc/ca/mtc-cosigners.json,cosigners.min=2,cosigners.mirrors.min=1,tlog.prefix.urls=$MTC_LOG_URL"
+
+profile-rm -f rootca
+
+cert-info --subject --in $MTC_DIR/mtcca1.crt
+
+## the witness and the mirror trust the logs of mtcca1 (the directory is read again for
+## unknown logs)
+mkdir $COSIGNER_CAS
+copy-file -f $MTC_DIR/mtcca1.crt $COSIGNER_CAS/mtcca1.crt
+
+## the cosigners (webapp mtc) are needed now, the dummy Tomcat is restarted before the OCSP tests
+exec $[tomcat.java.home] '$[test.basedir]/dummy-tomcat/bin/startup.sh'
+wait-server --timeout 120 $[dummy.http.port]
+
+caprofile-add --ca mtcca1 --profile tls-mldsa
+
+careq-add --requestor requestor1 --permission all --profile all --ca mtcca1
+
+mtc-info mtcca1
+
+## the gateway learns the new CA
+source qa/qa.d/restart-tomcat.script gateway $[gateway.https.port] https
+
+echo "CBOR ACME enroll Merkle Tree Certificate (standalone and landmark-relative)"
+
+keypair-p12 --c509 --keyspec secp256r1 --password CHANGEIT --out $MTC_DIR/account.p12
+
+keypair-p12 --c509 --keyspec MLDSA44 --password CHANGEIT --out $MTC_DIR/mtc-tls1.p12
+
+csr-p12 --c509 --p12 $MTC_DIR/mtc-tls1.p12 --password CHANGEIT \
+  --subject "CN=mtc-tls1.myorg.org" \
+  --san "[2]mtc-tls1.myorg.org" --san "[2]www.mtc-tls1.myorg.org" \
+  --out $MTC_DIR/mtc-tls1.csr
+
+## the landmark-relative certificate is available after the next landmark (at most 30s)
+acme-enroll --c509 --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $MTC_DIR/account.p12 --password CHANGEIT \
+  --contact mailto:mtc1@myorg.org \
+  --csr $MTC_DIR/mtc-tls1.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $MTC_DIR/mtc-tls1.crt --chain-out $MTC_DIR/mtc-tls1-chain.pem \
+  --mtc-alternate $MTC_DIR/mtc-tls1-landmark.crt --mtc-wait 90
+
+## serial number: (log number << 48) | index
+cert-info --serial --hex --in $MTC_DIR/mtc-tls1.crt
+
+cert-info --serial --hex --in $MTC_DIR/mtc-tls1-landmark.crt
+
+## cosigned by the CA, the witness and the mirror
+mtc-verify --cert $MTC_DIR/mtc-tls1.crt --ca-cert $MTC_DIR/mtcca1.crt \
+  --cosigners $MTC_COSIGNERS --min 3
+
+## the published log (webapp mtclog in the dummy Tomcat), as a monitor reads it
+mtc-log-verify --url $MTC_LOG_URL --ca-cert $MTC_DIR/mtcca1.crt --cert $MTC_DIR/mtc-tls1.crt
+
+mtc-log-verify --url $MTC_LOG_URL --ca-cert $MTC_DIR/mtcca1.crt \
+  --cert $MTC_DIR/mtc-tls1-landmark.crt
+
+echo "CBOR ACME enroll Merkle Tree Certificate (standalone only)"
+
+keypair-p12 --c509 --keyspec MLDSA44 --password CHANGEIT --out $MTC_DIR/mtc-tls2.p12
+
+csr-p12 --c509 --p12 $MTC_DIR/mtc-tls2.p12 --password CHANGEIT \
+  --subject "CN=mtc-tls2.myorg.org" --san "[2]mtc-tls2.myorg.org" \
+  --out $MTC_DIR/mtc-tls2.csr
+
+acme-enroll --c509 --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $MTC_DIR/account.p12 --password CHANGEIT \
+  --csr $MTC_DIR/mtc-tls2.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $MTC_DIR/mtc-tls2.crt
+
+mtc-log-verify --url $MTC_LOG_URL --ca-cert $MTC_DIR/mtcca1.crt --cert $MTC_DIR/mtc-tls2.crt
+
+echo "CBOR ACME revoke with the standalone certificate (signed with the account key)"
+
+acme-revoke --c509 --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $MTC_DIR/account.p12 --password CHANGEIT \
+  --cert $MTC_DIR/mtc-tls2.crt --reason keyCompromise
+
+echo "CBOR ACME revoke with the landmark-relative certificate (signed with the account key)"
+
+acme-revoke --c509 --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $MTC_DIR/account.p12 --password CHANGEIT \
+  --cert $MTC_DIR/mtc-tls1-landmark.crt --reason superseded
+
+echo "CRL of the Merkle Tree CA (signed with the cosigner key)"
+
+gen-crl --ca mtcca1 --out $MTC_DIR/mtcca1.crl
+
+mtc-info mtcca1
+
+## full check of the log: entries, leaf hashes, checkpoint and the tiles in MTC_TILE
+mtc-check mtcca1
+
+source qa/qa.d/reimport-mtc.script
+
+echo "CBOR ACME enroll Merkle Tree Certificate (same log, after the import of the MTC database)"
+
+acme-enroll --c509 --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $MTC_DIR/account.p12 --password CHANGEIT \
+  --csr $MTC_DIR/mtc-tls2.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $MTC_DIR/mtc-tls3.crt
+
+## certificates issued before and after the import are in the same published log
+mtc-log-verify --url $MTC_LOG_URL --ca-cert $MTC_DIR/mtcca1.crt --cert $MTC_DIR/mtc-tls2.crt
+mtc-log-verify --url $MTC_LOG_URL --ca-cert $MTC_DIR/mtcca1.crt --cert $MTC_DIR/mtc-tls3.crt
+
+mtc-check mtcca1

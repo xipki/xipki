@@ -59,15 +59,6 @@ public abstract class XiShellBaseCommand extends ShellBaseCommand {
   }
 
   /**
-   * Encodes the CRL, X.509 (DER) or C509 (CBOR), in the given form: der, cbor, raw (the encoded
-   * CRL) or pem (with the label of the format).
-   */
-  protected byte[] encodeCrl(byte[] crlBytes, String outform) throws IOException {
-    return derPemEncode(crlBytes, outform, "CRL", isDer(crlBytes)
-        ? PemEncoder.PemLabel.X509_CRL : PemEncoder.PemLabel.C509_CRL);
-  }
-
-  /**
    * Whether the encoded object is DER (X.509): it starts with a SEQUENCE. C509 objects are CBOR.
    */
   private static boolean isDer(byte[] encoded) {

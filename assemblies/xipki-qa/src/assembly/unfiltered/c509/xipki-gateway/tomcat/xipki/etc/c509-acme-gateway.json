@@ -1,0 +1,32 @@
+{
+  // QA: CBOR ACME (draft-liao-acme-c509), dns-01 only. The TXT records are served by the
+  // DNS server of acme-enroll --dns-server 127.0.0.1:$[acme.dns.port] (qa/acme.script).
+  "acme": {
+    "baseUrl": "https://$[gateway.host]:$[gateway.https.port]/cacme/",
+    "nonceNumBytes": 16,
+    "tokenNumBytes": 16,
+    "cacheSize": 1000,
+    "syncDbSeconds": 60,
+    "dbConf": "etc/c509-acme/database/acme-db.properties",
+    "dnsResolvers": [
+      "127.0.0.1:$[acme.dns.port]"
+    ],
+    "website": "http://example.org/doc/acme",
+    "challengeTypes": ["dns-01"],
+    "cleanupOrder": {
+      "expiredCertDays": 390,
+      "expiredOrderDays": 390
+    },
+    // 1: EC P-256
+    "caProfiles": [{
+      "ca": "subca",
+      "tlsProfile": "tls-ec",
+      "keyTypes": ["1"]
+    },{
+      // Merkle Tree CA (qa/mtc.script), 17: ML-DSA-44
+      "ca": "mtcca1",
+      "tlsProfile": "tls-mldsa",
+      "keyTypes": ["17"]
+    }]
+  }
+}

@@ -114,7 +114,19 @@
                 </artifactItem>
                 <artifactItem>
                   <groupId>org.xipki.pki.servlet</groupId>
+                  <artifactId>mtclog-servlet</artifactId>
+                  <version>${project.version}</version>
+                  <type>war</type>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>org.xipki.pki.servlet</groupId>
                   <artifactId>gateway-servlet</artifactId>
+                  <version>${project.version}</version>
+                  <type>war</type>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>org.xipki.pki.servlet</groupId>
+                  <artifactId>pki-admin-servlet</artifactId>
                   <version>${project.version}</version>
                   <type>war</type>
                 </artifactItem>

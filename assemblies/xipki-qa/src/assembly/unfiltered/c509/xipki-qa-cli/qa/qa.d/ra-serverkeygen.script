@@ -1,0 +1,26 @@
+
+set crypto $(crypto-info)
+
+if "$crypto" eq "bc-fips"
+  set list [ tls-rsa tls-ec tls-edwards tls-montgomery tls-mldsa \
+             tls-mlkem tls-compsig tls-compkem ]
+elif "$crypto" eq "openssl-fips"
+  set list [ tls-rsa tls-ec tls-edwards tls-mldsa \
+             tls-mlkem tls-compsig tls-compkem ]
+else
+  set list [ tls-rsa tls-ec tls-edwards tls-montgomery tls-sm2 tls-mldsa \
+             tls-mlkem tls-compsig tls-compkem ]
+fi
+
+set CUR_TIME $(date -f 'yyyyMMdd-HHmmss')
+
+for it in $list
+  set profilename $it
+  set CN rest-ca-genkey-${profilename}-${CUR_TIME}
+
+  curl --out output/${CN}-cose-pem.cbor \
+    --data "subject=CN=${CN}.myorg.org,O=myorg,C=DE" \
+    --header "Content-Type: text/plain;charset=utf-8" \
+    "$BASE_URL/subca/enroll-serverkeygen?profile=${profilename}"
+
+done

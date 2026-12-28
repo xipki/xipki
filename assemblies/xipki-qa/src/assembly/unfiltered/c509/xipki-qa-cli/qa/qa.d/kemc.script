@@ -1,0 +1,23 @@
+# Gets a KEM challenge via REST for the key in output/$1.p12, if the EE key cannot sign (KEMC
+# is true: X25519, X448, ML-KEM and composite ML-KEM).
+#
+# Arguments: $1 name of the keystore output/$1.p12, $2 CA name, $3 certificate profile.
+# Requires BASE_URL (https://<host>:<port>/crest).
+#
+# Sets KEMC_OPT to "--kem-challenge output/$1.kemchall" if KEMC is true, otherwise to "". The
+# command csr-p12 takes ${KEMC_OPT} as option.
+
+if "$KEMC" eq "true"
+  rm --force output/$1.pubkey
+  rm --force output/$1.kemchall
+
+  export-pubkey-p12 --c509 --p12 output/$1.p12 --password CHANGEIT --out output/$1.pubkey
+
+  curl --header "Content-Type: application/cose-c509-pubkey+cbor" \
+    --out output/$1.kemchall --data-file output/$1.pubkey \
+    "$BASE_URL/$2/kemc?profile=$3"
+
+  set KEMC_OPT --kem-challenge output/$1.kemchall
+else
+  set KEMC_OPT ""
+fi

@@ -1,0 +1,95 @@
+# Prepares the demo of the Quick Start of the PKI Admin (run quickstart.sh before):
+#   - an empty CA server (database initialized, no CA), started,
+#   - the PKI Admin with an initialized database, started,
+#   - the gateway, started; its RA requestor is authorized by the Quick Start,
+#   - the signing key of the root CA: output/quickstart-root.p12,
+#   - the certificate profile rootca, to create the root CA also without the Quick Start.
+# Then the root CA is created in the browser via the Quick Start of the PKI Admin.
+#
+# Usage: source demo/quickstartup.script [<key spec>], default key spec: P256
+# Do not run demo/demo.script afterwards: the Quick Start is only available while the CA
+# server has no CA. demo.sh is for the demo without the Quick Start.
+
+if "$1" eq ""
+  set QS_KEYSPEC P256
+else
+  set QS_KEYSPEC $1
+fi
+
+set CA_TOMCAT_DIR $[demo.dir]/ca-tomcat
+set GW_TOMCAT_DIR $[demo.dir]/gateway-tomcat
+set PKI_ADMIN_TOMCAT_DIR $[demo.dir]/pki-admin-tomcat
+set XIPKI_DIR ${CA_TOMCAT_DIR}/xipki
+set PKI_ADMIN_CONF ${PKI_ADMIN_TOMCAT_DIR}/xipki/etc/pki-admin/pki-admin.json
+
+set QS_P12 output/quickstart-root.p12
+set QS_P12_PWD CHANGEIT
+
+set SQL_FORCE yes
+
+# Start the H2 sever if have not been done before.
+start-h2-server
+
+echo "Stop the CA, gateway and PKI Admin"
+exec "${CA_TOMCAT_DIR}/bin/shutdown.sh"
+exec "${GW_TOMCAT_DIR}/bin/shutdown.sh"
+exec "${PKI_ADMIN_TOMCAT_DIR}/bin/shutdown.sh"
+wait-server --stopped --timeout 60 $[ca.https.port]
+wait-server --stopped --timeout 60 $[gateway.https.port]
+wait-server --stopped --timeout 60 $[pki-admin.https.port]
+
+echo "Initialize the CA databases (no CA) and use the database-based CA configuration"
+source xipki/ca-setup/initdb-dbbased.script
+copy-file --force ${XIPKI_DIR}/etc/ca/example/dbbased-ca.json ${XIPKI_DIR}/etc/ca/ca.json
+
+echo "Initialize the PKI Admin database"
+source xipki/ca-setup/initdb-pki-admin.script \
+  ${PKI_ADMIN_TOMCAT_DIR}/xipki/etc/pki-admin/database/pki-admin-db.properties
+
+echo "Let the Quick Start authorize the RA requestor of the gateway"
+replace --old '//"gatewayRaCertFile"' --new '"gatewayRaCertFile"' ${PKI_ADMIN_CONF}
+
+echo "Generate the signing key of the root CA"
+rm --force ${QS_P12}
+keypair-p12 --password ${QS_P12_PWD} --keyspec ${QS_KEYSPEC} --out ${QS_P12}
+
+echo "Start the CA, gateway and PKI Admin"
+exec "${CA_TOMCAT_DIR}/bin/startup.sh"
+wait-server --tls --timeout 120 $[ca.https.port]
+exec "${GW_TOMCAT_DIR}/bin/startup.sh"
+wait-server --tls --timeout 120 $[gateway.https.port]
+exec "${PKI_ADMIN_TOMCAT_DIR}/bin/startup.sh"
+wait-server --tls --timeout 120 $[pki-admin.https.port]
+
+echo "Add the certificate profile rootca, required to create a root CA without the Quick Start"
+profile-add --name rootca --conf-file xipki/ca-setup/certprofile/certprofile-rootca.json
+
+set QS_P12_FILE $(pwd)/${QS_P12}
+
+echo ""
+echo "+---------------------------------------------------------------------------+"
+echo "| Prepared for the Quick Start. Next steps:"
+echo "|"
+echo "| 1. Optional: import the TLS certificate of the PKI Admin into your browser:"
+echo "|      ${PKI_ADMIN_TOMCAT_DIR}/xipki/keycerts/pki-admin-server-cert.pem"
+echo "| 2. Open https://$[pki-admin.host]:$[pki-admin.https.port]/pki-admin/"
+echo "| 3. Log in as admin / changeit-admin (see adminUsername and"
+echo "|    adminPassword in ${PKI_ADMIN_CONF}) and set a new"
+echo "|    password: at least 15 characters with lowercase and uppercase letters,"
+echo "|    digits and special characters."
+echo "| 4. On the Dashboard, in the card XiPKI Quick Start, click Start setup."
+echo "|    Enter the CA name, the organization and optionally the country code."
+echo "|    As signing key upload the PKCS#12 file"
+echo "|      ${QS_P12_FILE}"
+echo "|    with the password ${QS_P12_PWD}, review and confirm."
+echo "| 5. The Quick Start creates the root CA with the alias quickstart and the"
+echo "|    profiles quickstart-tls-server and quickstart-tls-client. Issue a TLS"
+echo "|    certificate in the PKI Admin, or check the CA here with: ca-info"
+echo "|"
+echo "| Without the Quick Start: create the root CA in CA management with the"
+echo "| certificate profile rootca (already added) and the PKCS#12 file above."
+echo "|"
+echo "| Do not run demo/demo.script now: it would add a CA and the Quick Start is"
+echo "| available only while the CA server has no CA. To start again, run"
+echo "| source demo/quickstartup.script"
+echo "+---------------------------------------------------------------------------+"

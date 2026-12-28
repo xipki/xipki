@@ -3,9 +3,9 @@
 
 package org.xipki.shell.dist;
 
+import org.xipki.ca.mgmt.shell.CaMgmtShellMain;
 import org.xipki.shell.PicocliShell;
 import org.xipki.shell.ShellBaseCommand;
-import org.xipki.ca.mgmt.shell.CaMgmtShellMain;
 import org.xipki.shell.demo.DemoShellMain;
 import org.xipki.shell.pki.client.PkiClientShellMain;
 import org.xipki.shell.qa.QaShellMain;

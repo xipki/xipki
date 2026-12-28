@@ -7,12 +7,26 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.xipki.c509.attr.C509KemPopNonce;
 import org.xipki.c509.csr.C509CertificationRequest;
+import org.xipki.c509.kem.C509KemChall;
+import org.xipki.c509.registry.ConstAttributeType;
+import org.xipki.codec.Base64;
+import org.xipki.codec.c509.BytesSignatureValue;
+import org.xipki.codec.c509.C509BytesSubjectPublicKeyInfo;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
+import org.xipki.codec.c509.ConstSignatureAlgorithm;
 import org.xipki.codec.x509.PrivateKeyInfo;
+import org.xipki.crypto.api.SecretWithEncap;
 import org.xipki.crypto.core.HashAlgo;
+import org.xipki.crypto.core.KeySpec;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.pkix.cert.C509Cert;
+import org.xipki.pkix.cert.CertVariant;
+import org.xipki.pkix.kem.KemPop;
 import org.xipki.pkix.pkcs11.P11CompositeKey;
-import org.xipki.pkix.pkcs12.C509KeypairWithCert;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.KeyUtil;
@@ -33,6 +47,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Key;
 import java.security.KeyStore;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -302,6 +317,80 @@ public class SecurityShellC509Test {
 
   // ----- CSR -----
 
+  /**
+   * KEM proof of possession (draft-liao-ace-est-c509): export-pubkey-p12 writes the request of
+   * the EST operation kemc, csr-p12 --kem-challenge builds the CSR from the challenge. The test
+   * plays the EST server: encapsulation, then the checks of the server.
+   */
+  @Test
+  public void csrP12WithKemChallenge() throws Exception {
+    String[][] cases = {{"MLKEM768", "hmacWithSHA256"}, {"X25519", "hmacWithSHA384"},
+        {"P256", "hmacWithSHA512"}, {"MLKEM768-X25519", "hmacWithSHA256"}};
+    for (String[] c : cases) {
+      Path p12 = newP12(c[0]);
+      Path pubkey = file("kemc.req");
+      ok(null, "export-pubkey-p12", "--c509", "--p12", p12.toString(), "--password", PWD,
+          "--out", pubkey.toString());
+      byte[] request = Files.readAllBytes(pubkey);
+      C509SubjectPublicKeyInfo spki = C509SubjectPublicKeyInfo.parse(request);
+      Assert.assertArrayEquals(c[0], p12Cert(p12).getCert().subjectPublicKey().getEncoded(),
+          request);
+
+      // the server
+      byte[] keyId = HashAlgo.SHA256.hash(request);
+      byte[] serverId = new byte[32];
+      new SecureRandom().nextBytes(serverId);
+      SecretWithEncap encap = KemPop.encapsulate(KeySpec.ofPublicKey(spki),
+          SubjectPublicKeyInfoVariant.ofC509(spki));
+      byte[] chall = new C509KemChall(keyId, serverId, encap.encap(), 300L).getEncoded();
+
+      // the challenge as in the HTTP response (base64) and binary
+      for (boolean base64 : new boolean[]{true, false}) {
+        Path challFile = file("kemc.resp");
+        Files.write(challFile, base64 ? Base64.encodeToByte(chall) : chall);
+        Path csrFile = file("kem.csr");
+        ok(null, "csr-p12", "--c509", "--p12", p12.toString(), "--password", PWD,
+            "--kem-challenge", challFile.toString(), "--kem-mac", c[1],
+            "--subject", "CN=kemc.example.org,O=myorg,C=DE", "--out", csrFile.toString());
+
+        C509CertificationRequest csr =
+            C509CertificationRequest.parse(Files.readAllBytes(csrFile));
+        C509SubjectPublicKeyInfo ref = csr.subjectPublicKey();
+        Assert.assertEquals(ConstPublicKeyAlgorithm.kemKeyRef, ref.algorithm());
+        Assert.assertArrayEquals(keyId,
+            ((C509BytesSubjectPublicKeyInfo) ref).publicKeyData());
+        C509KemPopNonce nonce = csr.attributes().firstValue(ConstAttributeType.kemPopNonce,
+            C509KemPopNonce.class);
+        Assert.assertNotNull(c[0], nonce);
+        int macAlg = csr.signatureAlgorithm();
+        Assert.assertEquals(c[1], ConstSignatureAlgorithm.name(macAlg));
+        byte[] expected = KemPop.mac(macAlg, encap.secret(), KemPop.macData(keyId, serverId,
+            nonce.nonce(), encap.encap(), csr.body().getEncoded()));
+        Assert.assertArrayEquals(c[0], expected,
+            ((BytesSignatureValue) csr.signature()).value());
+      }
+    }
+  }
+
+  @Test
+  public void csrP12KemChallengeOfOtherKeyIsRejected() throws Exception {
+    Path p12 = newP12("X25519");
+    Path other = newP12("X25519");
+    Path pubkey = file("kemc.req");
+    ok(null, "export-pubkey-p12", "--c509", "--p12", other.toString(), "--password", PWD,
+        "--out", pubkey.toString());
+    byte[] request = Files.readAllBytes(pubkey);
+    C509SubjectPublicKeyInfo spki = C509SubjectPublicKeyInfo.parse(request);
+    SecretWithEncap encap = KemPop.encapsulate(KeySpec.X25519,
+        SubjectPublicKeyInfoVariant.ofC509(spki));
+    Path challFile = file("kemc.resp");
+    Files.write(challFile, new C509KemChall(HashAlgo.SHA256.hash(request), new byte[32],
+        encap.encap(), null).getEncoded());
+    assertFails("not issued for the key", "csr-p12", "--c509", "--p12", p12.toString(),
+        "--password", PWD, "--kem-challenge", challFile.toString(),
+        "--subject", "CN=kemc.example.org", "--out", file("kem.csr").toString());
+  }
+
   @Test
   public void csrP12() throws Exception {
     Path csrFile = file("ext.csr");
@@ -334,6 +423,25 @@ public class SecurityShellC509Test {
         "--out", csrFile.toString());
     Assert.assertEquals(cert.subject().getNameText(),
         C509Util.parseCsr(csrFile.toFile()).subject().getNameText());
+  }
+
+  @Test
+  public void csrP12PemLabel() throws Exception {
+    Path certFile = file("pemlabel.crt");
+    Files.write(certFile, p12Cert(ecP12).getEncoded());
+
+    // without and with --cert
+    String[][] optionsList = {{"--subject", "CN=pem"}, {"--cert", certFile.toString()}};
+    for (String[] options : optionsList) {
+      Path csrFile = file("pem.csr");
+      ok(null, "csr-p12", "--c509", "--p12", ecP12.toString(), "--password", PWD,
+          options[0], options[1], "--outform", "pem", "--out", csrFile.toString());
+      String pem = Files.readString(csrFile);
+      Assert.assertTrue(pem, pem.startsWith("-----BEGIN C509 CERTIFICATE REQUEST-----"));
+      Assert.assertTrue(pem,
+          pem.trim().endsWith("-----END C509 CERTIFICATE REQUEST-----"));
+      assertPopValid(csrFile, true);
+    }
   }
 
   @Test
@@ -469,7 +577,8 @@ public class SecurityShellC509Test {
 
   private static Path newP12(String keyspec) throws Exception {
     Path p12 = file(keyspec.toLowerCase() + ".p12");
-    ok(null, "keypair-p12", "--c509", "--keyspec", keyspec, "--password", PWD, "--out", p12.toString());
+    ok(null, "keypair-p12", "--c509", "--keyspec", keyspec,
+        "--password", PWD, "--out", p12.toString());
     return p12;
   }
 
@@ -482,8 +591,8 @@ public class SecurityShellC509Test {
 
   private static C509Cert p12Cert(Path p12) throws Exception {
     try (InputStream in = Files.newInputStream(p12)) {
-      return C509KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
-          PWD.toCharArray(), (C509Cert) null).certChain()[0];
+      return KeypairWithCert.fromPKCS12Keystore(in, PWD.toCharArray(), null,
+          PWD.toCharArray(), (CertVariant) null).certChain()[0].c509();
     }
   }
 

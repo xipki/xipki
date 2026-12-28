@@ -123,6 +123,74 @@ public class MiscCommands {
     }
   }
 
+  @Command(name = "mtc-info", description = "show the issuance log of a Merkle Tree CA",
+      mixinStandardHelpOptions = true)
+  public static class MtcInfoCommand extends CaMgmtUtil.CaMgmtCommand {
+
+    @Parameters(index = "0", description = "CA name")
+    @Completion(CaCompleters.CaNameCompleter.class)
+    private String name;
+
+    @Override
+    public void run() {
+      try {
+        println(client().getMtcInfo(name));
+      } catch (Exception ex) {
+        throw new RuntimeException("could not get MTC info of CA " + name + ": "
+            + ex.getMessage(), ex);
+      }
+    }
+  }
+
+  @Command(name = "mtc-check", description = "check the issuance log of a Merkle Tree CA "
+      + "completely (entries, leaf hashes, checkpoint and tiles)", mixinStandardHelpOptions = true)
+  public static class MtcCheckCommand extends CaMgmtUtil.CaMgmtCommand {
+
+    @Parameters(index = "0", description = "CA name")
+    @Completion(CaCompleters.CaNameCompleter.class)
+    private String name;
+
+    @Option(names = "--repair", description = "replace the stored tiles which differ from the "
+        + "leaf hashes, if these are consistent with the entries and the checkpoint")
+    private boolean repair;
+
+    @Override
+    public void run() {
+      String result;
+      try {
+        result = client().checkMtcLog(name, repair);
+      } catch (Exception ex) {
+        throw new RuntimeException("could not check the MTC log of CA " + name + ": "
+            + ex.getMessage(), ex);
+      }
+
+      println(result);
+      if (!result.startsWith("OK")) {
+        throw new RuntimeException("the MTC log of CA " + name + " is not consistent");
+      }
+    }
+  }
+
+  @Command(name = "mtc-new-log", description = "start a new issuance log of a Merkle Tree CA "
+      + "(incident recovery)", mixinStandardHelpOptions = true)
+  public static class MtcNewLogCommand extends CaMgmtUtil.CaMgmtCommand {
+
+    @Parameters(index = "0", description = "CA name")
+    @Completion(CaCompleters.CaNameCompleter.class)
+    private String name;
+
+    @Override
+    public void run() {
+      try {
+        int logNumber = client().startNewMtcLog(name);
+        println("started MTC log " + logNumber + " of CA " + name);
+      } catch (Exception ex) {
+        throw new RuntimeException("could not start new MTC log of CA " + name + ": "
+            + ex.getMessage(), ex);
+      }
+    }
+  }
+
   @Command(name = "restart-ca", description = "restart CA", mixinStandardHelpOptions = true)
   public static class RestartCaCommand extends CaMgmtUtil.CaMgmtCommand {
 

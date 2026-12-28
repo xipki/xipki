@@ -12,8 +12,16 @@
   <artifactId>shells</artifactId>
   <packaging>pom</packaging>
   <name>XiPKI :: ${project.artifactId}</name>
+  <properties>
+    <skipDeploy>true</skipDeploy>
+  </properties>
   <modules>
+    <module>shell-base</module>
+    <module>xi-shell</module>
+    <module>demo-shell</module>
+    <module>security-shell</module>
     <module>pki-client-shell</module>
+    <module>ca-mgmt-shell</module>
     <module>qa-shell</module>
     <module>xipki-cli</module>
     <module>xipki-mgmt-cli</module>

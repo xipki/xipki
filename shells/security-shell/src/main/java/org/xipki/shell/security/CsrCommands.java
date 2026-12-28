@@ -4,84 +4,91 @@
 package org.xipki.shell.security;
 
 import org.xipki.asn1.est.ChangeSubjectName;
-import org.xipki.asn1.pkcs10.CertificationRequest;
+import org.xipki.asn1.x509.X509CertificationRequest;
 import org.xipki.asn1.x500.DirectoryString;
 import org.xipki.asn1.x500.X500Name;
 import org.xipki.asn1.x509.Attribute;
-import org.xipki.asn1.x509.Certificate;
+import org.xipki.asn1.x509.X509Certificate;
 import org.xipki.asn1.x509.Extension;
 import org.xipki.asn1.x509.Extensions;
 import org.xipki.asn1.x509.GeneralNames;
 import org.xipki.c509.attr.C509Attribute;
+import org.xipki.c509.attr.C509Attributes;
 import org.xipki.c509.attr.C509ChallengePassword;
 import org.xipki.c509.attr.C509ChangeSubjectName;
 import org.xipki.c509.attr.C509ExtensionRequest;
+import org.xipki.c509.attr.C509KemPopNonce;
 import org.xipki.c509.cert.C509Certificate;
 import org.xipki.c509.csr.C509CertificationRequest;
 import org.xipki.c509.csr.C509CertificationRequestBuilder;
+import org.xipki.c509.csr.C509TBSCertificationRequest;
 import org.xipki.c509.ext.C509AltName;
 import org.xipki.c509.ext.C509Extension;
 import org.xipki.c509.ext.C509Extensions;
 import org.xipki.c509.ext.C509KeyUsage;
+import org.xipki.c509.kem.C509KemChall;
 import org.xipki.c509.name.C509Name;
 import org.xipki.c509.registry.ConstAttributeType;
 import org.xipki.c509.registry.ConstExtendedKeyUsage;
 import org.xipki.c509.registry.ConstExtensionId;
+import org.xipki.codec.Base64;
 import org.xipki.codec.Hex;
+import org.xipki.codec.asn1.Asn1OctetString;
 import org.xipki.codec.asn1.Asn1Oid;
 import org.xipki.codec.asn1.Asn1PrintableString;
 import org.xipki.codec.c509.BytesSignatureValue;
-import org.xipki.codec.c509.C509SubjectPublicKey;
-import org.xipki.codec.c509.id.ConstSignatureAlgorithm;
+import org.xipki.codec.c509.C509BytesSubjectPublicKeyInfo;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
+import org.xipki.codec.c509.ConstPublicKeyAlgorithm;
 import org.xipki.codec.exception.GenerationException;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.ConfPairs;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
+import org.xipki.codec.x509.AlgorithmIdentifier;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.codec.x509.SubjectPublicKeyInfo;
-import org.xipki.codec.x509.id.ExtensionOIDs;
-import org.xipki.codec.x509.id.XipkiOIDs;
+import org.xipki.asn1.x509.id.AttributeOIDs;
+import org.xipki.asn1.x509.id.ExtensionOIDs;
+import org.xipki.asn1.x509.id.XipkiOIDs;
 import org.xipki.crypto.core.EcCurveEnum;
-import org.xipki.crypto.core.KemEncapKey;
+import org.xipki.crypto.core.HashAlgo;
 import org.xipki.crypto.core.KeyInfoUtil;
+import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.SignAlgo;
 import org.xipki.crypto.core.SignAlgoMode;
+import org.xipki.crypto.core.SubjectPublicKeyInfoVariant;
 import org.xipki.crypto.core.XiSecurityException;
 import org.xipki.pkix.SecurityFactory;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
 import org.xipki.pkix.cert.CsrVariant;
 import org.xipki.pkix.cert.DHSigStaticKeyCertPair;
 import org.xipki.pkix.cert.KeyUsage;
-import org.xipki.pkix.cert.X509Cert;
+import org.xipki.pkix.kem.KemPop;
+import org.xipki.pkix.kem.KemPopSigner;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
 import org.xipki.pkix.sign.ConcurrentSigner;
 import org.xipki.pkix.sign.CsrControl;
-import org.xipki.pkix.sign.KemHmacSignature;
-import org.xipki.pkix.sign.Signer;
 import org.xipki.pkix.sign.SignerConf;
 import org.xipki.pkix.util.C509Util;
 import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.pkix.util.X509Util;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.xi.Completers;
-import org.xipki.util.exception.NoIdleSignerException;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.PemEncoder;
 import org.xipki.util.password.Passwords;
-import picocli.CommandLine.Command;
-import picocli.CommandLine.Option;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
-import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.SignatureException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -90,7 +97,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import javax.crypto.SecretKey;
+
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 
 /**
  * XiPKI CSR commands.
@@ -138,6 +147,7 @@ public class CsrCommands {
     private boolean c509;
 
     @Option(names = {"--challenge-password", "-c"}, description = "challenge password")
+    @Sensitive
     private String challengePasswordHint;
 
     @Option(names = "--keyusage", split = ",", description = "keyusage")
@@ -166,14 +176,8 @@ public class CsrCommands {
       return new X500Name(Args.notBlank(subjectText, "subjectText"));
     }
 
-    protected KemEncapKey getKemEncapKey(SubjectPublicKeyInfo myPublicKey)
-        throws GenerationException {
-      try {
-        SecurityFactory securityFactory = securities().securityFactory();
-        return securityFactory.csrControl().generateKemEncapKey(myPublicKey);
-      } catch (Exception ex) {
-        throw new GenerationException("error computing EncapKey: " + ex.getMessage(), ex);
-      }
+    protected boolean isC509() {
+      return c509;
     }
 
     @Override
@@ -191,10 +195,17 @@ public class CsrCommands {
           throw new IllegalArgumentException("maximal one of cert and old-cert is allowed");
         }
 
-        ConcurrentSigner signer = getSigner();
-        SubjectPublicKeyInfo subjectPublicKeyInfo = signer.cert() == null
-            ? KeyUtil.createX509SubjectPublicKeyInfo(signer.publicKey())
-            : signer.cert().x509Cert().subjectPublicKeyInfo();
+        KemPopInput kemPop = getKemPopInput();
+        ConcurrentSigner signer = kemPop == null ? getSigner() : null;
+        SubjectPublicKeyInfo subjectPublicKeyInfo;
+        if (kemPop != null) {
+          subjectPublicKeyInfo = kemPop.publicKey.x509();
+        } else {
+          // the signer's certificate may also be a C509 certificate
+          subjectPublicKeyInfo = (signer.cert() != null && signer.cert().hasX509())
+              ? signer.cert().x509().subjectPublicKeyInfo()
+              : KeyUtil.createX509SubjectPublicKeyInfo(signer.publicKey());
+        }
 
         if (extkeyusages != null) {
           List<String> list = new ArrayList<>(extkeyusages.size());
@@ -252,7 +263,7 @@ public class CsrCommands {
             ? null : Passwords.resolvePassword(challengePasswordHint);
 
         if (certFile != null) {
-          Certificate cert = Certificate.fromEncoded(CertUtil.toRawEncoded(IoUtil.read(certFile)));
+          X509Certificate cert = X509Certificate.fromEncoded(CertUtil.toRawEncoded(IoUtil.read(certFile)));
           if (!Arrays.equals(subjectPublicKeyInfo.getEncoded(),
               cert.getSubjectPublicKeyInfo().getEncoded())) {
             throw new IOException("public key extracted from signer differs from certificate");
@@ -282,8 +293,8 @@ public class CsrCommands {
             }
           }
 
-          CertificationRequest csr = generateRequest(
-              signer, subjectPublicKeyInfo, cert.getSubject(), challengePassword, extensions);
+          X509CertificationRequest csr = generateRequest(signer, kemPop,
+              subjectPublicKeyInfo, cert.getSubject(), challengePassword, extensions);
           saveVerbose("saved CSR to file", outputFilename, derPemEncode(
               csr.getEncoded(), outform, PemEncoder.PemLabel.CERTIFICATE_REQUEST));
           return;
@@ -293,11 +304,11 @@ public class CsrCommands {
         X500Name newSubjectDn = null;
         if (subject == null) {
           if (!updateOldCert) {
-            CertVariant signerCert = signer.cert();
-            if (signerCert == null) {
-              throw new IllegalArgumentException("subject must be set");
+            CertVariant signerCert = signer == null ? null : signer.cert();
+            if (signerCert == null || !signerCert.hasX509()) {
+              throw new IllegalArgumentException("X.509 subject must be set");
             }
-            newSubjectDn = signerCert.x509Cert().subject();
+            newSubjectDn = signerCert.x509().subject();
           }
         } else {
           newSubjectDn = getSubject(subject);
@@ -312,7 +323,7 @@ public class CsrCommands {
         Attribute attrChangeSubjectName = null;
         X500Name subjectDn;
         if (updateOldCert) {
-          Certificate oldCert = Certificate.fromEncoded(
+          X509Certificate oldCert = X509Certificate.fromEncoded(
               CertUtil.toRawEncoded(IoUtil.read(oldCertFile)));
           subjectDn = oldCert.getSubject();
           Extension oldSan = oldCert.getTBSCertificate().getExtensions()
@@ -338,8 +349,8 @@ public class CsrCommands {
           }
         }
 
-        CertificationRequest csr = generateRequest(
-            signer, subjectPublicKeyInfo, subjectDn, challengePassword, extensions,
+        X509CertificationRequest csr = generateRequest(signer, kemPop,
+            subjectPublicKeyInfo, subjectDn, challengePassword, extensions,
             attrChangeSubjectName);
         saveVerbose("saved CSR to file", outputFilename, derPemEncode(
             csr.getEncoded(), outform, PemEncoder.PemLabel.CERTIFICATE_REQUEST));
@@ -348,11 +359,14 @@ public class CsrCommands {
       }
     }
 
-    private CertificationRequest generateRequest(
-        ConcurrentSigner signer, SubjectPublicKeyInfo subjectPublicKeyInfo, X500Name subjectDn,
+    private X509CertificationRequest generateRequest(
+        ConcurrentSigner signer, KemPopInput kemPop,
+        SubjectPublicKeyInfo subjectPublicKeyInfo, X500Name subjectDn,
         char[] challengePassword, List<Extension> extensions, Attribute... attrs)
         throws XiSecurityException {
-      Args.notNull(signer, "signer");
+      if (kemPop == null) {
+        Args.notNull(signer, "signer");
+      }
       Args.notNull(subjectPublicKeyInfo, "subjectPublicKeyInfo");
       Args.notNull(subjectDn, "subjectDn");
 
@@ -365,10 +379,26 @@ public class CsrCommands {
             new DirectoryString(new Asn1PrintableString(new String(challengePassword)))));
       }
 
-      CertificationRequest.CsrBuilder csrBuilder =
-          new CertificationRequest.CsrBuilder(subjectDn, subjectPublicKeyInfo);
+      // KEM proof of possession (draft-ietf-ace-coap-est-oscore): the key is referenced by the
+      // keyId of the challenge, the CSR is protected by a MAC with the shared secret
+      KemPopSigner kemPopSigner = null;
+      if (kemPop != null) {
+        byte[] nonce = new byte[KemPop.ID_LENGTH];
+        new SecureRandom().nextBytes(nonce);
+        attributes.add(Attribute.createNoParse(AttributeOIDs.id_cmc_senderNonce,
+            new Asn1OctetString(nonce)));
 
-      Signer signer0;
+        C509KemChall chall = kemPop.challenge;
+        subjectPublicKeyInfo = new SubjectPublicKeyInfo(
+            new AlgorithmIdentifier(XipkiOIDs.id_alg_kemKeyRef), chall.keyId());
+        kemPopSigner = new KemPopSigner(kemPop.macAlgorithm, chall.keyId(), chall.serverId(),
+            nonce, chall.encapsulation(), kemPop.secret);
+        Arrays.fill(kemPop.secret, (byte) 0);
+      }
+
+      X509CertificationRequest.CsrBuilder csrBuilder =
+          new X509CertificationRequest.CsrBuilder(subjectDn, subjectPublicKeyInfo);
+
       try {
         for (Attribute entry : attributes) {
           csrBuilder.setAttribute(entry);
@@ -386,17 +416,13 @@ public class CsrCommands {
       }
 
       try {
-        signer0 = signer.borrowSigner();
-      } catch (NoIdleSignerException ex) {
-        throw new XiSecurityException(ex.getMessage(), ex);
-      }
-
-      try {
-        return csrBuilder.build(signer0.contentSigner());
+        return csrBuilder.build(kemPopSigner != null ? kemPopSigner : signer);
       } catch (SignatureException ex) {
         throw new XiSecurityException(ex.getMessage(), ex);
       } finally {
-        signer.requiteSigner(signer0);
+        if (kemPopSigner != null) {
+          kemPopSigner.destroy();
+        }
       }
     }
 
@@ -495,6 +521,40 @@ public class CsrCommands {
 
     // ----- C509 (--c509) -----
 
+    /**
+     * KEM proof of possession (draft-liao-ace-est-c509 for C509, draft-ietf-ace-coap-est-oscore
+     * for PKCS#10): the KEM public key in the format of the CSR, the challenge of the EST server
+     * and the shared secret recovered from it.
+     */
+    protected static final class KemPopInput {
+
+      final SubjectPublicKeyInfoVariant publicKey;
+
+      final C509KemChall challenge;
+
+      final byte[] secret;
+
+      final SignAlgo macAlgorithm;
+
+      KemPopInput(SubjectPublicKeyInfoVariant publicKey, C509KemChall challenge, byte[] secret,
+                  SignAlgo macAlgorithm) {
+        this.publicKey = publicKey;
+        this.challenge = challenge;
+        this.secret = secret;
+        this.macAlgorithm = macAlgorithm;
+      }
+
+    }
+
+    /**
+     * Returns the input for the KEM proof of possession, or null if the CSR is signed.
+     * @return the input for the KEM proof of possession, or null.
+     * @throws Exception if the input cannot be built.
+     */
+    protected KemPopInput getKemPopInput() throws Exception {
+      return null;
+    }
+
     protected List<C509Extension> getAdditionalC509Extensions()  {
       return Collections.emptyList();
     }
@@ -526,18 +586,20 @@ public class CsrCommands {
           throw new IllegalArgumentException("maximal one of cert and old-cert is allowed");
         }
 
-        ConcurrentSigner signer = getSigner();
-        C509SubjectPublicKey subjectPublicKeyInfo;
+        KemPopInput kemPop = getKemPopInput();
+        ConcurrentSigner signer = kemPop == null ? getSigner() : null;
+        C509SubjectPublicKeyInfo subjectPublicKeyInfo;
 
-        if (signer.cert() == null) {
-          subjectPublicKeyInfo = KeyUtil.createC509SubjectPublicKeyInfo(
-              signer.publicKey()).publicKeyInfo();
+        if (kemPop != null) {
+          subjectPublicKeyInfo = kemPop.publicKey.c509();
+        } else if (signer.cert() == null) {
+          subjectPublicKeyInfo = KeyUtil.createC509SubjectPublicKeyInfo(signer.publicKey());
         } else {
           if (signer.cert().hasC509()) {
-            subjectPublicKeyInfo = signer.cert().c509Cert().subjectPublicKeyInfo();
+            subjectPublicKeyInfo = signer.cert().c509().subjectPublicKeyInfo();
           } else {
-            subjectPublicKeyInfo = C509SubjectPublicKey.fromSubjectPublicKeyInfo(
-                signer.cert().x509Cert().subjectPublicKeyInfo());
+            subjectPublicKeyInfo = C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(
+                signer.cert().x509().subjectPublicKeyInfo());
           }
         }
 
@@ -634,10 +696,10 @@ public class CsrCommands {
             }
           }
 
-          C509CertificationRequest csr = generateC509Request(
-              signer, subjectPublicKeyInfo, cert.subject(), challengePassword, extensions);
+          C509CertificationRequest csr = generateC509Request(signer, kemPop,
+              subjectPublicKeyInfo, cert.subject(), challengePassword, extensions);
           saveVerbose("saved CSR to file", outputFilename, derPemEncode(
-              csr.getEncoded(), outform, PemEncoder.PemLabel.CERTIFICATE_REQUEST));
+              csr.getEncoded(), outform, PemEncoder.PemLabel.C509_CERTIFICATE_REQUEST));
           return;
         }
 
@@ -645,11 +707,11 @@ public class CsrCommands {
         C509Name newSubjectDn = null;
         if (subject == null) {
           if (!updateOldCert) {
-            CertVariant signerCert = signer.cert();
+            CertVariant signerCert = signer == null ? null : signer.cert();
             if (signerCert == null || !signerCert.hasC509()) {
               throw new IllegalArgumentException("C509 subject must be set");
             }
-            newSubjectDn = signerCert.c509Cert().subject();
+            newSubjectDn = signerCert.c509().subject();
           }
         } else {
           newSubjectDn = getC509Subject(subject);
@@ -694,21 +756,24 @@ public class CsrCommands {
           }
         }
 
-        C509CertificationRequest csr = generateC509Request(
-            signer, subjectPublicKeyInfo, subjectDn, challengePassword, extensions,
+        C509CertificationRequest csr = generateC509Request(signer, kemPop,
+            subjectPublicKeyInfo, subjectDn, challengePassword, extensions,
             attrChangeSubjectName);
         saveVerbose("saved CSR to file", outputFilename, derPemEncode(
-            csr.getEncoded(), outform, PemEncoder.PemLabel.CERTIFICATE_REQUEST));
+            csr.getEncoded(), outform, PemEncoder.PemLabel.C509_CERTIFICATE_REQUEST));
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
       }
     }
 
     private C509CertificationRequest generateC509Request(
-        ConcurrentSigner signer, C509SubjectPublicKey subjectPublicKeyInfo, C509Name subjectDn,
+        ConcurrentSigner signer, KemPopInput kemPop,
+        C509SubjectPublicKeyInfo subjectPublicKeyInfo, C509Name subjectDn,
         char[] challengePassword, List<C509Extension> extensions, C509Attribute... attrs)
         throws XiSecurityException {
-      Args.notNull(signer, "signer");
+      if (kemPop == null) {
+        Args.notNull(signer, "signer");
+      }
       Args.notNull(subjectPublicKeyInfo, "subjectPublicKeyInfo");
       Args.notNull(subjectDn, "subjectDn");
 
@@ -723,6 +788,18 @@ public class CsrCommands {
             new C509ChallengePassword(new String(challengePassword))));
       }
 
+      if (attrs != null) {
+        for (C509Attribute attr : attrs) {
+          if (attr != null) {
+            attributes.add(attr);
+          }
+        }
+      }
+
+      if (kemPop != null) {
+        return buildKemPopRequest(kemPop, subjectDn, attributes);
+      }
+
       C509CertificationRequestBuilder csrBuilder =
           C509CertificationRequestBuilder.of(subjectDn, subjectPublicKeyInfo);
 
@@ -730,19 +807,38 @@ public class CsrCommands {
         csrBuilder.attribute(entry);
       }
 
-      if (attrs != null) {
-        for (C509Attribute attr : attrs) {
-          if (attr != null) {
-            csrBuilder.attribute(attr);
-          }
-        }
-      }
-
       try {
         return csrBuilder.build(signer);
       } catch (SignatureException ex) {
         throw new XiSecurityException(ex.getMessage(), ex);
       }
+    }
+
+    /**
+     * Builds the CSR with the KEM proof of possession: the key is referenced by the keyId of the
+     * challenge, and the CSR is protected by a MAC with the shared secret.
+     */
+    private static C509CertificationRequest buildKemPopRequest(
+        KemPopInput kemPop, C509Name subjectDn, List<C509Attribute> attributes)
+        throws XiSecurityException {
+      byte[] nonce = new byte[C509KemPopNonce.LENGTH];
+      new SecureRandom().nextBytes(nonce);
+
+      List<C509Attribute> attrs = new ArrayList<>(attributes);
+      attrs.add(new C509Attribute(ConstAttributeType.kemPopNonce, new C509KemPopNonce(nonce)));
+
+      C509KemChall chall = kemPop.challenge;
+      C509TBSCertificationRequest body = new C509TBSCertificationRequest(
+          C509TBSCertificationRequest.TYPE_NATIVE,
+          kemPop.macAlgorithm.c509AlgorithmIdentifier(), subjectDn,
+          new C509BytesSubjectPublicKeyInfo(ConstPublicKeyAlgorithm.kemKeyRef, chall.keyId()),
+          new C509Attributes(attrs));
+
+      byte[] macData = KemPop.macData(chall.keyId(), chall.serverId(), nonce,
+          chall.encapsulation(), body.getEncoded());
+      byte[] tag = KemPop.mac(kemPop.macAlgorithm, kemPop.secret, macData);
+      Arrays.fill(kemPop.secret, (byte) 0);
+      return new C509CertificationRequest(body, new BytesSignatureValue(tag));
     }
 
     private static Long getC509ExtKeyusageId(String usage) {
@@ -846,13 +942,94 @@ public class CsrCommands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 keystore file")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--rsa-pss", description = "whether to use RSAPSS for POP")
     private Boolean rsaPss = Boolean.FALSE;
 
+    @Option(names = "--kem-challenge", description = "the KEM challenge (response of the EST "
+        + "operation kemc, binary or base64). The CSR proves the possession of the KEM key "
+        + "with a MAC instead of a signature")
+    @Completion(FilePathCompleter.class)
+    private String kemChallengeFile;
+
+    @Option(names = "--kem-mac", description = "MAC algorithm for the KEM proof of possession: "
+        + "hmacWithSHA256, hmacWithSHA384 or hmacWithSHA512")
+    private String kemMac = "hmacWithSHA256";
+
     private char[] getPassword() throws IOException, GeneralSecurityException {
       return readPasswordIfNotSet("Enter the keystore password", passwordHint);
+    }
+
+    @Override
+    protected KemPopInput getKemPopInput() throws Exception {
+      if (kemChallengeFile == null) {
+        return null;
+      }
+
+      SignAlgo macAlg;
+      switch (kemMac.toLowerCase(Locale.ROOT)) {
+        case "hmacwithsha256":
+          macAlg = SignAlgo.HMAC_SHA256;
+          break;
+        case "hmacwithsha384":
+          macAlg = SignAlgo.HMAC_SHA384;
+          break;
+        case "hmacwithsha512":
+          macAlg = SignAlgo.HMAC_SHA512;
+          break;
+        default:
+          throw new IllegalArgumentException("invalid kem-mac " + kemMac);
+      }
+
+      Pkcs12KeyStore ks = Pkcs12KeyStore.fromEncoded(IoUtil.read(p12File), getPassword());
+      String keyname = null;
+      for (String alias : ks.aliases()) {
+        if (ks.isKeyEntry(alias)) {
+          keyname = alias;
+          break;
+        }
+      }
+      if (keyname == null) {
+        throw new IOException("could not find private key");
+      }
+
+      CertVariant cert = ks.getCertificate(keyname);
+      if (cert == null) {
+        throw new IOException("found no certificate for the key " + keyname);
+      }
+      // the public key in the format of the CSR, as sent to kemc
+      SubjectPublicKeyInfoVariant publicKey;
+      if (isC509()) {
+        publicKey = SubjectPublicKeyInfoVariant.ofC509(cert.hasC509()
+            ? cert.c509().subjectPublicKeyInfo()
+            : C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(
+                cert.x509().subjectPublicKeyInfo()));
+      } else {
+        publicKey = SubjectPublicKeyInfoVariant.ofX509(cert.hasX509()
+            ? cert.x509().subjectPublicKeyInfo()
+            : cert.c509().subjectPublicKeyInfo().toX509SubjectPublicKey());
+      }
+
+      byte[] encoded = IoUtil.read(kemChallengeFile);
+      C509KemChall challenge;
+      try {
+        challenge = C509KemChall.parse(encoded);
+      } catch (Exception ex) {
+        // base64, as in the HTTP response
+        challenge = C509KemChall.parse(Base64.decode(encoded));
+      }
+
+      // the challenge must belong to this key
+      if (!Arrays.equals(HashAlgo.SHA256.hash(publicKey.getEncoded()), challenge.keyId())) {
+        throw new IOException("the KEM challenge was not issued for the key in the keystore");
+      }
+
+      KeySpec keySpec = publicKey.keySpec();
+      byte[] secret = KemPop.decapsulate(keySpec, ks.getKey(keyname), publicKey,
+          challenge.encapsulation());
+      return new KemPopInput(publicKey, challenge, secret, macAlg);
     }
 
     @Override
@@ -892,56 +1069,45 @@ public class CsrCommands {
     private String keystoreType = "PKCS12";
 
     @Option(names = "--keystore-password", description = "password of the keystore")
+    @Sensitive
     private String keystorePasswordHint;
 
     @Override
     public void run() {
-      byte[] encoded;
-      try {
-        encoded = CertUtil.toRawEncoded(IoUtil.read(csrFile));
-      } catch (Exception ex) {
-        throw new RuntimeException(ex.getMessage(), ex);
-      }
-
-      // a DER-encoded PKCS#10 CSR starts with a SEQUENCE, a C509 CSR is CBOR
-      if (encoded.length > 0 && (encoded[0] & 0xFF) == 0x30) {
-        validateX509();
-      } else {
-        validateC509();
-      }
-    }
-
-    private void validateX509() {
       try {
         byte[] encoded = CertUtil.toRawEncoded(IoUtil.read(csrFile));
-        CertificationRequest csr = X509Util.parseCsr(encoded);
-        Asn1Oid sigAlgOid = csr.getSignatureAlgorithm().getAlgorithm();
+        // a DER-encoded PKCS#10 CSR starts with a SEQUENCE, a C509 CSR is CBOR
+        boolean x509 = encoded.length > 0 && (encoded[0] & 0xFF) == 0x30;
+        CsrVariant csr = x509 ? CsrVariant.ofX509(X509Util.parseCsr(encoded))
+            : CsrVariant.ofC509(C509Util.parseCsr(encoded));
+        // KEM proof of possession (kemc): the MAC key is known only to the server
+        boolean kemKeyRef = x509
+            ? XipkiOIDs.id_alg_kemKeyRef.equals(
+                csr.x509().getSubjectPKInfo().getAlgorithm().getAlgorithm())
+            : csr.c509().body().subjectPublicKey().algorithm()
+                == ConstPublicKeyAlgorithm.kemKeyRef;
+        if (kemKeyRef) {
+          println("The CSR refers to the key of a KEM challenge (kemc), its POP can only be "
+              + "verified by the server that issued the challenge.");
+          return;
+        }
 
-        boolean isKemMac = XipkiOIDs.id_alg_KEM_HMAC_SHA256.equals(sigAlgOid);
-        boolean isXdh = XipkiOIDs.id_alg_dhPop_x25519.equals(sigAlgOid)
-            || XipkiOIDs.id_alg_dhPop_x448.equals(sigAlgOid);
+        SignAlgo signAlgo = csr.signAlgo();
+        boolean isXdh = signAlgo == SignAlgo.DHPOP_X25519 || signAlgo == SignAlgo.DHPOP_X448;
 
-        if ((isKemMac || isXdh) && (keystoreFile == null || keystorePasswordHint == null)) {
+        if (isXdh && (keystoreFile == null || keystorePasswordHint == null)) {
           throw new IllegalArgumentException(
               "please specify --keystore and --keystore-password for this CSR type");
         }
 
-        DHSigStaticKeyCertPair.X509 peerKeyAndCert = null;
-        SecretKey peerMasterKey = null;
+        DHSigStaticKeyCertPair peerKeyAndCert = null;
 
-        if (isKemMac) {
-          KemHmacSignature kemHmacSig = KemHmacSignature.decode(csr.signature());
-          peerMasterKey = readSecretKeyFromKeystore(
-              keystoreFile, kemHmacSig.id(), keystorePasswordHint);
-          if (peerMasterKey == null) {
-            throw new IOException("could not find peer KEM key entry to verify the CSR");
-          }
-        } else if (isXdh) {
+        if (isXdh) {
           if (!StringUtil.orEqualsIgnoreCase(keystoreType, "PKCS12", "PKCS#12")) {
             throw new IllegalArgumentException("keystoreType is not PKCS12: " + keystoreType);
           }
 
-          EcCurveEnum requiredKeyAlg = XipkiOIDs.id_alg_dhPop_x25519.equals(sigAlgOid)
+          EcCurveEnum requiredKeyAlg = signAlgo == SignAlgo.DHPOP_X25519
               ? EcCurveEnum.X25519 : EcCurveEnum.X448;
 
           char[] password = Passwords.resolvePassword(keystorePasswordHint);
@@ -958,8 +1124,8 @@ public class CsrCommands {
               if (requiredKeyAlg == EcCurveEnum.ofOid(
                   keyInfo.getPrivateKeyAlgorithm().getAlgorithm())) {
                 PrivateKey key = KeyInfoUtil.getPrivateKey(keyInfo);
-                peerKeyAndCert = new DHSigStaticKeyCertPair.X509(key,
-                                    new X509Cert(ks.getCertificate(alias)));
+                // the certificate of the key, X.509 or C509
+                peerKeyAndCert = new DHSigStaticKeyCertPair(key, ks.getCertificate(alias));
                 break;
               }
             }
@@ -970,97 +1136,13 @@ public class CsrCommands {
           }
         }
 
-        boolean valid = securities().securityFactory().verifyPop(
-            CsrVariant.ofX509(csr), null, peerKeyAndCert, peerMasterKey);
-        SignAlgo signAlgo = SignAlgo.ofAlgorithmIdentifier(csr.getSignatureAlgorithm());
+        boolean valid = securities().securityFactory().verifyPop(csr, null, peerKeyAndCert);
         println("The POP is " + (valid ? "" : "in") + "valid (signature algorithm "
             + signAlgo.jceName() + ").");
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
-      }
-    }
-
-    private void validateC509() {
-      try {
-        byte[] encoded = CertUtil.toRawEncoded(IoUtil.read(csrFile));
-        C509CertificationRequest csr = C509Util.parseCsr(encoded);
-        long sigAlgOid = csr.signatureAlgorithm();
-
-        boolean isKemMac = ConstSignatureAlgorithm.SIG_KEM_HMAC_SHA256 == sigAlgOid;
-        boolean isXdh = ConstSignatureAlgorithm.SIG_dhPop_x25519 == sigAlgOid
-            || ConstSignatureAlgorithm.SIG_dhPop_x448 == sigAlgOid;
-
-        if ((isKemMac || isXdh) && (keystoreFile == null || keystorePasswordHint == null)) {
-          throw new IllegalArgumentException(
-              "please specify --keystore and --keystore-password for this CSR type");
-        }
-
-        DHSigStaticKeyCertPair.C509 peerKeyAndCert = null;
-        SecretKey peerMasterKey = null;
-
-        if (isKemMac) {
-          KemHmacSignature kemHmacSig = KemHmacSignature.decode(
-              ((BytesSignatureValue) csr.signature()).value());
-          peerMasterKey = readSecretKeyFromKeystore(
-              keystoreFile, kemHmacSig.id(), keystorePasswordHint);
-          if (peerMasterKey == null) {
-            throw new IOException("could not find peer KEM key entry to verify the CSR");
-          }
-        } else if (isXdh) {
-          if (!StringUtil.orEqualsIgnoreCase(keystoreType, "PKCS12", "PKCS#12")) {
-            throw new IllegalArgumentException("keystoreType is not PKCS12: " + keystoreType);
-          }
-
-          EcCurveEnum requiredKeyAlg = ConstSignatureAlgorithm.SIG_dhPop_x25519 == sigAlgOid
-              ? EcCurveEnum.X25519 : EcCurveEnum.X448;
-
-          char[] password = Passwords.resolvePassword(keystorePasswordHint);
-          File file = IoUtil.expandFilepath(new File(keystoreFile));
-          try (InputStream is = Files.newInputStream(file.toPath())) {
-            Pkcs12KeyStore ks = KeyUtil.loadPKCS12KeyStore(is, password);
-            Set<String> aliases = ks.aliases();
-            for (String alias : aliases) {
-              if (!ks.isKeyEntry(alias)) {
-                continue;
-              }
-
-              PrivateKeyInfo keyInfo = ks.getKey(alias);
-              if (requiredKeyAlg == EcCurveEnum.ofOid(
-                  keyInfo.getPrivateKeyAlgorithm().getAlgorithm())) {
-                PrivateKey key = KeyInfoUtil.getPrivateKey(keyInfo);
-                peerKeyAndCert = new DHSigStaticKeyCertPair.C509(key,
-                                    new C509Cert(ks.getC509Certificate(alias)));
-                break;
-              }
-            }
-          }
-
-          if (peerKeyAndCert == null) {
-            throw new IOException("could not find peer key entry to verify the CSR");
-          }
-        }
-
-        boolean valid = securities().securityFactory().verifyPop(
-            CsrVariant.ofC509(csr), null, peerKeyAndCert, peerMasterKey);
-        SignAlgo signAlgo = SignAlgo.ofC509AlgorithmIdentifier(csr.signatureAlgorithm());
-        println("The POP is " + (valid ? "" : "in") + "valid (signature algorithm "
-            + signAlgo.jceName() + ").");
-      } catch (Exception ex) {
-        throw new RuntimeException(ex.getMessage(), ex);
-      }
-    }
-
-    private SecretKey readSecretKeyFromKeystore(
-        String ksFile, String alias, String passwordHint) throws Exception {
-      char[] password = Passwords.resolvePassword(passwordHint);
-      try (InputStream is = Files.newInputStream(
-          IoUtil.expandFilepath(new File(ksFile)).toPath())) {
-        KeyStore ks = KeyUtil.loadKeyStore("JCEKS", is, password);
-        if (!ks.isKeyEntry(alias)) {
-          return null;
-        }
-        return (SecretKey) ks.getKey(alias, password);
       }
     }
   }
+
 }

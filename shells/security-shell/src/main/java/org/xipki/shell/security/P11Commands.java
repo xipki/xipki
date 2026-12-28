@@ -22,12 +22,14 @@ import org.xipki.pkix.pkcs11.P11Slot;
 import org.xipki.pkix.pkcs11.P11SlotId;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.util.misc.CollectionUtil;
 import org.xipki.util.misc.RandomUtil;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+import javax.crypto.SecretKey;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -40,7 +42,6 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import javax.crypto.SecretKey;
 
 /**
  * Actions for PKCS#11 security.
@@ -406,6 +407,7 @@ public class P11Commands {
     private String keyOutFile;
 
     @Option(names = "--password", description = "password of the keystore file")
+    @Sensitive
     private String passwordHint;
 
     @Override

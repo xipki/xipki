@@ -1,0 +1,14 @@
+# Speed test of C509 OCSP for X.509 certificates, called by qa/speed.script.
+#
+# Requires the variables duration and threads.
+
+set URL http://localhost:$[ocsp.http.port]/ocsp/responder1
+set URL_CRL http://localhost:$[ocsp.http.port]/ocsp/responder2
+
+echo "C509 OCSP status speed test"
+speed-ocsp-status --c509 --duration $duration --thread $threads \
+  --issuer output/subca1.crt --cert output/tls-c2.crt --url $URL
+
+echo "Loadtest C509 OCSP status"
+speed-ocsp-status --c509 --duration $duration --thread $threads \
+  --issuer output/subcawithcrl1.crt --cert output/ocsp2.crt --url $URL_CRL

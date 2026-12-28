@@ -1,0 +1,57 @@
+{
+  // optional
+  "passwords": [
+    {
+      // required
+      "user": "",
+      // required, may be in clear text, obfuscated, or PBE-encrypted.
+      "password": "",
+      // required, valid values: ALL, EST, REST
+      "protocols":[],
+      // required: valid values: ALL, ENROLL_CERT, REENROLL_CERT, GEN_KEYPAIR,
+      //                         ENROLL_CROSS, UNSUSPEND_CERT, REVOKE_CERT
+      "permissions":[],
+      // required
+      "caProfiles": [
+        {
+          // CA name or ALL for all CAs.
+          "ca":"",
+          // Certificate profile name or ALL for all profiles.
+          "profiles":[]
+        }
+      ],
+      // optional, CA names or ALL (case-insensitive): the CAs whose certificates the requestor
+      // may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT), only through
+      // the URL of the same CA. An empty list means no CA. Default: the CAs of caProfiles.
+      "revokeCas": []
+    }
+  ],
+  // optional
+  "certs": [
+    {
+      // required
+      "cert": {
+        // either "file" or "binary"
+        "file": ""
+      },
+      // required, valid values: ALL, EST, REST
+      "protocols":[],
+      // required: valid values: ALL, ENROLL_CERT, REENROLL_CERT, GEN_KEYPAIR,
+      //                         ENROLL_CROSS, UNSUSPEND_CERT, REVOKE_CERT
+      "permissions":[],
+      // required
+      "caProfiles": [
+        {
+          // CA name or ALL for all CAs.
+          "ca":"",
+          // Certificate profile name or ALL for all profiles.
+          "profiles":[]
+        }
+      ],
+      // optional, CA names or ALL (case-insensitive): the CAs whose certificates the requestor
+      // may revoke and unsuspend (permissions REVOKE_CERT and UNSUSPEND_CERT), only through
+      // the URL of the same CA. An empty list means no CA. Default: the CAs of caProfiles.
+      "revokeCas": []
+    }
+  ]
+}

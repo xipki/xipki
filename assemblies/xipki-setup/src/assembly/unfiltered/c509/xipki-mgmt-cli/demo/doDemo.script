@@ -1,0 +1,173 @@
+date
+
+# Start the H2 sever if have not been done before.
+start-h2-server
+
+set storetype $(lowercase "$storetype")
+set tokentype $(uppercase "$tokentype")
+
+echo "+---------------------------------------------------------------+"
+echo "|  - CA key-spec:       $CA_KEYSPEC"
+echo "|  - caconf-store-type: $storetype"
+echo "|  - token-type:        $tokentype"
+echo "|  - CAcert-presence:   none"
+echo "+---------------------------------------------------------------+"
+
+if "$tokentype" eq "PKCS11"
+  set tokenfile "p11"
+else
+  set tokenfile "p12"
+fi
+
+set CA_TOMCAT_DIR $[demo.dir]/ca-tomcat
+set OCSP_TOMCAT_DIR $[demo.dir]/ocsp-tomcat
+set GW_TOMCAT_DIR $[demo.dir]/gateway-tomcat
+set PKI_ADMIN_TOMCAT_DIR $[demo.dir]/pki-admin-tomcat
+
+set XIPKI_DIR ${CA_TOMCAT_DIR}/xipki
+
+set SLOT 0
+set LABEL $[ca.name]
+set CA_KEYCERTS_DIR xipki/ca-setup/keycerts
+
+set SQL_FORCE yes
+
+# Prepare additional OCSP database
+set FILE_EXISTS $(file-exists \
+  $CA_TOMCAT_DIR/xipki/etc/ca/database/ocsp-db.properties)
+if "$FILE_EXISTS" eq "false"
+  copy-file $CA_TOMCAT_DIR/xipki/etc/ca/database/mariadb/ocsp-db.properties \
+    $CA_TOMCAT_DIR/xipki/etc/ca/database/
+fi
+copy-file --force $CA_TOMCAT_DIR/xipki/etc/ca/database/ocsp-db.properties \
+  $OCSP_TOMCAT_DIR/xipki/etc/ocsp/database/
+
+echo "Delete keys and certificates"
+if "$tokentype" eq "PKCS11"
+  delete-key-p11 --force --slot $SLOT --label $LABEL
+  delete-key-p11 --force --slot $SLOT --label COMPOSITE:$LABEL
+fi
+
+rm --force --recursive $CA_KEYCERTS_DIR
+
+if "$storetype" eq "file"
+  rm --force --recursive output/ca-setup/ca-conf
+  rm --force --recursive ${XIPKI_DIR}/etc/ca/ca-conf
+fi
+
+source xipki/ca-setup/cacert-none-${storetype}based/setup-${tokenfile}.script \
+  $CA_KEYSPEC $CA_TOMCAT_DIR $XIPKI_DIR
+
+echo "+---------------------------------------------------------------+"
+echo "|  - CA key-spec:       $CA_KEYSPEC"
+echo "|  - caconf-store-type: $storetype"
+echo "|  - token-type:        $tokentype"
+echo "|  - CAcert-presence:   present"
+echo "+---------------------------------------------------------------+"
+
+if "$storetype" eq "file"
+  rm --force --recursive output/ca-setup/ca-conf
+  rm --force --recursive ${XIPKI_DIR}/etc/ca/ca-conf
+fi
+
+source \
+  xipki/ca-setup/cacert-present-${storetype}based/setup-${tokenfile}.script \
+  $CA_KEYSPEC $CA_TOMCAT_DIR $XIPKI_DIR
+
+gen-crl --ca $[ca.name]
+
+echo "Setup OCSP Server"
+rm --force --recursive xipki/ocsp-setup
+
+echo "Start Gateway Server"
+exec "${GW_TOMCAT_DIR}/bin/shutdown.sh"
+wait-server --stopped --timeout 60 $[gateway.https.port]
+exec "${GW_TOMCAT_DIR}/bin/startup.sh"
+wait-server --tls --timeout 120 $[gateway.https.port]
+
+echo "Initialize the PKI Admin database and start the PKI Admin"
+exec "${PKI_ADMIN_TOMCAT_DIR}/bin/shutdown.sh"
+wait-server --stopped --timeout 60 $[pki-admin.https.port]
+source xipki/ca-setup/initdb-pki-admin.script \
+  ${PKI_ADMIN_TOMCAT_DIR}/xipki/etc/pki-admin/database/pki-admin-db.properties
+exec "${PKI_ADMIN_TOMCAT_DIR}/bin/startup.sh"
+wait-server --tls --timeout 120 $[pki-admin.https.port]
+
+// copy the key and certificate
+rm --force xipki/ocsp-setup/keycerts/ocsp1.crt \
+  xipki/ocsp-setup/keycerts/ocsp1.p12
+
+if "$tokentype" eq "PKCS11"
+  delete-key-p11 --slot 0 --label ocsp1 --force
+  delete-key-p11 --slot 0 --label COMPOSITE:ocsp1 --force
+
+  source xipki/ca-setup/setup-ocsp-p11.script $CA_KEYSPEC
+  copy-file --force xipki/ocsp-setup/keycerts/ocsp1.crt \
+    ${OCSP_TOMCAT_DIR}/xipki/keycerts/
+else
+  source xipki/ca-setup/setup-ocsp-p12.script $CA_KEYSPEC
+  copy-file --force xipki/ocsp-setup/keycerts/ocsp1.p12 \
+    ${OCSP_TOMCAT_DIR}/xipki/keycerts/
+fi
+
+if "$storetype" eq "file"
+  set ocspdbtypes [cadb]
+else
+  set ocspdbtypes [cadb ocspdb]
+fi
+
+for it in $ocspdbtypes
+  set ocspdbtype $it
+
+  if "$ocspdbtype" eq "ocspdb"
+    sql --force \
+      --db-conf $CA_TOMCAT_DIR/xipki/etc/ca/database/ocsp-db.properties \
+      --cert-format C509 xipki/sql/ocsp-init.sql
+
+    echo "Restart CA server due to change of ca.json"
+    copy-file --force demo/${storetype}based-ca.json \
+      ${CA_TOMCAT_DIR}/xipki/etc/ca/ca.json
+    source xipki/ca-setup/restart-ca.script ${CA_TOMCAT_DIR}
+
+    echo "Add OCSP publisher to CA"
+    publisher-add --name ocsp-publisher --type ocsp \
+      --conf datasource=ocsp,publish.goodcerts=true
+    capub-add --ca $[ca.name] --publisher ocsp-publisher
+    republish --ca $[ca.name] --publisher ocsp-publisher
+  fi
+
+  echo "Copy the ocsp-responder configuration file"
+  if "$tokentype" eq "PKCS11"
+    set OCSP_CONF_FILE demo/ocsp-responder-p11-${ocspdbtype}.json
+  else
+    if "$ocspdbtype" eq "ocspdb"
+      set OCSP_CONF_FILE \
+        ${OCSP_TOMCAT_DIR}/xipki/etc/ocsp/example/xipki-db-store/ocsp-responder.json
+    else
+      set OCSP_CONF_FILE \
+        ${OCSP_TOMCAT_DIR}/xipki/etc/ocsp/example/xipki-ca-db-store/ocsp-responder.json
+    fi
+  fi
+
+  copy-file --force $OCSP_CONF_FILE \
+    ${OCSP_TOMCAT_DIR}/xipki/etc/ocsp/ocsp-responder.json
+  if "$tokentype" eq "PKCS11"
+    replace --old "key-label=ocsp1" --new "key-label=${p11composite}ocsp1" \
+      ${OCSP_TOMCAT_DIR}/xipki/etc/ocsp/ocsp-responder.json
+  fi
+
+  echo "start OCSP server"
+  exec "${OCSP_TOMCAT_DIR}/bin/shutdown.sh"
+  wait-server --stopped --timeout 60 $[ocsp.http.port]
+  exec "${OCSP_TOMCAT_DIR}/bin/startup.sh"
+  wait-server --timeout 120 $[ocsp.http.port]
+
+  set OUT_ROOT demo-rest
+  rm --force --recursive $OUT_ROOT
+
+  echo "Enroll certificate via Gateway over REST API"
+  source demo/rest-client-demo.script
+
+done
+
+date

@@ -33,6 +33,7 @@ public class SecurityShellMain {
       SecurityCommands.ExportKeyCertEstCommand.class,
       P12Commands.SecretkeyP12Command.class,
       P12Commands.ExportCertP12Command.class,
+      P12Commands.ExportPubkeyP12Command.class,
       P12Commands.UpdateCertP12Command.class,
       P12Commands.KeypairP12Command.class,
       P12Commands.Pkcs12Command.class,

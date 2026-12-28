@@ -1,0 +1,19 @@
+{
+  // WARNING: Replace the simple authenticator with your own.
+  "authenticator":"org.xipki.pkix.auth.SimpleRequestorAuthenticator etc/simple-requestors.json"
+  // When "caProfiles" is configured, short URL is possible
+  //   For all aliases:     https://<host>:<port>/rest/<alias>
+  //   For alias "default": https://<host>:<port>/rest
+  // For C509, use /crest instead of /rest.
+  //
+  //,
+  //"caProfiles": [{
+  //  "name": "default",
+  //  "ca": "subca",
+  //  "certprofile": "tls"
+  //},{
+  //  "name": "myalias",
+  //  "ca": "subca",
+  //  "certprofile": "tls"
+  //}]
+}

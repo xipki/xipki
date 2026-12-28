@@ -1,0 +1,11 @@
+# Restarts the tomcat of the CA and waits until the CA answers.
+#
+# Usage: source xipki/ca-setup/restart-ca.script <tomcat dir>
+
+exec "$1/bin/shutdown.sh"
+# shutdown.sh returns before tomcat is stopped
+wait-server --stopped --timeout 60 $[ca.https.port]
+
+exec "$1/bin/startup.sh"
+# startup.sh returns before the CA is deployed
+wait-server --tls --timeout 120 $[ca.https.port]

@@ -10,14 +10,14 @@
     <!-- extra (JDBC) jars -->
     <fileSet>
       <directory>${project.build.directory}/t2/setup/jars</directory>
-      <outputDirectory>setup/jars</outputDirectory>
+      <outputDirectory>shared/setup/jars</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <!-- crypto jars -->
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-mgmt-cli/lib</directory>
-      <outputDirectory>setup/jars/crypto</outputDirectory>
+      <outputDirectory>shared/setup/jars/crypto</outputDirectory>
       <includes>
         <include>org.xipki.crypto.crypto-be-jdk-*</include>
       </includes>
@@ -27,7 +27,7 @@
     <!-- xipki-cli lib -->
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-cli</directory>
-      <outputDirectory>xipki-cli</outputDirectory>
+      <outputDirectory>shared/xipki-cli</outputDirectory>
       <includes>
         <include>lib/org.xipki.pki.shell.xipki-cli-*.jar</include>
       </includes>
@@ -37,7 +37,7 @@
     <!-- xipki-mgmt-cli lib -->
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-mgmt-cli</directory>
-      <outputDirectory>xipki-mgmt-cli</outputDirectory>
+      <outputDirectory>shared/xipki-mgmt-cli</outputDirectory>
       <excludes>
         <exclude>lib/org.xipki.crypto.crypto-be-jdk-*</exclude>
         <exclude>lib/h2-*</exclude>
@@ -54,7 +54,9 @@
         <include>**/bin/xipki</include>
       </includes>
       <excludes>
-        <exclude>shared/**</exclude>
+        <exclude>shared/shared/**</exclude>
+        <exclude>shared/demo.sh</exclude>
+        <exclude>shared/quickstart.sh</exclude>
       </excludes>
       <fileMode>0755</fileMode>
       <directoryMode>0755</directoryMode>
@@ -65,21 +67,21 @@
       <outputDirectory>.</outputDirectory>
       <excludes>
         <exclude>**/*.sh</exclude>
-        <exclude>**/*.sh</exclude>
-        <exclude>**/mysql/**</exclude>
         <exclude>**/hsqldb/**</exclude>
-        <exclude>shared/**</exclude>
-        <exclude>xipki-mgmt-cli/xipki/sql/hsqldb/**</exclude>
-        <exclude>xipki-mgmt-cli/xipki/sql/liquibase/**</exclude>
-        <exclude>xipki-mgmt-cli/xipki/sql/ca-init-v7-sql/**</exclude>
+        <exclude>shared/shared/**</exclude>
+        <exclude>shared/demo.sh</exclude>
+        <exclude>shared/quickstart.sh</exclude>
+        <exclude>shared/xipki-mgmt-cli/xipki/sql/hsqldb/**</exclude>
+        <exclude>shared/xipki-mgmt-cli/xipki/sql/liquibase/**</exclude>
+        <exclude>shared/xipki-mgmt-cli/xipki/sql/ca-init-v7-sql/**</exclude>
       </excludes>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <!-- tomcat shared files for xipki-ca -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-ca/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-ca/tomcat</outputDirectory>
       <includes>
         <include>**/*.sh</include>
       </includes>
@@ -88,8 +90,8 @@
       <lineEnding>unix</lineEnding>
     </fileSet>
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-ca/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-ca/tomcat</outputDirectory>
       <excludes>
         <exclude>**/*.sh</exclude>
       </excludes>
@@ -98,8 +100,8 @@
     </fileSet>
     <!-- tomcat shared files for xipki-gateway -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-gateway/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-gateway/tomcat</outputDirectory>
       <includes>
         <include>**/*.sh</include>
       </includes>
@@ -108,8 +110,8 @@
       <lineEnding>unix</lineEnding>
     </fileSet>
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-gateway/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-gateway/tomcat</outputDirectory>
       <excludes>
         <exclude>**/*.sh</exclude>
       </excludes>
@@ -118,8 +120,8 @@
     </fileSet>
     <!-- tomcat shared files for xipki-ocsp -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-ocsp/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-ocsp/tomcat</outputDirectory>
       <includes>
         <include>**/*.sh</include>
       </includes>
@@ -128,8 +130,28 @@
       <lineEnding>unix</lineEnding>
     </fileSet>
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat</directory>
-      <outputDirectory>xipki-ocsp/tomcat</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-ocsp/tomcat</outputDirectory>
+      <excludes>
+        <exclude>**/*.sh</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <!-- tomcat shared files for xipki-mtclog -->
+    <fileSet>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-mtclog/tomcat</outputDirectory>
+      <includes>
+        <include>**/*.sh</include>
+      </includes>
+      <fileMode>0755</fileMode>
+      <directoryMode>0755</directoryMode>
+      <lineEnding>unix</lineEnding>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat</directory>
+      <outputDirectory>shared/xipki-mtclog/tomcat</outputDirectory>
       <excludes>
         <exclude>**/*.sh</exclude>
       </excludes>
@@ -138,15 +160,15 @@
     </fileSet>
     <!-- shared files for xipki-cli -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat/xipki/security</directory>
-      <outputDirectory>xipki-cli/xipki/security</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat/xipki/security</directory>
+      <outputDirectory>shared/xipki-cli/xipki/security</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <!-- shared files for xipki-mgmt-cli -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/shared/tomcat/xipki/security</directory>
-      <outputDirectory>xipki-mgmt-cli/xipki/security</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/shared/tomcat/xipki/security</directory>
+      <outputDirectory>shared/xipki-mgmt-cli/xipki/security</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
@@ -164,59 +186,131 @@
     <!-- Tomcat -->
     <fileSet>
       <directory>${project.build.directory}/t2/xipki-ca/</directory>
-      <outputDirectory>xipki-ca</outputDirectory>
+      <outputDirectory>shared/xipki-ca</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
 
     <!-- database configuration files -->
     <fileSet>
-      <directory>${project.build.outputDirectory}/xipki-ca/tomcat/xipki/etc/ca/database/mariadb</directory>
-      <outputDirectory>xipki-ca/tomcat/xipki/etc/ca/database</outputDirectory>
+      <directory>${project.build.outputDirectory}/shared/xipki-ca/tomcat/xipki/etc/ca/database/mariadb</directory>
+      <outputDirectory>shared/xipki-ca/tomcat/xipki/etc/ca/database</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <fileSet>
-      <directory>${project.build.outputDirectory}/xipki-gateway/tomcat/xipki/etc/acme/database/mariadb</directory>
-      <outputDirectory>xipki-gateway/tomcat/xipki/etc/acme/database</outputDirectory>
+      <directory>${project.build.outputDirectory}/x509/xipki-gateway/tomcat/xipki/etc/acme/database/mariadb</directory>
+      <outputDirectory>x509/xipki-gateway/tomcat/xipki/etc/acme/database</outputDirectory>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
     <fileSet>
-      <directory>${project.build.outputDirectory}/xipki-ocsp/tomcat/xipki/etc/ocsp/database/mariadb</directory>
-      <outputDirectory>xipki-ocsp/tomcat/xipki/etc/ocsp/database</outputDirectory>
+      <directory>${project.build.outputDirectory}/c509/xipki-gateway/tomcat/xipki/etc/c509-acme/database/mariadb</directory>
+      <outputDirectory>c509/xipki-gateway/tomcat/xipki/etc/c509-acme/database</outputDirectory>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.outputDirectory}/shared/xipki-ocsp/tomcat/xipki/etc/ocsp/database/mariadb</directory>
+      <outputDirectory>shared/xipki-ocsp/tomcat/xipki/etc/ocsp/database</outputDirectory>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <!-- mtclog reads the MTC database of the CA -->
+    <fileSet>
+      <directory>${project.build.outputDirectory}/shared/xipki-ca/tomcat/xipki/etc/ca/database/mariadb</directory>
+      <outputDirectory>shared/xipki-mtclog/tomcat/xipki/etc/mtclog/database</outputDirectory>
+      <includes>
+        <include>mtc-db.properties</include>
+      </includes>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>${project.build.outputDirectory}/shared/xipki-ca/tomcat/xipki/etc/ca/database</directory>
+      <outputDirectory>shared/xipki-mtclog/tomcat/xipki/etc/mtclog/database</outputDirectory>
+      <includes>
+        <include>*/mtc-db.properties</include>
+      </includes>
       <fileMode>0644</fileMode>
       <directoryMode>0755</directoryMode>
     </fileSet>
   </fileSets>
   <files>
     <file>
-      <source>${project.build.outputDirectory}/xipki-ca/tomcat/xipki/etc/ca/example/dbbased-ca.json</source>
-      <outputDirectory>xipki-ca/tomcat/xipki/etc/ca</outputDirectory>
+      <source>${project.build.outputDirectory}/x509/xipki-ca/tomcat/xipki/etc/ca/example/dbbased-ca.json</source>
+      <outputDirectory>x509/xipki-ca/tomcat/xipki/etc/ca</outputDirectory>
       <destName>ca.json</destName>
       <fileMode>0644</fileMode>
     </file>
     <file>
-      <source>${project.build.outputDirectory}/xipki-ocsp/tomcat/xipki/etc/ocsp/example/xipki-ca-db-store/ocsp-responder.json</source>
-      <outputDirectory>xipki-ocsp/tomcat/xipki/etc/ocsp</outputDirectory>
+      <source>${project.build.outputDirectory}/x509/xipki-ocsp/tomcat/xipki/etc/ocsp/example/xipki-ca-db-store/ocsp-responder.json</source>
+      <outputDirectory>x509/xipki-ocsp/tomcat/xipki/etc/ocsp</outputDirectory>
       <fileMode>0644</fileMode>
     </file>
     <file>
+      <source>${project.build.outputDirectory}/shared/demo.sh</source>
+      <outputDirectory>x509</outputDirectory>
+      <fileMode>0755</fileMode>
+      <lineEnding>unix</lineEnding>
+    </file>
+    <file>
+      <source>${project.build.outputDirectory}/shared/quickstart.sh</source>
+      <outputDirectory>x509</outputDirectory>
+      <fileMode>0755</fileMode>
+      <lineEnding>unix</lineEnding>
+    </file>
+    <file>
+      <source>${project.build.outputDirectory}/c509/xipki-ca/tomcat/xipki/etc/ca/example/dbbased-ca.json</source>
+      <outputDirectory>c509/xipki-ca/tomcat/xipki/etc/ca</outputDirectory>
+      <destName>ca.json</destName>
+      <fileMode>0644</fileMode>
+    </file>
+    <file>
+      <source>${project.build.outputDirectory}/c509/xipki-ocsp/tomcat/xipki/etc/ocsp/example/xipki-ca-db-store/ocsp-responder.json</source>
+      <outputDirectory>c509/xipki-ocsp/tomcat/xipki/etc/ocsp</outputDirectory>
+      <fileMode>0644</fileMode>
+    </file>
+    <file>
+      <source>${project.build.outputDirectory}/shared/demo.sh</source>
+      <outputDirectory>c509</outputDirectory>
+      <fileMode>0755</fileMode>
+      <lineEnding>unix</lineEnding>
+    </file>
+    <file>
+      <source>${project.build.outputDirectory}/shared/quickstart.sh</source>
+      <outputDirectory>c509</outputDirectory>
+      <fileMode>0755</fileMode>
+      <lineEnding>unix</lineEnding>
+    </file>
+    <file>
       <source>${project.build.directory}/t2/webapps/ca-servlet.war</source>
-      <outputDirectory>xipki-ca/tomcat/webapps/</outputDirectory>
+      <outputDirectory>shared/xipki-ca/tomcat/webapps/</outputDirectory>
       <destName>ca.war</destName>
       <fileMode>0644</fileMode>
     </file>
     <file>
       <source>${project.build.directory}/t2/webapps/ocsp-servlet.war</source>
-      <outputDirectory>xipki-ocsp/tomcat/webapps/</outputDirectory>
+      <outputDirectory>shared/xipki-ocsp/tomcat/webapps/</outputDirectory>
       <destName>ocsp.war</destName>
       <fileMode>0644</fileMode>
     </file>
     <file>
+      <source>${project.build.directory}/t2/webapps/mtclog-servlet.war</source>
+      <outputDirectory>shared/xipki-mtclog/tomcat/webapps/</outputDirectory>
+      <destName>mtclog.war</destName>
+      <fileMode>0644</fileMode>
+    </file>
+    <file>
       <source>${project.build.directory}/t2/webapps/gateway-servlet.war</source>
-      <outputDirectory>xipki-gateway/tomcat/webapps/</outputDirectory>
+      <outputDirectory>shared/xipki-gateway/tomcat/webapps/</outputDirectory>
       <destName>ROOT.war</destName>
+      <fileMode>0644</fileMode>
+    </file>
+    <file>
+      <source>${project.build.directory}/t2/webapps/pki-admin-servlet.war</source>
+      <outputDirectory>shared/xipki-pki-admin/tomcat/webapps/</outputDirectory>
+      <destName>pki-admin.war</destName>
       <fileMode>0644</fileMode>
     </file>
   </files>

@@ -1,0 +1,85 @@
+echo "#################################################################"
+echo "#                    ACME (RFC 8555), X.509                     #"
+echo "#################################################################"
+
+## The gateway validates only dns-01 (acme-gateway.json) and resolves the names with the DNS
+## server that acme-enroll --dns-server starts for each enrollment.
+
+set ACME_URL https://localhost:$[gateway.https.port]/acme/directory
+set ACME_DNS 127.0.0.1:$[acme.dns.port]
+set ACME_TA xipki/keycerts/gateway-server-cert.pem
+set OUT_DIR output/acme
+
+rm --force --recursive $OUT_DIR
+mkdir $OUT_DIR
+
+## Account keys, and the keys of the certificates (P-256: profile tls-ec)
+
+keypair-p12 --keyspec secp256r1 --password CHANGEIT --out $OUT_DIR/account1.p12
+
+keypair-p12 --keyspec secp256r1 --password CHANGEIT --out $OUT_DIR/account1-new.p12
+
+set list [ acme-tls1 acme-tls2 acme-tls3 ]
+
+for it in $list
+  keypair-p12 --keyspec secp256r1 --password CHANGEIT --out $OUT_DIR/${it}.p12
+
+  csr-p12 --p12 $OUT_DIR/${it}.p12 --password CHANGEIT \
+    --subject "CN=${it}.myorg.org" \
+    --san "[2]${it}.myorg.org" --san "[2]www.${it}.myorg.org" \
+    --out $OUT_DIR/${it}.csr
+done
+
+echo "ACME enroll (new account)"
+
+acme-enroll --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1.p12 --password CHANGEIT \
+  --contact mailto:acme1@myorg.org \
+  --csr $OUT_DIR/acme-tls1.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $OUT_DIR/acme-tls1.crt --chain-out $OUT_DIR/acme-tls1-chain.pem
+
+cert-info --subject --in $OUT_DIR/acme-tls1.crt
+
+echo "ACME enroll (existing account)"
+
+acme-enroll --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1.p12 --password CHANGEIT \
+  --csr $OUT_DIR/acme-tls2.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $OUT_DIR/acme-tls2.crt
+
+echo "ACME revoke (signed with the account key)"
+
+acme-revoke --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1.p12 --password CHANGEIT \
+  --cert $OUT_DIR/acme-tls1.crt --reason keyCompromise
+
+echo "ACME revoke (signed with the key of the certificate)"
+
+acme-revoke --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/acme-tls2.p12 --password CHANGEIT \
+  --cert-key --cert $OUT_DIR/acme-tls2.crt
+
+echo "ACME key change"
+
+acme-key-change --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1.p12 --password CHANGEIT \
+  --new-p12 $OUT_DIR/account1-new.p12 --new-password CHANGEIT
+
+## the account with its new key must survive
+source qa/setenv.script
+source qa/qa.d/reimport-acme.script \
+  ${GATEWAY_XIPKI_DIR}/etc/acme/database/acme-db.properties X509
+
+echo "ACME enroll (new account key)"
+
+acme-enroll --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1-new.p12 --password CHANGEIT \
+  --csr $OUT_DIR/acme-tls3.csr --challenge dns-01 --dns-server $ACME_DNS \
+  --out $OUT_DIR/acme-tls3.crt
+
+cert-info --subject --in $OUT_DIR/acme-tls3.crt
+
+echo "ACME account deactivate"
+
+acme-account-deactivate --url $ACME_URL --ssl-trustanchor $ACME_TA \
+  --p12 $OUT_DIR/account1-new.p12 --password CHANGEIT

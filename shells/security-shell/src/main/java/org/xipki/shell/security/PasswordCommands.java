@@ -7,6 +7,7 @@ import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.util.StringUtil;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.util.password.OBFPasswordService;
 import org.xipki.util.password.PBEPasswordService;
@@ -25,6 +26,7 @@ public class PasswordCommands {
   static class DeobfuscateCommand extends XiShellBaseCommand {
 
     @Option(names = "--password", description = "obfuscated password")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--password-file", description = "file containing the obfuscated password")
@@ -107,6 +109,7 @@ public class PasswordCommands {
   static class PbeDecCommand extends XiShellBaseCommand {
 
     @Option(names = "--password", description = "encrypted password")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--password-file", description = "file containing the encrypted password")

@@ -1,0 +1,83 @@
+echo "#################################################################"
+echo "#   REST kemc: proof of possession of KEM keys (PKCS#10)        #"
+echo "#################################################################"
+
+## The KEM challenge of draft-ietf-ace-coap-est-oscore via REST: the client sends its
+## public key to kemc, the server answers with a KEM challenge, the client
+## decapsulates it and proves the possession of the key with a MAC in the CSR.
+## REST requests and responses are binary (not base64).
+
+set crypto $(crypto-info)
+
+## <key spec>:<certificate profile>
+if "$crypto" eq "openssl-fips"
+  set list [ MLKEM768:tls-mlkem P256:tls-ec MLKEM768-X25519:tls-compkem ]
+elif "$crypto" eq "bc-fips"
+  set list [ MLKEM768:tls-mlkem X25519:tls-montgomery P256:tls-ec \
+             MLKEM768-X25519:tls-compkem ]
+else
+  set list [ MLKEM768:tls-mlkem X25519:tls-montgomery P256:tls-ec \
+             SM2:tls-ec BRAINPOOLP256R1:tls-ec MLKEM768-X25519:tls-compkem ]
+fi
+
+set CT_PUBKEY "Content-Type: application/pkix-spki"
+
+set CT_CSR "Content-Type: application/pkcs10"
+
+set BASE_URL https://localhost:$[gateway.https.port]/rest/subca
+
+set OUT_DIR output/rest-kemc
+
+rm --force --recursive $OUT_DIR
+mkdir $OUT_DIR
+
+set CA_SHA1FP $(cert-info --fingerprint --hash SHA1 --in output/subca1.crt)
+
+set CUR_TIME $(date -f 'yyyyMMdd-HHmmss')
+
+for it in $list
+  set entry $it
+
+  set KEM_KEYSPEC $(cut -d : -f 1 $entry)
+  set PROFILE     $(cut -d : -f 2 $entry)
+
+  set P12  qa/p12/${KEM_KEYSPEC}/tls1.p12
+
+  set FILE $OUT_DIR/${KEM_KEYSPEC}
+
+  set CN rest-kemc-${KEM_KEYSPEC}-${CUR_TIME}
+
+  export-pubkey-p12 --p12 ${P12} --password CHANGEIT --out ${FILE}.pubkey
+
+  echo "=====REST /kemc and /enroll-cert: ${KEM_KEYSPEC} (${PROFILE})====="
+
+  curl --header "${CT_PUBKEY}" --out ${FILE}.kemchall \
+    --data-file ${FILE}.pubkey "$BASE_URL/kemc?profile=${PROFILE}"
+
+  csr-p12 --p12 ${P12} --password CHANGEIT \
+    --kem-challenge ${FILE}.kemchall --out ${FILE}.csr \
+    --subject "CN=${CN}.myorg.org,O=myorg,C=DE"
+
+  curl --header "${CT_CSR}" --out ${FILE}.crt \
+    --data-file ${FILE}.csr "$BASE_URL/enroll-cert?profile=${PROFILE}"
+
+  cert-info --in ${FILE}.crt --subject
+
+  set SERIAL $(cert-info --serial --hex --in ${FILE}.crt)
+
+  echo "=====REST /kemc and /rekey-cert: ${KEM_KEYSPEC} (${PROFILE})====="
+
+  curl --header "${CT_PUBKEY}" --out ${FILE}-rekey.kemchall \
+    --data-file ${FILE}.pubkey "$BASE_URL/kemc?profile=${PROFILE}"
+
+  csr-p12 --p12 ${P12} --password CHANGEIT --kem-mac hmacWithSHA384 \
+    --kem-challenge ${FILE}-rekey.kemchall --out ${FILE}-rekey.csr \
+    --subject "CN=${CN}.myorg.org,O=myorg,C=DE"
+
+  curl --header "${CT_CSR}" --out ${FILE}-rekey.crt \
+    --data-file ${FILE}-rekey.csr \
+    "$BASE_URL/rekey-cert?profile=${PROFILE}&ca-sha1=${CA_SHA1FP}&oldcert-serial=${SERIAL}"
+
+  cert-info --in ${FILE}-rekey.crt --subject
+
+done

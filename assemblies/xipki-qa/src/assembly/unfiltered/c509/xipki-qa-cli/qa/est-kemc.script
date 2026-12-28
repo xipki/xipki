@@ -1,0 +1,80 @@
+echo "#################################################################"
+echo "#   EST kemc: proof of possession of KEM keys (C509)            #"
+echo "#################################################################"
+
+## draft-liao-ace-est-c509: the client sends its public key to kemc, the
+## server answers with a KEM challenge, the client decapsulates it and
+## proves the possession of the key with a MAC in the CSR.
+
+set crypto $(crypto-info)
+
+## <key spec>:<certificate profile>
+if "$crypto" eq "openssl-fips"
+  set list [ MLKEM768:tls-mlkem P256:tls-ec MLKEM768-X25519:tls-compkem ]
+elif "$crypto" eq "bc-fips"
+  set list [ MLKEM768:tls-mlkem X25519:tls-montgomery P256:tls-ec \
+             MLKEM768-X25519:tls-compkem ]
+else
+  set list [ MLKEM768:tls-mlkem X25519:tls-montgomery P256:tls-ec \
+             SM2:tls-ec BRAINPOOLP256R1:tls-ec MLKEM768-X25519:tls-compkem ]
+fi
+
+set CT_PUBKEY "Content-Type: application/cose-c509-pubkey+cbor"
+
+set CT_CSR "Content-Type: application/cose-c509-pkcs10+cbor"
+
+set OUT_DIR output/est-kemc
+
+rm --force --recursive $OUT_DIR
+mkdir $OUT_DIR
+
+set CUR_TIME $(date -f 'yyyyMMdd-HHmmss')
+
+for it in $list
+  set entry $it
+
+  set KEM_KEYSPEC $(cut -d : -f 1 $entry)
+  set PROFILE     $(cut -d : -f 2 $entry)
+
+  set BASE_URL https://localhost:$[gateway.https.port]/.well-known/est/subca/${PROFILE}
+
+  set P12  qa/p12/${KEM_KEYSPEC}/tls1.p12
+
+  set FILE $OUT_DIR/${KEM_KEYSPEC}
+
+  set CN est-kemc-${KEM_KEYSPEC}-${CUR_TIME}
+
+  echo "=====EST /kemc and /simpleenroll: ${KEM_KEYSPEC} (${PROFILE})====="
+
+  export-pubkey-p12 --c509 --p12 ${P12} --password CHANGEIT --out ${FILE}.pubkey
+
+  curl --base64 --header "${CT_PUBKEY}" --out ${FILE}.kemchall.b64 \
+    --data-file ${FILE}.pubkey "$BASE_URL/kemc"
+
+  csr-p12 --c509 --p12 ${P12} --password CHANGEIT \
+    --kem-challenge ${FILE}.kemchall.b64 --out ${FILE}.csr \
+    --subject "CN=${CN}.myorg.org,O=myorg,C=DE"
+
+  curl --base64 --header "${CT_CSR}" --out ${FILE}.crt.b64 \
+    --data-file ${FILE}.csr "$BASE_URL/simpleenroll"
+
+  base64 -d ${FILE}.crt.b64 ${FILE}.crt
+
+  ## the certificate contains the KEM key, not the key reference
+  cert-info --in ${FILE}.crt --subject
+
+  echo "=====EST /kemc and /simplereenroll: ${KEM_KEYSPEC} (${PROFILE})====="
+
+  curl --base64 --header "${CT_PUBKEY}" --out ${FILE}-re.kemchall.b64 \
+    --data-file ${FILE}.pubkey "$BASE_URL/kemc"
+
+  csr-p12 --c509 --p12 ${P12} --password CHANGEIT \
+    --kem-challenge ${FILE}-re.kemchall.b64 --out ${FILE}-re.csr \
+    --old-cert ${FILE}.crt
+
+  curl --base64 --header "${CT_CSR}" --out ${FILE}-re.crt.b64 \
+    --data-file ${FILE}-re.csr "$BASE_URL/simplereenroll"
+
+  base64 -d ${FILE}-re.crt.b64 ${FILE}-re.crt
+
+done

@@ -1,0 +1,10 @@
+{
+  // MTC database of the CA, a user with only SELECT rights is sufficient
+  "datasource": {
+    "name": "mtc",
+    "conf": { "file": "etc/mtclog/database/mtc-db.properties" }
+  },
+  // certificates of the Merkle Tree CAs whose logs are published,
+  // e.g. "etc/mtclog/mtcca1.crt"
+  "caCerts": []
+}

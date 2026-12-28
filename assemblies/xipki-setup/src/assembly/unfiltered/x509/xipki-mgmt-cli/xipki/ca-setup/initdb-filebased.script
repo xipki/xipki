@@ -1,0 +1,11 @@
+echo "#################################################################"
+echo "#                    Initialize Database                        #"
+echo "#################################################################"
+
+set CA_DB "${XIPKI_DIR}/etc/ca/database/ca-db.properties"
+
+if "${SQL_FORCE}" eq "yes"
+  sql --force --db-conf "${CA_DB}" --cert-format X509 xipki/sql/ca-init.sql
+else
+  sql --db-conf "${CA_DB}" --cert-format X509 xipki/sql/ca-init.sql
+fi

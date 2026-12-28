@@ -3,24 +3,21 @@
 
 package org.xipki.shell.security;
 
-import org.xipki.asn1.x509.Certificate;
-import org.xipki.c509.cert.C509Certificate;
+import org.xipki.codec.c509.C509SubjectPublicKeyInfo;
 import org.xipki.codec.util.Args;
 import org.xipki.codec.util.IoUtil;
 import org.xipki.codec.x509.PrivateKeyInfo;
 import org.xipki.crypto.core.KeySpec;
 import org.xipki.crypto.core.XiSecurityException;
-import org.xipki.pkix.cert.C509Cert;
 import org.xipki.pkix.cert.CertVariant;
-import org.xipki.pkix.cert.X509Cert;
-import org.xipki.pkix.pkcs12.C509KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeyStoreWrapper;
+import org.xipki.pkix.pkcs12.KeypairWithCert;
 import org.xipki.pkix.pkcs12.KeystoreGenerationParameters;
 import org.xipki.pkix.pkcs12.Pkcs12KeyStore;
-import org.xipki.pkix.pkcs12.X509KeypairWithCert;
 import org.xipki.pkix.util.CertUtil;
 import org.xipki.pkix.util.KeyUtil;
 import org.xipki.shell.Completion;
+import org.xipki.shell.Sensitive;
 import org.xipki.shell.completer.FilePathCompleter;
 import org.xipki.shell.xi.Completers;
 import org.xipki.util.misc.PemEncoder;
@@ -34,10 +31,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -62,6 +57,7 @@ public class P12Commands {
     private String keyOutFile;
 
     @Option(names = "--password", description = "password of the keystore file")
+    @Sensitive
     private String passwordHint;
 
     @Override
@@ -100,6 +96,7 @@ public class P12Commands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = {"--out", "-o"}, required = true, description = "where to save the certificate")
@@ -123,19 +120,69 @@ public class P12Commands {
           throw new IOException("could not find private key");
         }
 
-        // the format of the certificate in the keystore: C509 or X.509
-        C509Certificate c509Cert = ks.getC509Certificate(keyname);
-        CertVariant cert;
-        if (c509Cert != null) {
-          cert = CertVariant.ofC509(new C509Cert(c509Cert));
-        } else {
-          Certificate x509Cert = ks.getCertificate(keyname);
-          if (x509Cert == null) {
-            throw new IOException("found no certificate for the key " + keyname);
-          }
-          cert = CertVariant.ofX509(new X509Cert(x509Cert));
+        // the certificate in the keystore, C509 or X.509
+        CertVariant cert = ks.getCertificate(keyname);
+        if (cert == null) {
+          throw new IOException("found no certificate for the key " + keyname);
         }
         saveVerbose("saved certificate to file", outFile, encodeCert(cert, outform));
+      } catch (Exception ex) {
+        throw new RuntimeException(ex.getMessage(), ex);
+      }
+    }
+  }
+
+  @Command(name = "export-pubkey-p12", description = "export public key from PKCS#12 keystore",
+      mixinStandardHelpOptions = true)
+  static class ExportPubkeyP12Command extends XiShellBaseCommand {
+
+    @Option(names = "--p12", required = true, description = "PKCS#12 keystore file")
+    @Completion(FilePathCompleter.class)
+    private String p12File;
+
+    @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
+    private String passwordHint;
+
+    @Option(names = "--c509", description = "save the C509SubjectPublicKeyInfo (e.g. for the "
+        + "EST operation kemc) instead of the X.509 SubjectPublicKeyInfo")
+    private boolean c509;
+
+    @Option(names = {"--out", "-o"}, required = true, description = "where to save the public key")
+    @Completion(FilePathCompleter.class)
+    private String outFile;
+
+    @Override
+    public void run() {
+      try {
+        Pkcs12KeyStore ks = getInKeyStore(p12File, passwordHint);
+        String keyname = null;
+        for (String alias : ks.aliases()) {
+          if (ks.isKeyEntry(alias)) {
+            keyname = alias;
+            break;
+          }
+        }
+
+        if (keyname == null) {
+          throw new IOException("could not find private key");
+        }
+
+        CertVariant cert = ks.getCertificate(keyname);
+        if (cert == null) {
+          throw new IOException("found no certificate for the key " + keyname);
+        }
+
+        byte[] encoded;
+        if (c509) {
+          encoded = cert.hasC509() ? cert.c509().subjectPublicKeyInfo().getEncoded()
+              : C509SubjectPublicKeyInfo.fromSubjectPublicKeyInfo(
+                  cert.x509().subjectPublicKeyInfo()).getEncoded();
+        } else {
+          encoded = cert.hasX509() ? cert.x509().subjectPublicKeyInfo().getEncoded()
+              : cert.c509().subjectPublicKeyInfo().toX509SubjectPublicKey().getEncoded();
+        }
+        saveVerbose("saved public key to file", outFile, encoded);
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
       }
@@ -151,6 +198,7 @@ public class P12Commands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--cert", required = true, description = "certificate file")
@@ -200,28 +248,10 @@ public class P12Commands {
         aliases = inKs.aliases();
         for (String alias : aliases) {
           if (alias.equalsIgnoreCase(keyname)) {
-            if (newCert.hasC509()) {
-              List<C509Certificate> chain = new ArrayList<>(certChain.length);
-              for (CertVariant c : certChain) {
-                chain.add(c.c509Cert().getCert());
-              }
-              outKs.setC509KeyEntry(keyname, key, chain);
-            } else {
-              List<Certificate> chain = new ArrayList<>(certChain.length);
-              for (CertVariant c : certChain) {
-                chain.add(c.x509Cert().getCert());
-              }
-              outKs.setKeyEntry(keyname, key, chain);
-            }
+            outKs.setKeyEntry(keyname, key, Arrays.asList(certChain));
           } else if (inKs.isKeyEntry(alias)) {
-            // keep the other entries in their format
-            if (inKs.getC509Certificate(alias) != null) {
-              outKs.setC509KeyEntry(alias, inKs.getKey(alias), inKs.getC509CertificateChain(alias));
-            } else {
-              outKs.setKeyEntry(alias, inKs.getKey(alias), inKs.getCertificateChain(alias));
-            }
-          } else if (inKs.getC509Certificate(alias) != null) {
-            outKs.setC509CertificateEntry(alias, inKs.getC509Certificate(alias));
+            // the other entries keep their format
+            outKs.setKeyEntry(alias, inKs.getKey(alias), inKs.getCertificateChain(alias));
           } else {
             outKs.setCertificateEntry(alias, inKs.getCertificate(alias));
           }
@@ -239,10 +269,8 @@ public class P12Commands {
     private void assertMatch(Pkcs12KeyStore ks, CertVariant cert, char[] password)
         throws Exception {
       // the public key of the key entry, read in the format of its certificate
-      String keyname = firstKeyAlias(ks);
-      byte[] expectedEncoded = (keyname != null && ks.getC509Certificate(keyname) != null)
-          ? C509KeypairWithCert.fromKeystore(ks, null, password, null).publicKey().getEncoded()
-          : X509KeypairWithCert.fromKeystore(ks, null, password, null).publicKey().getEncoded();
+      byte[] expectedEncoded = KeypairWithCert.fromKeystore(ks, null, password, null)
+                                .publicKey().getEncoded();
       byte[] encoded = cert.publicKey().getEncoded();
       if (!Arrays.equals(expectedEncoded, encoded)) {
         throw new IOException("the certificate and private key do not match");
@@ -266,6 +294,7 @@ public class P12Commands {
     private String keyOutFile;
 
     @Option(names = "--password", description = "password of the keystore file")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--c509", description = "the self-signed certificate in the keystore is "
@@ -278,8 +307,10 @@ public class P12Commands {
         KeySpec keySpec = KeySpec.ofKeySpec(keyspecStr);
         KeystoreGenerationParameters keyGenParams = getKeyGenParameters(passwordHint, unsigned);
         byte[] keystore = c509
-            ? Args.notNull(KeyUtil.generateC509KeyPair3(keySpec, keyGenParams), "keypair").keystore()
-            : Args.notNull(KeyUtil.generateX509KeyPair3(keySpec, keyGenParams), "keypair").keystore();
+            ? Args.notNull(KeyUtil.generateC509KeyPair3(keySpec, keyGenParams), "keypair")
+                .keystore()
+            : Args.notNull(KeyUtil.generateX509KeyPair3(keySpec, keyGenParams), "keypair")
+                .keystore();
         saveVerbose("saved PKCS#12 keystore to file", keyOutFile, keystore);
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
@@ -296,6 +327,7 @@ public class P12Commands {
     private String p12File;
 
     @Option(names = "--password", description = "password of the PKCS#12 file")
+    @Sensitive
     private String passwordHint;
 
     @Option(names = "--key-out", required = true, description = "where to save the key")
@@ -311,23 +343,11 @@ public class P12Commands {
       try {
         char[] password = SecurityCommands.resolveP12Password(passwordHint);
         Pkcs12KeyStore ks = getInKeyStore(p12File, passwordHint);
-        String keyname = firstKeyAlias(ks);
         // the format of the certificate in the keystore: C509 or X.509
-        byte[] encodedKey;
-        byte[] encodedCert;
-        if (keyname != null && ks.getC509Certificate(keyname) != null) {
-          C509KeypairWithCert kp = C509KeypairWithCert.fromKeystore(ks, null, password, null);
-          encodedKey = kp.getKey().getEncoded();
-          encodedCert = PemEncoder.encode(
-              kp.certChain()[0].getEncoded(), PemEncoder.PemLabel.C509_CERTIFICATE);
-        } else {
-          X509KeypairWithCert kp = X509KeypairWithCert.fromKeystore(ks, null, password, null);
-          encodedKey = kp.getKey().getEncoded();
-          encodedCert = PemEncoder.encode(
-              kp.certChain()[0].getEncoded(), PemEncoder.PemLabel.CERTIFICATE);
-        }
-        IoUtil.save(keyOutFile, PemEncoder.encode(encodedKey, PemEncoder.PemLabel.PRIVATE_KEY));
-        IoUtil.save(certOutFile, encodedCert);
+        KeypairWithCert kp = KeypairWithCert.fromKeystore(ks, null, password, null);
+        IoUtil.save(keyOutFile,
+            PemEncoder.encode(kp.getKey().getEncoded(), PemEncoder.PemLabel.PRIVATE_KEY));
+        IoUtil.save(certOutFile, kp.certChain()[0].pemEncode());
       } catch (Exception ex) {
         throw new RuntimeException(ex.getMessage(), ex);
       }

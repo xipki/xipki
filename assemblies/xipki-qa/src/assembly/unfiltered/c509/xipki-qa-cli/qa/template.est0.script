@@ -1,0 +1,167 @@
+echo "#################################################################"
+echo "#             Manage certificate via EST interface              #"
+echo "# BASE_URL: $BASE_URL"
+echo "# OUT_DIR:  $OUT_DIR"
+echo "#################################################################"
+
+set CT_CSR "Content-Type: application/cose-c509-pkcs10+cbor"
+
+rm --force --recursive $OUT_DIR
+mkdir $OUT_DIR
+
+## KEMC (qa/qa.d/parse-args.script) is true if the EE key cannot sign (X25519, X448,
+## ML-KEM and composite ML-KEM): its CSR proves the possession of the key with a KEM
+## challenge (kemc). The CSR for the server key generation carries only the subject, here
+## it is signed by a P256 key.
+set CT_PUBKEY "Content-Type: application/cose-c509-pubkey+cbor"
+
+if "$KEMC" eq "true"
+  set SKG_P12 qa/p12/P256/tls1.p12
+
+  export-pubkey-p12 --c509 --p12 output/tls1.p12 --password CHANGEIT \
+    --out $OUT_DIR/tls1.pubkey
+else
+  set SKG_P12 output/tls1.p12
+fi
+
+#####
+set CMD caps
+
+echo "=====EST /${CMD}====="
+
+curl --out $OUT_DIR/caps.txt $BASE_URL/${CMD}
+
+#####
+set CMD cacerts
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/cacert.crt
+
+curl --out ${FILE}.b64 \
+  --header "Accept: application/cose-c509-cert+cbor" \
+  $BASE_URL/${CMD}
+
+base64 -d ${FILE}.b64 ${FILE}
+
+set FILE $OUT_DIR/cacerts-set.cosec509
+
+curl --out ${FILE}.b64 \
+  --header "Accept: application/cose-c509+cbor" \
+  $BASE_URL/${CMD}
+
+base64 -d ${FILE}.b64 ${FILE}
+
+set FILE $OUT_DIR/cacerts-set2.cosec509
+
+curl --out ${FILE}.b64 \
+  $BASE_URL/${CMD}
+
+base64 -d ${FILE}.b64 ${FILE}
+
+set FILE $OUT_DIR/cacerts-chain.cosec509
+
+curl --out ${FILE}.b64 \
+  --header "Accept: application/cose-c509+cbor;usage=chain" \
+  $BASE_URL/${CMD}
+
+base64 -d ${FILE}.b64 ${FILE}
+
+#####
+set CMD crli
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/crli.cbor
+
+curl --out ${FILE}.b64 $BASE_URL/${CMD}
+
+base64 -d ${FILE}.b64 ${FILE}
+
+#####
+set CMD crl
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/crl.cbor
+
+curl --out ${FILE}.b64 $BASE_URL/${CMD}
+base64 -d ${FILE}.b64 ${FILE}
+
+#####
+set CMD csrattrs
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/csrattrs.cbor
+
+curl --out ${FILE}.b64 $BASE_URL/${CMD}
+base64 -d ${FILE}.b64 ${FILE}
+
+#####
+set CMD simpleenroll
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/simpleenroll
+
+if "$KEMC" eq "true"
+  curl --base64 --header "${CT_PUBKEY}" --out ${FILE}.kemchall.b64 \
+    --data-file $OUT_DIR/tls1.pubkey "$BASE_URL/kemc"
+
+  csr-p12 --c509 --p12 output/tls1.p12 --password CHANGEIT \
+    --kem-challenge ${FILE}.kemchall.b64 --out ${FILE}.csr \
+    --subject "CN=est-${CMD}.myorg.org,O=myorg,C=DE"
+else
+  csr-p12 --c509 REPLACEME-RSAPSS --p12 output/tls1.p12 --password CHANGEIT \
+    --out ${FILE}.csr --subject "CN=est-${CMD}.myorg.org,O=myorg,C=DE"
+fi
+
+curl --base64 --header "${CT_CSR}" \
+  --out ${FILE}.crt.b64 \
+  --data-file ${FILE}.csr "$BASE_URL/${CMD}"
+
+base64 -d ${FILE}.crt.b64 ${FILE}.crt
+
+#####
+set CMD simplereenroll
+
+echo "=====EST /${CMD}====="
+
+set OLD_FILE ${FILE}
+
+set FILE $OUT_DIR/simplereenroll
+
+if "$KEMC" eq "true"
+  curl --base64 --header "${CT_PUBKEY}" --out ${FILE}.kemchall.b64 \
+    --data-file $OUT_DIR/tls1.pubkey "$BASE_URL/kemc"
+
+  csr-p12 --c509 --p12 output/tls1.p12 --password CHANGEIT \
+    --kem-challenge ${FILE}.kemchall.b64 --out ${FILE}.csr \
+    --subject "CN=est-${CMD}.myorg.org,O=myorg,C=DE" \
+    --old-cert ${OLD_FILE}.crt
+else
+  csr-p12 --c509 REPLACEME-RSAPSS --p12 output/tls1.p12 --password CHANGEIT \
+    --out ${FILE}.csr --subject "CN=est-${CMD}.myorg.org,O=myorg,C=DE" \
+    --old-cert ${OLD_FILE}.crt
+fi
+
+curl --base64 --header "${CT_CSR}" --out ${FILE}.crt.b64 \
+  --data-file ${FILE}.csr "$BASE_URL/${CMD}"
+
+base64 -d ${FILE}.crt.b64 ${FILE}.crt
+
+#####
+set CMD serverkeygen
+
+echo "=====EST /${CMD}====="
+
+set FILE $OUT_DIR/serverkeygen
+
+csr-p12 --c509 --p12 ${SKG_P12} --password CHANGEIT --out ${FILE}.csr \
+  --subject "CN=est-tls-${CMD}.myorg.org,O=myorg,C=DE"
+
+curl --base64 --header "${CT_CSR}" --out ${FILE}.cosepem.b64 \
+  --data-file ${FILE}.csr "$BASE_URL/${CMD}"
+
+base64 -d ${FILE}.cosepem.b64 ${FILE}.cosepem
