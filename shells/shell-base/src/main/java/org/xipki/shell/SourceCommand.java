@@ -19,7 +19,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.regex.Pattern;
 
 /**
  * Action that executes commands from a script file.
@@ -34,17 +33,9 @@ class SourceCommand implements Callable<Integer> {
 
   /**
    * Each command of a script is printed before it runs, unless this variable is set to a value
-   * other than "true", e.g. {@code set SCRIPT_TRACE false}.
+   * other than "true", e.g. {@code set SCRIPT_TRACE false}. The echo command is never printed.
    */
   private static final String SCRIPT_TRACE_VARIABLE = "SCRIPT_TRACE";
-
-  /**
-   * Option whose name contains "password" or "pwd" (except *-file), followed by its value,
-   * separated by "=" or whitespace. The value may be quoted.
-   */
-  private static final Pattern PASSWORD_OPTION = Pattern.compile(
-      "(?i)(--(?![a-z0-9-]*-file(?![a-z0-9-]))[a-z0-9-]*(?:password|pwd)[a-z0-9-]*)(=|\\s+)"
-          + "(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|[^\\s]+)");
 
   private static final LoopContinueSignal LOOP_CONTINUE_SIGNAL = new LoopContinueSignal();
 
@@ -131,7 +122,7 @@ class SourceCommand implements Callable<Integer> {
       }
 
       if (trimmed.startsWith("if ")) {
-        LOG.debug("script command: {}", maskPasswords(trimmed));
+        LOG.debug("script command: {}", shell.sensitiveMasker().maskForDisplay(trimmed));
         printScriptCommand(trimmed, context);
         int end = findMatchingFi(lines, i);
         executeIfBlock(lines.subList(i, end + 1), context);
@@ -140,7 +131,7 @@ class SourceCommand implements Callable<Integer> {
       }
 
       if (trimmed.startsWith("for ")) {
-        LOG.debug("script command: {}", maskPasswords(trimmed));
+        LOG.debug("script command: {}", shell.sensitiveMasker().maskForDisplay(trimmed));
         printScriptCommand(trimmed, context);
         int end = findMatchingDone(lines, i);
         executeForBlock(lines.subList(i, end + 1), context);
@@ -148,14 +139,14 @@ class SourceCommand implements Callable<Integer> {
         continue;
       }
 
-      LOG.debug("script command: {}", maskPasswords(trimmed));
+      LOG.debug("script command: {}", shell.sensitiveMasker().maskForDisplay(trimmed));
       printScriptCommand(trimmed, context);
       executeScriptStatement(trimmed, context);
     }
   }
 
   private void printScriptCommand(String command, ShellScriptContext context) {
-    if (!context.isTrue(SCRIPT_TRACE_VARIABLE, true)) {
+    if (isEchoCommand(command) || !context.isTrue(SCRIPT_TRACE_VARIABLE, true)) {
       return;
     }
 
@@ -163,20 +154,18 @@ class SourceCommand implements Callable<Integer> {
     shell.out().flush();
   }
 
-  private static String formatDisplayedCommand(String command) {
-    // Style the original text instead of the parsed words, so that quotes are kept.
-    return ShellCommandStyler.formatAnsi(maskPasswords(command));
+  /**
+   * The echo command is not traced, its output is printed anyway.
+   */
+  private static boolean isEchoCommand(String command) {
+    return command.equals("echo")
+        || (command.startsWith("echo") && Character.isWhitespace(command.charAt(4)));
   }
 
-  /**
-   * Replaces the values of password options with {@code ****}, so that the passwords are not
-   * printed in the script trace.
-   *
-   * @param command the command.
-   * @return the command with masked passwords.
-   */
-  static String maskPasswords(String command) {
-    return PASSWORD_OPTION.matcher(command).replaceAll("$1$2****");
+  private String formatDisplayedCommand(String command) {
+    // Style the original text instead of the parsed words, so that quotes are kept.
+    // The values of the options annotated with @Sensitive are masked.
+    return ShellCommandStyler.formatAnsi(shell.sensitiveMasker().maskForDisplay(command));
   }
 
   private void executeIfBlock(List<String> blockLines, ShellScriptContext context) {

@@ -100,8 +100,10 @@ class ShellCommandExecutor {
       StringWriter stderr = new StringWriter();
       PrintWriter oldOut = shell.commandLine().getOut();
       PrintWriter oldErr = shell.commandLine().getErr();
+      PrintWriter captureOut = new PrintWriter(stdout, true);
+      PrintWriter oldCaptureOut = shell.setCaptureOut(captureOut);
       try {
-        shell.commandLine().setOut(new PrintWriter(stdout, true));
+        shell.commandLine().setOut(captureOut);
         shell.commandLine().setErr(new PrintWriter(stderr, true));
         int rc = shell.commandLine().execute(tokens.toArray(String[]::new));
         if (rc != 0) {
@@ -113,6 +115,7 @@ class ShellCommandExecutor {
       } finally {
         shell.commandLine().setOut(oldOut);
         shell.commandLine().setErr(oldErr);
+        shell.setCaptureOut(oldCaptureOut);
       }
     }
 

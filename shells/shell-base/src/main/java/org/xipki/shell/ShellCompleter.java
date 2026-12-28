@@ -19,7 +19,7 @@ import picocli.CommandLine.Model.PositionalParamSpec;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Field;
+import java.lang.reflect.AnnotatedElement;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -229,7 +229,7 @@ class ShellCompleter implements Completer {
       String currentWord, List<Candidate> candidates) {
     Set<String> values = new LinkedHashSet<>();
     Class<?> completerClass = applyCompletionAnnotation(spec, positional,
-        positional.userObject(), positional.getter(), words, wordIndex, values);
+        words, wordIndex, values);
 
     if (completerClass == FilePathCompleter.class) {
       addPathCandidates(currentWord, "", candidates, false, false);
@@ -271,8 +271,8 @@ class ShellCompleter implements Completer {
       values.addAll(TRUE_FALSE);
     }
 
-    Class<?> completerClass = applyCompletionAnnotation(spec, option, option.userObject(),
-        option.getter(), words, wordIndex, values);
+    Class<?> completerClass = applyCompletionAnnotation(spec, option,
+        words, wordIndex, values);
 
     if (completerClass == FilePathCompleter.class) {
       addPathCandidates(currentWord, valuePrefix, candidates, false, false);
@@ -286,25 +286,12 @@ class ShellCompleter implements Completer {
   }
 
   private static Class<?> applyCompletionAnnotation(
-      CommandSpec commandSpec, ArgSpec argSpec, Object userObject,
-      CommandLine.Model.IGetter getter, List<String> words,
+      CommandSpec commandSpec, ArgSpec argSpec, List<String> words,
       int wordIndex, Set<String> values) {
     try {
-      Field field = null;
-      if (userObject instanceof Field) {
-        field = (Field) userObject;
-      } else if (getter != null) {
-        try {
-          Field fGetter = getter.getClass().getDeclaredField("field");
-          fGetter.setAccessible(true);
-          field = (Field) fGetter.get(getter);
-        } catch (Exception ex) {
-          // ignore inaccessible getter field metadata
-        }
-      }
-
-      if (field != null && field.isAnnotationPresent(Completion.class)) {
-        Completion comp = field.getAnnotation(Completion.class);
+      AnnotatedElement element = ShellUtil.annotatedElement(argSpec);
+      if (element != null && element.isAnnotationPresent(Completion.class)) {
+        Completion comp = element.getAnnotation(Completion.class);
         for (String value : comp.values()) {
           if (value != null) {
             values.add(value);

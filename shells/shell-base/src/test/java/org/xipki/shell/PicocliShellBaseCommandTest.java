@@ -332,13 +332,16 @@ public class PicocliShellBaseCommandTest {
   public void testScriptTraceIsOnByDefault() throws Exception {
     Path dir = Files.createTempDirectory("xipki-source-trace-default-");
     Path script = dir.resolve("trace.script");
-    Files.writeString(script, "echo hello" + System.lineSeparator());
+    Files.writeString(script, String.join(System.lineSeparator(),
+        "set X 1",
+        "echo hello") + System.lineSeparator());
 
     TestShell shell = new TestShell(true);
     Assert.assertEquals(0, shell.executeScript(script.toString()));
+    // the echo command itself is not traced
     List<String> lines = shell.outputLines();
     Assert.assertEquals(lines.toString(), 2, lines.size());
-    Assert.assertTrue(lines.get(0), lines.get(0).contains("echo"));
+    Assert.assertTrue(lines.get(0), lines.get(0).contains("set"));
     Assert.assertEquals("hello", lines.get(1));
   }
 
@@ -357,36 +360,6 @@ public class PicocliShellBaseCommandTest {
     Assert.assertEquals(lines.toString(), 2, lines.size());
     Assert.assertTrue(lines.get(0), lines.get(0).contains("SCRIPT_TRACE"));
     Assert.assertEquals("hello", lines.get(1));
-  }
-
-  @Test
-  public void testMaskPasswordsInScriptTrace() {
-    Assert.assertEquals(
-        "csr-p12 --p12 a.p12 --password **** --subject \"C=DE,CN=x\" --out a.csr",
-        SourceCommand.maskPasswords(
-            "csr-p12 --p12 a.p12 --password CHANGEIT --subject \"C=DE,CN=x\" --out a.csr"));
-    Assert.assertEquals("x --signer-password=**** --challenge-password ****",
-        SourceCommand.maskPasswords("x --signer-password=1234 --challenge-password \"a b\""));
-    Assert.assertEquals("x --inpwd **** --outpwd **** --KEY-PASSWORD ****",
-        SourceCommand.maskPasswords("x --inpwd ${PWD1} --outpwd 'x y' --KEY-PASSWORD s"));
-    // the value of --password-file is a path, not a password
-    Assert.assertEquals("x --password-file pwd.txt --pwd ****",
-        SourceCommand.maskPasswords("x --password-file pwd.txt --pwd s"));
-  }
-
-  @Test
-  public void testScriptTraceMasksPasswords() throws Exception {
-    Path dir = Files.createTempDirectory("xipki-source-trace-mask-");
-    Path script = dir.resolve("trace-mask.script");
-    Files.writeString(script, "echo --password CHANGEIT" + System.lineSeparator());
-
-    TestShell shell = new TestShell(true);
-    Assert.assertEquals(0, shell.executeScript(script.toString()));
-    List<String> lines = shell.outputLines();
-    Assert.assertEquals(lines.toString(), 2, lines.size());
-    Assert.assertFalse(lines.get(0), lines.get(0).contains("CHANGEIT"));
-    Assert.assertTrue(lines.get(0), lines.get(0).contains("****"));
-    Assert.assertEquals("--password CHANGEIT", lines.get(1));
   }
 
   @Test
@@ -609,6 +582,43 @@ public class PicocliShellBaseCommandTest {
     @Override
     public void run() {
     }
+  }
+
+  @Test
+  public void testDate() {
+    TestShell shell = new TestShell();
+    Assert.assertEquals(0, shell.executeLine("date --utc"));
+    Assert.assertEquals(0, shell.executeLine("date -f yyyy"));
+    List<String> lines = shell.outputLines();
+    Assert.assertEquals(lines.toString(), 2, lines.size());
+    // e.g. 2026-12-02T08:31:05Z
+    Assert.assertTrue(lines.get(0),
+        lines.get(0).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"));
+    Assert.assertTrue(lines.get(1), lines.get(1).matches("\\d{4}"));
+  }
+
+  @Test
+  public void testDateCommandSubstitution() {
+    TestShell shell = new TestShell();
+    Assert.assertEquals(0, shell.executeLine("set CUR_TIME $(date -f 'yyyyMMdd-HHmmss')"));
+    Assert.assertEquals(0, shell.executeLine("echo ${CUR_TIME}"));
+    List<String> lines = shell.outputLines();
+    Assert.assertEquals(lines.toString(), 1, lines.size());
+    Assert.assertTrue(lines.get(0), lines.get(0).matches("\\d{8}-\\d{6}"));
+  }
+
+  @Test
+  public void testEchoCommandSubstitution() {
+    TestShell shell = new TestShell();
+    Assert.assertEquals(0, shell.executeLine("set X $(echo a b)"));
+    Assert.assertEquals(0, shell.executeLine("echo ${X}"));
+    Assert.assertEquals(List.of("a b"), shell.outputLines());
+  }
+
+  @Test
+  public void testDateInvalidFormat() {
+    TestShell shell = new TestShell();
+    Assert.assertNotEquals(0, shell.executeLine("date --format yyyy-{"));
   }
 
   private static class TestShell extends PicocliShell {

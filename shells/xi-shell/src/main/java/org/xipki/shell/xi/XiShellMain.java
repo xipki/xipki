@@ -20,6 +20,7 @@ public class XiShellMain {
 
   @Command(name = "xi", description = "Xi utility commands", subcommands = {
       XiCommands.Uppercase.class,
+      XiCommands.Cut.class,
       XiCommands.Lowercase.class,
       XiCommands.Confirm.class,
       XiCommands.CopyDir.class,

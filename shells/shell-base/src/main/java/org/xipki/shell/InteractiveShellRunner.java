@@ -23,7 +23,6 @@ import java.security.CodeSource;
 import java.time.Instant;
 import java.util.Enumeration;
 import java.util.Properties;
-import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -61,7 +60,7 @@ class InteractiveShellRunner {
     LineReader reader = LineReaderBuilder.builder()
         .terminal(terminal)
         .parser(shell.parser())
-        .history(new ShellHistorySupport.MaskingHistory())
+        .history(new MaskingHistory(shell.sensitiveMasker()))
         .highlighter(ShellCommandStyler.highlighter())
         .completer(new ShellCompleter(shell.commandLine().getCommandSpec()))
         .build();
@@ -258,121 +257,20 @@ class InteractiveShellRunner {
   }
 
   /**
-   * History helpers for masking sensitive shell input before it is persisted.
-   *
-   * @author Lijun Liao (xipki)
+   * History that masks the values of the options annotated with {@link Sensitive} before the
+   * line is stored.
    */
-  static final class ShellHistorySupport {
+  static final class MaskingHistory extends DefaultHistory {
 
-    private static final Set<String> MASKED_OPTIONS = Set.of("--password", "--pin");
+    private final SensitiveOptionMasker masker;
 
-    private ShellHistorySupport() {
+    MaskingHistory(SensitiveOptionMasker masker) {
+      this.masker = masker;
     }
 
-    static String maskSensitiveHistoryValues(String line) {
-      if (ShellUtil.isBlank(line)) {
-        return line;
-      }
-
-      char[] chars = line.toCharArray();
-      int i = 0;
-      while (i < chars.length) {
-        i = skipWhitespace(chars, i);
-        if (i >= chars.length) {
-          break;
-        }
-
-        int tokenEnd = findTokenEnd(chars, i);
-        String token = new String(chars, i, tokenEnd - i);
-
-        int eqIndex = token.indexOf('=');
-        if (eqIndex > 0) {
-          String option = token.substring(0, eqIndex);
-          if (MASKED_OPTIONS.contains(option)) {
-            String valueToken = token.substring(eqIndex + 1);
-            if (!isVariableReference(valueToken)) {
-              maskRange(chars, i + eqIndex + 1, tokenEnd);
-            }
-          }
-        } else if (MASKED_OPTIONS.contains(token)) {
-          int valueStart = skipWhitespace(chars, tokenEnd);
-          if (valueStart < chars.length) {
-            int valueEnd = findTokenEnd(chars, valueStart);
-            String valueToken = new String(chars, valueStart, valueEnd - valueStart);
-            if (!isVariableReference(valueToken)) {
-              maskRange(chars, valueStart, valueEnd);
-            }
-            tokenEnd = valueEnd;
-          }
-        }
-
-        i = tokenEnd;
-      }
-
-      return new String(chars);
-    }
-
-    private static int skipWhitespace(char[] chars, int start) {
-      int i = start;
-      while (i < chars.length && Character.isWhitespace(chars[i])) {
-        i++;
-      }
-      return i;
-    }
-
-    private static int findTokenEnd(char[] chars, int start) {
-      int i = start;
-      boolean inSingle = false;
-      boolean inDouble = false;
-      while (i < chars.length) {
-        char ch = chars[i];
-        if (ch == '\'' && !inDouble) {
-          inSingle = !inSingle;
-        } else if (ch == '"' && !inSingle) {
-          inDouble = !inDouble;
-        } else if (Character.isWhitespace(ch) && !inSingle && !inDouble) {
-          break;
-        }
-        i++;
-      }
-      return i;
-    }
-
-    private static boolean isVariableReference(String token) {
-      String value = token == null ? "" : token.trim();
-      if (ShellVariableSupport.isSimpleQuotedLiteral(value)) {
-        value = value.substring(1, value.length() - 1);
-      }
-      return value.startsWith("$");
-    }
-
-    private static void maskRange(char[] chars, int start, int end) {
-      if (start >= end) {
-        return;
-      }
-
-      if (end - start >= 2) {
-        char first = chars[start];
-        char last = chars[end - 1];
-        if ((first == '"' || first == '\'') && first == last) {
-          for (int i = start + 1; i < end - 1; i++) {
-            chars[i] = '*';
-          }
-          return;
-        }
-      }
-
-      for (int i = start; i < end; i++) {
-        chars[i] = '*';
-      }
-    }
-
-    static class MaskingHistory extends DefaultHistory {
-
-      @Override
-      public void add(Instant time, String line) {
-        super.add(time, maskSensitiveHistoryValues(line));
-      }
+    @Override
+    public void add(Instant time, String line) {
+      super.add(time, masker.maskForHistory(line));
     }
 
   }

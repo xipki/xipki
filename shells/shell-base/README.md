@@ -115,6 +115,7 @@ Hello, bob!
 | `sleep <seconds>` | Sleep for the given number of seconds |
 | `clear` | Clear the screen |
 | `java-version [--full]` | Print the Java version |
+| `date [--utc] [--format <pattern>]` | Print the current date and time |
 | `exception <message>` | Throw an exception with the given message |
 | `return` | Stop executing the current script |
 | `exit`, `quit` | Exit the shell |
@@ -163,8 +164,8 @@ hello --name ${NAME} \
   `lt`, `le`. Combine alternatives with `or` or `|`.
 - **Command substitution**: `$(command)` is replaced with the command's output.
 - **Line continuation**: a trailing `\` joins the next line.
-- **Tracing**: each command is printed before it runs. `set SCRIPT_TRACE false` turns this
-  off, `set SCRIPT_TRACE true` on again.
+- **Tracing**: each command, except `echo`, is printed before it runs.
+  `set SCRIPT_TRACE false` turns this off, `set SCRIPT_TRACE true` on again.
 - Commands that are not shell commands are run as external processes, with the script's
   directory as the working directory.
 - A script that sources itself, directly or indirectly, is rejected.

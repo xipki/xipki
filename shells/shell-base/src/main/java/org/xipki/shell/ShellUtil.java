@@ -4,9 +4,13 @@
 package org.xipki.shell;
 
 import org.slf4j.Logger;
+import picocli.CommandLine.Model.ArgSpec;
+import picocli.CommandLine.Model.IGetter;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -18,6 +22,32 @@ import java.nio.file.Paths;
 public class ShellUtil {
 
   private static final String SHELL_HOME = "org.xipki.shell.home";
+
+  /**
+   * Returns the field or method that declares a Picocli option or parameter, to read its
+   * annotations.
+   *
+   * @param argSpec the option or parameter
+   * @return the annotated field or method, or null if not known
+   */
+  static AnnotatedElement annotatedElement(ArgSpec argSpec) {
+    Object userObject = argSpec.userObject();
+    if (userObject instanceof AnnotatedElement) {
+      return (AnnotatedElement) userObject;
+    }
+
+    IGetter getter = argSpec.getter();
+    if (getter != null) {
+      try {
+        Field fGetter = getter.getClass().getDeclaredField("field");
+        fGetter.setAccessible(true);
+        return (Field) fGetter.get(getter);
+      } catch (Exception ex) {
+        // ignore inaccessible getter field metadata
+      }
+    }
+    return null;
+  }
 
   /**
    * Resolves a required path under the configured shell home.

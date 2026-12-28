@@ -14,8 +14,8 @@ import org.xipki.shell.ShellBaseCommand;
 import org.xipki.shell.ShellUtil;
 import org.xipki.shell.completer.DirPathCompleter;
 import org.xipki.shell.completer.FilePathCompleter;
-import org.xipki.util.http.Curl.CurlResult;
 import org.xipki.util.http.Curl;
+import org.xipki.util.http.Curl.CurlResult;
 import org.xipki.util.http.DefaultCurl;
 import org.xipki.util.http.HttpStatusCode;
 import picocli.CommandLine.Command;
@@ -49,6 +49,7 @@ import java.util.ListIterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.StringTokenizer;
+import java.util.regex.Pattern;
 
 /**
  * The utility shell.
@@ -86,6 +87,78 @@ class XiCommands {
     @Override
     public void run() {
       println(text.toLowerCase(Locale.ROOT));
+    }
+  }
+
+  /**
+   * Selects fields of a text, like the Unix cut -d DELIM -f LIST. The shell has no pipes, so
+   * the text is given as parameter: {@code cut -d : -f 1 a:b:c} prints {@code a}.
+   */
+  @Command(name = "cut", description = "print selected fields of a text",
+      mixinStandardHelpOptions = true)
+  static class Cut extends ShellBaseCommand {
+
+    @Option(names = {"--delimiter", "-d"}, description = "field delimiter, default TAB")
+    private String delimiter = "\t";
+
+    @Option(names = {"--fields", "-f"}, required = true,
+        description = "fields (counted from 1): N, N-M, N- or -M, separated by comma")
+    private String fields;
+
+    @Parameters(index = "0", description = "text")
+    private String text;
+
+    @Override
+    public void run() {
+      String delim = "\\t".equals(delimiter) ? "\t" : delimiter;
+      if (delim.length() != 1) {
+        throw new IllegalArgumentException("the delimiter must be a single character");
+      }
+
+      // as in cut: a text without the delimiter is printed unchanged
+      if (text.indexOf(delim.charAt(0)) == -1) {
+        println(text);
+        return;
+      }
+
+      String[] parts = text.split(Pattern.quote(delim), -1);
+      boolean[] selected = new boolean[parts.length];
+      for (String range : fields.split(",")) {
+        range = range.trim();
+        int idx = range.indexOf('-');
+        int from;
+        int to;
+        try {
+          if (idx == -1) {
+            from = to = Integer.parseInt(range);
+          } else {
+            from = idx == 0 ? 1 : Integer.parseInt(range.substring(0, idx));
+            to = idx == range.length() - 1 ? parts.length
+                : Integer.parseInt(range.substring(idx + 1));
+          }
+        } catch (NumberFormatException ex) {
+          throw new IllegalArgumentException("invalid fields " + fields);
+        }
+
+        if (from < 1 || to < from) {
+          throw new IllegalArgumentException("invalid fields " + fields);
+        }
+
+        for (int i = from; i <= Math.min(to, parts.length); i++) {
+          selected[i - 1] = true;
+        }
+      }
+
+      StringBuilder sb = new StringBuilder();
+      for (int i = 0; i < parts.length; i++) {
+        if (selected[i]) {
+          if (sb.length() > 0) {
+            sb.append(delim);
+          }
+          sb.append(parts[i]);
+        }
+      }
+      println(sb.toString());
     }
   }
 

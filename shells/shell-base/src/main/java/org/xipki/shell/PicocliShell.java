@@ -20,6 +20,11 @@ import picocli.CommandLine.Parameters;
 import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.nio.file.Paths;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -45,6 +50,11 @@ public class PicocliShell {
 
   private final PrintWriter out;
 
+  /**
+   * The writer that captures the output of a command substitution $(...), or null.
+   */
+  private PrintWriter captureOut;
+
   private final DefaultParser parser = new DefaultParser().escapeChars(new char[0]);
 
   private final CommandLine commandLine;
@@ -56,6 +66,8 @@ public class PicocliShell {
   private final InteractiveShellRunner interactiveRunner;
 
   private final SourceCommand sourceAction;
+
+  private final SensitiveOptionMasker sensitiveMasker;
 
   private final ShellScriptContext interactiveContext =
       new ShellScriptContext(List.of(), Paths.get("."));
@@ -73,6 +85,7 @@ public class PicocliShell {
     this.prompt = prompt;
     this.out = out;
     this.commandLine = new CommandLine(rootCommand);
+    this.sensitiveMasker = new SensitiveOptionMasker(commandLine.getCommandSpec());
     this.helpSupport = new ShellHelpSupport(this);
     this.commandExecutor = new ShellCommandExecutor(this);
     this.interactiveRunner = new InteractiveShellRunner(this);
@@ -89,6 +102,7 @@ public class PicocliShell {
     this.commandLine.addSubcommand("sleep", new SleepCommand(this));
     this.commandLine.addSubcommand("clear", new ClearCommand(this));
     this.commandLine.addSubcommand("java-version", new JavaVersionCommand());
+    this.commandLine.addSubcommand("date", new DateCommand(this));
     this.commandLine.addSubcommand("return", new ReturnCommand(this));
     this.commandLine.addSubcommand("continue", new ContinueCommand(this));
     this.commandLine.addSubcommand("exit", new ExitCommand(this));
@@ -136,12 +150,40 @@ public class PicocliShell {
   }
 
   /**
+   * Returns the masker of the {@link Sensitive} option values.
+   *
+   * @return the masker
+   */
+  SensitiveOptionMasker sensitiveMasker() {
+    return sensitiveMasker;
+  }
+
+  /**
    * Returns the shell output writer.
    *
    * @return output writer
    */
   public PrintWriter out() {
     return out;
+  }
+
+  /**
+   * Returns the writer the built-in commands print to: the writer of the running command
+   * substitution $(...), if any, otherwise the shell output writer.
+   */
+  PrintWriter commandOut() {
+    return captureOut != null ? captureOut : out;
+  }
+
+  /**
+   * Sets the writer of a command substitution $(...).
+   *
+   * @return the previous one, to be restored afterwards
+   */
+  PrintWriter setCaptureOut(PrintWriter captureOut) {
+    PrintWriter previous = this.captureOut;
+    this.captureOut = captureOut;
+    return previous;
   }
 
   String prompt() {
@@ -227,7 +269,7 @@ public class PicocliShell {
     }
 
     try {
-      LOG.debug("interactive command: {}", SourceCommand.maskPasswords(trimmed));
+      LOG.debug("interactive command: {}", sensitiveMasker.maskForDisplay(trimmed));
       String expandedLine = expandText(trimmed, interactiveContext);
       ParsedLine parsedLine = parser.parse(protectEscapedDollarForParser(expandedLine), 0);
       String[] args = parsedLine.words().toArray(String[]::new);
@@ -239,7 +281,7 @@ public class PicocliShell {
     } catch (Exception | LinkageError ex) {
       // LinkageError, e.g. NoClassDefFoundError of a missing optional jar, is not handled by
       // picocli. It must not terminate the shell. Other errors are not caught.
-      LOG.error("command failed: {}", SourceCommand.maskPasswords(trimmed), ex);
+      LOG.error("command failed: {}", sensitiveMasker.maskForDisplay(trimmed), ex);
       ex.printStackTrace(out);
       out.flush();
       return 1;
@@ -247,7 +289,7 @@ public class PicocliShell {
   }
 
   private int handleParameterException(ParameterException ex, String[] args) {
-    LOG.error("command failed: {}", SourceCommand.maskPasswords(String.join(" ", args)), ex);
+    LOG.error("command failed: {}", sensitiveMasker.maskForDisplay(args), ex);
     ex.printStackTrace(ex.getCommandLine().getErr());
     ex.getCommandLine().getErr().flush();
     return ex.getCommandLine().getCommandSpec().exitCodeOnInvalidInput();
@@ -481,8 +523,9 @@ public class PicocliShell {
 
     @Override
     public void run() {
-      shell.out.println(ShellCommandExecutor.joinCommandArgs(words, 0));
-      shell.out.flush();
+      PrintWriter out = shell.commandOut();
+      out.println(ShellCommandExecutor.joinCommandArgs(words, 0));
+      out.flush();
     }
   }
 
@@ -503,8 +546,9 @@ public class PicocliShell {
     public void run() {
       long millis = (long) (seconds * 1000L);
       try {
-        shell.out.println("Sleep for " + seconds + (seconds > 1 ? " seconds" : " second"));
-        shell.out.flush();
+        PrintWriter out = shell.commandOut();
+        out.println("Sleep for " + seconds + (seconds > 1 ? " seconds" : " second"));
+        out.flush();
         Thread.sleep(millis);
       } catch (InterruptedException ex) {
         Thread.currentThread().interrupt();
@@ -538,6 +582,46 @@ public class PicocliShell {
     @Override
     public void run() {
       shell.clearScreen();
+    }
+  }
+
+  @Command(name = "date", description = "Print the current date and time",
+      mixinStandardHelpOptions = true)
+  static class DateCommand implements Runnable {
+
+    private final PicocliShell shell;
+
+    @Option(names = {"--utc", "-u"}, description = "print the time in UTC")
+    private boolean utc;
+
+    @Option(names = {"--format", "-f"},
+        description = "output pattern of java.time.format.DateTimeFormatter, "
+            + "e.g. 'yyyy-MM-dd HH:mm:ss'. Default: ISO-8601 with offset")
+    private String format;
+
+    DateCommand(PicocliShell shell) {
+      this.shell = shell;
+    }
+
+    @Override
+    public void run() {
+      ZonedDateTime now = ZonedDateTime.now(utc ? ZoneOffset.UTC : ZoneId.systemDefault());
+      DateTimeFormatter formatter;
+      if (format == null) {
+        // e.g. 2026-12-02T09:31:05+01:00
+        formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+        now = now.truncatedTo(ChronoUnit.SECONDS);
+      } else {
+        try {
+          formatter = DateTimeFormatter.ofPattern(format);
+        } catch (IllegalArgumentException ex) {
+          throw new IllegalArgumentException("invalid format '" + format + "': "
+              + ex.getMessage(), ex);
+        }
+      }
+      PrintWriter out = shell.commandOut();
+      out.println(now.format(formatter));
+      out.flush();
     }
   }
 
