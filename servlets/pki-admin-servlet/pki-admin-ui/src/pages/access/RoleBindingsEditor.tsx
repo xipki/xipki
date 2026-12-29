@@ -8,7 +8,6 @@ import api from '../../api/client'
 import type { Binding } from '../../access-policy'
 import type { Role } from './Roles'
 import { useI18n } from '../../i18n'
-import { useReauthentication } from '../../components/Reauthentication'
 import PermissionSummary from './PermissionSummary'
 import type { Permission } from './roles-model'
 
@@ -24,7 +23,6 @@ export default function RoleBindingsEditor({
   onSaved: () => void
 }) {
   const { t } = useI18n()
-  const { authorize, dialog } = useReauthentication()
   const [roles, setRoles] = useState<Role[]>([])
   const [catalog, setCatalog] = useState<Permission[]>([])
   const [activeGrant, setActiveGrant] = useState<string | undefined>('0')
@@ -79,29 +77,29 @@ export default function RoleBindingsEditor({
           cas.some((ca) => ca.name === binding.caName && ca.fingerprint === binding.caFingerprint)),
     ) &&
     (!hasAll || allConfirmed)
-  const save = () => {
+  const save = async () => {
     if (!valid || saving) return
-    authorize(t('Save role grants for {name}', { name: target.username }), async () => {
-      setSaving(true)
-      try {
-        await api.put(`/api/users/${target.id}/role-bindings`, {
-          bindings: bindings.map((binding) => ({
-            role: binding.role,
-            scope: binding.scope,
-            ...(binding.scope === 'NAMED_CA'
-              ? { caName: binding.caName, caFingerprint: binding.caFingerprint }
-              : {}),
-            allProfiles: binding.allProfiles === true,
-            profiles: binding.profiles,
-          })),
-        })
-        message.success(t('Role grants saved. Existing sessions have been revoked.'))
-        onSaved()
-        onClose()
-      } finally {
-        setSaving(false)
-      }
-    })
+    setSaving(true)
+    try {
+      await api.put(`/api/users/${target.id}/role-bindings`, {
+        bindings: bindings.map((binding) => ({
+          role: binding.role,
+          scope: binding.scope,
+          ...(binding.scope === 'NAMED_CA'
+            ? { caName: binding.caName, caFingerprint: binding.caFingerprint }
+            : {}),
+          allProfiles: binding.allProfiles === true,
+          profiles: binding.profiles,
+        })),
+      })
+      message.success(t('Role grants saved. Existing sessions have been revoked.'))
+      onSaved()
+      onClose()
+    } catch {
+      /* Reported by the API client. */
+    } finally {
+      setSaving(false)
+    }
   }
   return (
     <>
@@ -377,7 +375,6 @@ export default function RoleBindingsEditor({
           </Typography.Paragraph>
         </Space>
       </Modal>
-      {dialog}
     </>
   )
 }

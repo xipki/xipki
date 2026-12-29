@@ -22,7 +22,9 @@ import org.xipki.mgmt.web.dto.ApiResponse;
 import org.xipki.mgmt.web.dto.CertDto;
 import org.xipki.mgmt.web.dto.CertRequests.CertListQuery;
 import org.xipki.mgmt.web.dto.CertRequests.EnrollmentTarget;
+import org.xipki.mgmt.web.dto.CertRequests.Inspection;
 import org.xipki.mgmt.web.dto.CertRequests.RequestedValidity;
+import org.xipki.mgmt.web.dto.CertificateSummary;
 import org.xipki.mgmt.web.dto.KeyCertDownloadRequest;
 import org.xipki.mgmt.web.security.AccessControl;
 import org.xipki.mgmt.web.security.AccessControl.CaIdentity;
@@ -36,6 +38,7 @@ import org.xipki.pkix.cert.KeyCertBytesPair;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -65,6 +68,20 @@ public class CertController {
     this.service = service;
     this.access = access;
     this.ownership = ownership;
+  }
+
+  public ApiResponse<CertificateSummary> inspectCertificate(Inspection request) {
+    String base64 = request.certificate();
+    if (base64 == null || base64.length() > 128 * 1024 || base64.isBlank()) {
+      throw new IllegalArgumentException("A certificate of at most 96 KiB is required");
+    }
+    try {
+      byte[] encoded = Base64.decode(base64, Base64.DecodeOption.BASE64_ONLY);
+      CertVariant cert = CertificateMaterial.parseCertificate(encoded);
+      return ApiResponse.ok(new CertificateSummary(cert));
+    } catch (CertificateException | IllegalArgumentException ex) {
+      throw new IllegalArgumentException("Invalid X.509 or C509 certificate", ex);
+    }
   }
 
   public ApiResponse<List<CertDto>> listCerts(HttpServletResponse response, CertListQuery query)

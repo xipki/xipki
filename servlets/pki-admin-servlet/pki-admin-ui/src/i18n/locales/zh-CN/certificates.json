@@ -86,5 +86,15 @@
   "Use UTC ending in Z": "请使用以 Z 结尾的 UTC 时间",
   "Validity period": "有效期状态",
   "Validity in results": "当前结果的有效期",
-  "Within validity period": "有效期内"
+  "Within validity period": "有效期内",
+  "Valid From (ISO UTC)": "有效期开始时间（ISO UTC）",
+  "Valid To": "有效期结束时间",
+  "Valid To (ISO UTC)": "有效期结束时间（ISO UTC）",
+  "Paste PEM": "粘贴 PEM",
+  "Select file": "选择文件",
+  "Click or drag a CSR file here": "点击选择或拖入 CSR 文件",
+  "PEM, DER or CBOR, up to 2 MiB": "支持 PEM、DER 或 CBOR 格式，最大 2 MiB",
+  "Paste a CSR or select a file": "请粘贴 CSR 或选择文件",
+  "Single CSR required": "请仅提供一份 PEM、DER 或 CBOR 格式的 CSR，请勿包含私钥或证书。",
+  "Unable to read the CSR file": "无法读取 CSR 文件"
 }

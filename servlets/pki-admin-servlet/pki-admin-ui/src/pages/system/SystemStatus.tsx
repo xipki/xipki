@@ -32,7 +32,6 @@ import { systemApi } from '../../api/system'
 import { caApi } from '../../api/ca'
 import { operationalCaNames } from '../../ca-availability'
 import { saveDownload } from '../../api/cert'
-import { useReauthentication } from '../../components/Reauthentication'
 import { useCan } from '../../auth'
 import { publisherApi } from '../../api/entities'
 import { errorMessage } from '../../types/api'
@@ -40,7 +39,6 @@ import { errorMessage } from '../../types/api'
 const SystemStatus: React.FC = () => {
   const { t } = useI18n()
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [modal, modalContext] = Modal.useModal()
   const [status, setStatus] = useState<string>('')
   const [supportedTypes, setSupportedTypes] = useState<Record<string, string[]> | null>(null)
@@ -180,7 +178,6 @@ const SystemStatus: React.FC = () => {
   return (
     <div>
       {modalContext}
-      {dialog}
       <Typography.Title level={4}>{t('System Management')}</Typography.Title>
 
       <Tabs
@@ -279,9 +276,7 @@ const SystemStatus: React.FC = () => {
                     {can('SYSTEM_RESTART') && (
                       <Popconfirm
                         title={t('Restart the entire CA system?')}
-                        onConfirm={() =>
-                          authorize(t('Restart the entire CA system?'), handleRestart)
-                        }
+                        onConfirm={handleRestart}
                       >
                         <Button icon={<PoweroffOutlined />} danger loading={loading}>
                           {t('Restart System')}
@@ -289,17 +284,12 @@ const SystemStatus: React.FC = () => {
                       </Popconfirm>
                     )}
                     {can('SYSTEM_UNLOCK') && (
-                      <Button
-                        icon={<UnlockOutlined />}
-                        onClick={() => authorize(t('Unlock'), handleUnlock)}
-                      >
-                        {t('Unlock')}
-                      </Button>
+                      <Popconfirm title={t('Unlock')} onConfirm={handleUnlock}>
+                        <Button icon={<UnlockOutlined />}>{t('Unlock')}</Button>
+                      </Popconfirm>
                     )}
                     {can('SYSTEM_NOTIFY_CHANGE') && (
-                      <Button onClick={() => authorize(t('Notify Change'), handleNotify)}>
-                        {t('Notify Change')}
-                      </Button>
+                      <Button onClick={handleNotify}>{t('Notify Change')}</Button>
                     )}
                   </Space>
                 </Card>
@@ -342,9 +332,7 @@ const SystemStatus: React.FC = () => {
                       <Popconfirm
                         title={t('Download sensitive CA backup?')}
                         description={t('The ZIP may contain CA private keys and passwords.')}
-                        onConfirm={() =>
-                          authorize(t('Download sensitive CA backup?'), handleExport)
-                        }
+                        onConfirm={handleExport}
                       >
                         <Button icon={<DownloadOutlined />} type="primary" loading={transferring}>
                           {t('Export as ZIP')}
@@ -357,8 +345,10 @@ const SystemStatus: React.FC = () => {
                       <Typography.Title level={5}>{t('Import Configuration')}</Typography.Title>
                       <Upload
                         beforeUpload={(file) => {
-                          authorize(t('Import Configuration'), async () => {
-                            await handleImport(file)
+                          modal.confirm({
+                            title: t('Import Configuration'),
+                            content: file.name,
+                            onOk: () => handleImport(file),
                           })
                           return false
                         }}

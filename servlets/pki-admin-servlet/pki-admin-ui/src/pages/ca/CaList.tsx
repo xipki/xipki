@@ -31,7 +31,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { caApi } from '../../api/ca'
 import { useCan } from '../../auth'
 import CaCreate from './CaCreate'
-import { useReauthentication } from '../../components/Reauthentication'
 import './CaList.css'
 import type { CaSummary, DeleteImpact } from '../../types/api'
 
@@ -46,7 +45,6 @@ const CaList: React.FC = () => {
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<{ name: string; impact: DeleteImpact }>()
   const [confirmation, setConfirmation] = useState('')
-  const { authorize, dialog } = useReauthentication()
   const caByName = new Map(data.map((ca) => [ca.name, ca]))
 
   const fetchData = () => {
@@ -60,7 +58,7 @@ const CaList: React.FC = () => {
       .list()
       .then((res) => setData(res.data.data || []))
       .catch(() => {
-        /* API client reports failures and requests reauthentication. */
+        /* Reported by the API client. */
       })
       .finally(() => setLoading(false))
   }
@@ -293,12 +291,7 @@ const CaList: React.FC = () => {
         }}
         okText={t('Delete')}
         okButtonProps={{ danger: true, disabled: confirmation !== deleting?.name }}
-        onOk={() =>
-          deleting &&
-          authorize(t('Delete CA {name}', { name: deleting.name }), () =>
-            handleDelete(deleting.name),
-          )
-        }
+        onOk={() => deleting && handleDelete(deleting.name)}
       >
         <Alert
           type="warning"
@@ -345,7 +338,6 @@ const CaList: React.FC = () => {
           onChange={(event) => setConfirmation(event.target.value)}
         />
       </Modal>
-      {dialog}
     </div>
   )
 }

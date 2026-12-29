@@ -151,6 +151,8 @@ public final class ManagementApiPolicy {
             + "GET /api/system/supported-types SIGNER_READ,SIGNER_CREATE,SIGNER_UPDATE,"
             + "PROFILE_READ,PROFILE_CREATE,PROFILE_UPDATE,PUBLISHER_READ,PUBLISHER_CREATE,"
             + "PUBLISHER_UPDATE\n"
+            + "POST /api/configuration/certificate REQUESTOR_READ,REQUESTOR_CREATE,"
+            + "REQUESTOR_UPDATE,SIGNER_READ,SIGNER_CREATE,SIGNER_UPDATE\n"
             + "GET /api/ca CA_READ\n"
             + "GET /api/ca-enrollments CA_IMPORT,CA_ISSUE_SUBCA\n"
             + "GET /api/ca-enrollments/options CA_IMPORT,CA_ISSUE_SUBCA\n"
@@ -270,12 +272,6 @@ public final class ManagementApiPolicy {
                                 && b.definition().permissions().contains(code));
       }
       if (grant) {
-        // Mixed/field-sensitive routes authorize each actual branch at the business boundary.
-        if (rule.anyPermission().size() == 1
-            && PermissionCatalog.get(code).recentAuthRequired()
-            && (!request.getMethod().equals("GET") || code.equals("CONFIG_EXPORT"))) {
-          RecentAuthentication.require();
-        }
         return true;
       }
     }

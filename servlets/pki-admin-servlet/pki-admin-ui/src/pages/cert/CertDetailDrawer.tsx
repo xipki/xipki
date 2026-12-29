@@ -25,7 +25,6 @@ import { useI18n } from '../../i18n'
 import { binaryEncoding, useCertFormat } from '../../cert-format'
 import { certApi } from '../../api/cert'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import { certificateValidity } from './certificate-validity'
 import {
   revocationDisplay,
@@ -65,7 +64,6 @@ const CertDetailDrawer: React.FC<Props> = ({ target, onClose, onChanged }) => {
   const { t } = useI18n()
   const encoding = binaryEncoding(useCertFormat())
   const can = useCan()
-  const { authorize, dialog } = useReauthentication(`${target.ca}/${target.serial}`)
   const [detail, setDetail] = useState<CertificateDetail>()
   const [loading, setLoading] = useState(true)
   const [working, setWorking] = useState(false)
@@ -348,7 +346,7 @@ const CertDetailDrawer: React.FC<Props> = ({ target, onClose, onChanged }) => {
             .validateFields()
             .then(() => {
               setDeleteOpen(false)
-              authorize(t('Delete Certificate'), () => mutate('delete'))
+              mutate('delete')
             })
             .catch(() => {})
         }}
@@ -377,7 +375,6 @@ const CertDetailDrawer: React.FC<Props> = ({ target, onClose, onChanged }) => {
           </Form.Item>
         </Form>
       </Modal>
-      {dialog}
     </>
   )
 }

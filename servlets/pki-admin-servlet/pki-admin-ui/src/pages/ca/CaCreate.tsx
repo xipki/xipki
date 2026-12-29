@@ -23,7 +23,6 @@ import { caApi } from '../../api/ca'
 import CaConfigFields, { configValues, configuration } from './CaConfigFields'
 import CaKeyFields, { readMaterial } from './CaKeyFields'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import CaEnrollmentPage from './CaEnrollmentPage'
 import {
   errorMessage,
@@ -57,7 +56,6 @@ export default function CaCreate({
   const { t } = useI18n()
   const encoding = binaryEncoding(useCertFormat())
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [form] = Form.useForm()
   const [kind, setKind] = useState(
     can('CA_CREATE_ROOT') ? 'root' : can('CA_IMPORT') ? 'import' : 'intermediate',
@@ -130,12 +128,7 @@ export default function CaCreate({
         cancelButtonProps={{ disabled: busy }}
         closable={!busy}
         maskClosable={false}
-        onOk={() => {
-          void form
-            .validateFields()
-            .then(() => authorize(t('Add CA'), submit))
-            .catch(() => {})
-        }}
+        onOk={submit}
         onCancel={() => {
           form.resetFields()
           onClose()
@@ -289,15 +282,13 @@ export default function CaCreate({
                   onClick={() =>
                     void form
                       .validateFields(['certificate'])
-                      .then(() =>
-                        authorize(t('Preview certificate'), async () => {
-                          const r = await caApi.preflight({
-                            certificate: form.getFieldValue('certificate'),
-                            certificateChain: form.getFieldValue('certificateChain'),
-                          })
-                          setPreview(r.data.data)
-                        }),
-                      )
+                      .then(async () => {
+                        const r = await caApi.preflight({
+                          certificate: form.getFieldValue('certificate'),
+                          certificateChain: form.getFieldValue('certificateChain'),
+                        })
+                        setPreview(r.data.data)
+                      })
                       .catch(() => {})
                   }
                 >
@@ -336,7 +327,6 @@ export default function CaCreate({
           </Form>
         </div>
       </Modal>
-      {dialog}
     </>
   )
 }

@@ -12,6 +12,7 @@ import org.xipki.mgmt.web.dto.RoleRequests;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -134,10 +135,14 @@ class IdentitySecurityTest {
   }
 
   @Test
-  void recentAuthenticationAndIdleExpiryRejectFutureAndStaleTimes() {
-    assertTrue(SessionManager.recent(1000L, 1001L));
-    assertFalse(SessionManager.recent(1002L, 1001L));
-    assertFalse(SessionManager.recent(1L, 300002L));
+  void onlyPasswordResetRequiresASecondPasswordCheck() {
+    assertEquals(List.of("USER_PASSWORD_RESET"), PermissionCatalog.entries().stream()
+        .filter(PermissionCatalog.Permission::recentAuthRequired)
+        .map(PermissionCatalog.Permission::code).collect(Collectors.toList()));
+  }
+
+  @Test
+  void idleExpiryHonorsTheTimeoutBoundary() {
     assertTrue(SessionManager.expired(1000, 1801000));
     assertFalse(SessionManager.expired(1000, 1800999));
   }

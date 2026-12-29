@@ -22,7 +22,6 @@ import {
 import api, { authenticationRequiredEvent } from '../../api/client'
 import { AuthContext } from '../../auth'
 import { useI18n } from '../../i18n'
-import { useReauthentication } from '../../components/Reauthentication'
 import { togglePermission, type Permission, type Role } from './roles-model'
 import PermissionExplorer from './PermissionExplorer'
 
@@ -43,7 +42,6 @@ export default function RoleEditor({
   const me = useContext(AuthContext)
   const editing = !!role && !copy
   const [form] = Form.useForm()
-  const { authorize, dialog } = useReauthentication()
   const [scope, setScope] = useState<'CA' | 'PLATFORM'>(role?.scope || 'CA')
   const [selected, setSelected] = useState<string[]>(role?.permissions || [])
   const [enabled, setEnabled] = useState(editing ? role!.enabled : true)
@@ -77,30 +75,30 @@ export default function RoleEditor({
       setTab('basic')
       return
     }
-    authorize(t(editing ? 'Save role changes' : 'Create role'), async () => {
-      setSaving(true)
-      try {
-        const body = {
-          displayName: values.displayName,
-          description: values.description || '',
-          permissions: selected,
-          confirmed,
-        }
-        if (editing)
-          await api.put(`/api/roles/${role!.name}`, { ...body, revision: role!.revision, enabled })
-        else await api.post('/api/roles', { ...body, name: values.name, scope })
-        message.success(t('Role saved. Permission changes revoke affected sessions.'))
-        onSaved()
-        if (
-          editing &&
-          (added.length || removed.length || stateChanged) &&
-          me?.bindings?.some((binding) => binding.role === role!.name)
-        )
-          window.dispatchEvent(new Event(authenticationRequiredEvent))
-      } finally {
-        setSaving(false)
+    setSaving(true)
+    try {
+      const body = {
+        displayName: values.displayName,
+        description: values.description || '',
+        permissions: selected,
+        confirmed,
       }
-    })
+      if (editing)
+        await api.put(`/api/roles/${role!.name}`, { ...body, revision: role!.revision, enabled })
+      else await api.post('/api/roles', { ...body, name: values.name, scope })
+      message.success(t('Role saved. Permission changes revoke affected sessions.'))
+      onSaved()
+      if (
+        editing &&
+        (added.length || removed.length || stateChanged) &&
+        me?.bindings?.some((binding) => binding.role === role!.name)
+      )
+        window.dispatchEvent(new Event(authenticationRequiredEvent))
+    } catch {
+      /* Reported by the API client. */
+    } finally {
+      setSaving(false)
+    }
   }
   return (
     <>
@@ -359,7 +357,6 @@ export default function RoleEditor({
           ]}
         />
       </Modal>
-      {dialog}
     </>
   )
 }

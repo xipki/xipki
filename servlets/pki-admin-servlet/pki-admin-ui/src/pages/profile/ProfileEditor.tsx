@@ -5,11 +5,13 @@
 import { useI18n } from '../../i18n'
 import React, { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Card, Button, Input, Form, Select, Spin, message, Typography, Space } from 'antd'
+import { Card, Button, Form, Spin, message, Typography, Space } from 'antd'
+import ConfigurationEditor from '../../components/configuration/ConfigurationEditor'
+import ProfileTypeSelect from '../../components/configuration/ProfileTypeSelect'
+import { configurationRule } from '../../components/configuration/form-rule'
 import { ArrowLeftOutlined, SaveOutlined } from '@ant-design/icons'
 import { profileApi } from '../../api/entities'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import ProfileConfLoader from './ProfileConfLoader'
 import { errorMessage, type EntityRecord, type FormValues } from '../../types/api'
 
@@ -17,7 +19,6 @@ const ProfileEditor: React.FC = () => {
   const { t } = useI18n()
   const can = useCan()
   const { name } = useParams<{ name: string }>()
-  const { authorize, dialog } = useReauthentication(name)
   const identity = useRef({ name, revision: 0 })
   if (identity.current.name !== name)
     identity.current = { name, revision: identity.current.revision + 1 }
@@ -30,13 +31,19 @@ const ProfileEditor: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [form] = Form.useForm()
+  const [availability, setAvailability] = useState<{ type?: string; available: boolean }>({
+    available: false,
+  })
   const navigate = useNavigate()
+  const selectedType = Form.useWatch('type', form)
+  const typeAvailable = availability.type === selectedType && availability.available
 
   useEffect(() => {
     alive.current = true
     let active = true
     setLoadedName(name)
     setData(null)
+    setAvailability({ available: false })
     setLoading(true)
     setSaving(false)
     form.resetFields()
@@ -64,14 +71,18 @@ const ProfileEditor: React.FC = () => {
   }, [name])
 
   const handleSave = async (values: FormValues) => {
-    if (!name || !currentRoute() || loadedName !== name || loading || !data) return
+    if (!typeAvailable || !name || !currentRoute() || loadedName !== name || loading || !data)
+      return
     setSaving(true)
     try {
       await profileApi.update(name, {
         type: typeof values.type === 'string' ? values.type : undefined,
         conf: typeof values.conf === 'string' ? values.conf : undefined,
       })
-      if (currentRoute()) message.success(t('Profile updated'))
+      if (currentRoute()) {
+        message.success(t('Profile updated'))
+        setData({ ...data, conf: typeof values.conf === 'string' ? values.conf : data.conf })
+      }
     } catch (e: unknown) {
       if (currentRoute()) message.error(errorMessage(e, t('Update failed')))
     } finally {
@@ -98,14 +109,13 @@ const ProfileEditor: React.FC = () => {
           form={form}
           layout="vertical"
           disabled={!can('PROFILE_UPDATE') || saving}
-          onFinish={(values) =>
-            authorize(t('Confirm shared resource change'), () => handleSave(values))
-          }
+          onFinish={handleSave}
         >
           <Form.Item name="type" label={t('Type')} rules={[{ required: true }]}>
-            <Select>
-              <Select.Option value="xijson">xijson</Select.Option>
-            </Select>
+            <ProfileTypeSelect
+              disabled={!can('PROFILE_UPDATE') || saving}
+              onAvailabilityChange={setAvailability}
+            />
           </Form.Item>
           {can('PROFILE_UPDATE') && (
             <Form.Item
@@ -117,21 +127,32 @@ const ProfileEditor: React.FC = () => {
           )}
           <Form.Item
             name="conf"
-            label={can('PROFILE_UPDATE') ? undefined : t('Configuration (JSON)')}
-            rules={[{ required: true }]}
+            validateTrigger={[]}
+            label={t('Configuration')}
+            rules={[{ required: true }, configurationRule('PROFILE', selectedType, t)]}
           >
-            <Input.TextArea rows={25} style={{ fontFamily: 'monospace', fontSize: 12 }} />
+            <ConfigurationEditor
+              originalValue={data.conf || ''}
+              resource="PROFILE"
+              type={selectedType}
+              disabled={!typeAvailable || !can('PROFILE_UPDATE') || saving}
+            />
           </Form.Item>
           {can('PROFILE_UPDATE') && (
             <Form.Item>
-              <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={saving}>
+              <Button
+                type="primary"
+                htmlType="submit"
+                icon={<SaveOutlined />}
+                loading={saving}
+                disabled={!typeAvailable}
+              >
                 {t('Save Changes')}{' '}
               </Button>
             </Form.Item>
           )}
         </Form>
       </Card>
-      {dialog}
     </div>
   )
 }

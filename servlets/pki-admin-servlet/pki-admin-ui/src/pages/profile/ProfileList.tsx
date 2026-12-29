@@ -3,7 +3,7 @@
 // Author: palos.chen@trustasia.com
 
 import { useI18n } from '../../i18n'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Table,
   Button,
@@ -15,25 +15,32 @@ import {
   Modal,
   Form,
   Input,
-  Select,
 } from 'antd'
+import ConfigurationEditor from '../../components/configuration/ConfigurationEditor'
+import ProfileTypeSelect from '../../components/configuration/ProfileTypeSelect'
+import { configurationRule } from '../../components/configuration/form-rule'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { profileApi } from '../../api/entities'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import ProfileConfLoader, { profileNameFromFile } from './ProfileConfLoader'
 import { type EntityRecord, type FormValues } from '../../types/api'
 
 const ProfileList: React.FC = () => {
   const { t } = useI18n()
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [data, setData] = useState<EntityRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const submitting = useRef(false)
   const [form] = Form.useForm()
+  const [availability, setAvailability] = useState<{ type?: string; available: boolean }>({
+    available: false,
+  })
   const navigate = useNavigate()
+  const selectedType = Form.useWatch('type', form)
+  const typeAvailable = availability.type === selectedType && availability.available
 
   const fetchData = () => {
     setLoading(true)
@@ -49,11 +56,21 @@ const ProfileList: React.FC = () => {
   }, [])
 
   const handleAdd = async (values: FormValues) => {
-    await profileApi.create(values)
-    message.success(t('Profile created'))
-    setModalOpen(false)
-    form.resetFields()
-    fetchData()
+    if (!typeAvailable || submitting.current) return
+    submitting.current = true
+    setSaving(true)
+    try {
+      await profileApi.create(values)
+      message.success(t('Profile created'))
+      setModalOpen(false)
+      form.resetFields()
+      fetchData()
+    } catch {
+      /* The API client reports the failure. Keep the draft for correction. */
+    } finally {
+      submitting.current = false
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (name: string) => {
@@ -96,9 +113,7 @@ const ProfileList: React.FC = () => {
           {can('PROFILE_DELETE') && (
             <Popconfirm
               title={t('Delete this profile?')}
-              onConfirm={() =>
-                authorize(t('Confirm shared resource change'), () => handleDelete(record.name))
-              }
+              onConfirm={() => handleDelete(record.name)}
             >
               <Button size="small" danger>
                 {t('Delete')}
@@ -131,28 +146,27 @@ const ProfileList: React.FC = () => {
       <Modal
         title={t('Add Certificate Profile')}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
+        onCancel={() => {
+          if (submitting.current) return
+          setModalOpen(false)
+          form.resetFields()
+        }}
+        confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        keyboard={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        destroyOnClose
+        width={1000}
         onOk={() => form.submit()}
+        okButtonProps={{ disabled: saving || !typeAvailable }}
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) =>
-            authorize(t('Confirm shared resource change'), () => handleAdd(values))
-          }
-        >
+        <Form form={form} layout="vertical" disabled={saving} onFinish={handleAdd}>
           <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}>
             <Input placeholder={t('e.g. tls-server')} />
           </Form.Item>
-          <Form.Item
-            name="type"
-            label={t('Type')}
-            rules={[{ required: true }]}
-            initialValue="xijson"
-          >
-            <Select placeholder={t('Select type')}>
-              <Select.Option value="xijson">xijson</Select.Option>
-            </Select>
+          <Form.Item name="type" label={t('Type')} rules={[{ required: true }]}>
+            <ProfileTypeSelect autoSelectSingle onAvailabilityChange={setAvailability} />
           </Form.Item>
           <Form.Item
             label={t('Configuration (JSON)')}
@@ -167,16 +181,21 @@ const ProfileList: React.FC = () => {
               }}
             />
           </Form.Item>
-          <Form.Item name="conf" rules={[{ required: true }]}>
-            <Input.TextArea
-              rows={10}
-              placeholder='{"version":"v2",...}'
-              style={{ fontFamily: 'monospace', fontSize: 12 }}
+          <Form.Item
+            name="conf"
+            validateTrigger={[]}
+            label={t('Configuration')}
+            rules={[{ required: true }, configurationRule('PROFILE', selectedType, t)]}
+          >
+            <ConfigurationEditor
+              creating
+              resource="PROFILE"
+              type={selectedType}
+              disabled={saving || !typeAvailable}
             />
           </Form.Item>
         </Form>
       </Modal>
-      {dialog}
     </div>
   )
 }

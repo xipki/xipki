@@ -136,15 +136,6 @@ function caForm(page = 'edit', locale = 'en-US', rootProfiles = []) {
     if (id === './CaKeyFields') return { default: 'CaKeyFields' }
     if (id === '../../auth') return { useCan: () => () => true }
     if (id === 'react-router-dom') return { useNavigate: () => () => {} }
-    if (id === '../../components/Reauthentication')
-      return {
-        useReauthentication: () => ({
-          authorize: (_, run) => {
-            void run()
-          },
-          dialog: null,
-        }),
-      }
     if (id === './ca-config-policy') return { configurationChanges }
     if (id === '../../cert-format')
       return { useCertFormat: () => null, binaryEncoding: () => 'DER' }

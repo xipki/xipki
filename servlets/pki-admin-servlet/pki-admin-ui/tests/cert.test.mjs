@@ -59,6 +59,25 @@ test('protected key delivery keeps subject/password in JSON and allows one bound
     ['post', '/api/cert/enroll-key/download', data, { responseType: 'blob', timeout: 120000 }],
   ])
 })
+test('CSR and cross enrollment submit pasted PEM and binary DER as multipart files', async () => {
+  const { certApi, csrUpload, calls } = certificateApi()
+  const pem = '-----BEGIN CERTIFICATE REQUEST-----\r\nAQID\r\n-----END CERTIFICATE REQUEST-----'
+  const der = new File([Uint8Array.of(0x30, 0x82, 0, 0xff)], 'request.der')
+  for (const [input, enroll] of [
+    [`\n${pem}\n`, certApi.enroll],
+    [der, certApi.enrollCross],
+  ]) {
+    const data = new FormData()
+    data.append('csr', csrUpload(input))
+    await enroll(data)
+  }
+  assert.equal(calls[0][1], '/api/cert/enroll')
+  const uploadedPem = calls[0][2].get('csr')
+  assert.equal(uploadedPem.name, 'request.csr')
+  assert.equal(await uploadedPem.text(), pem)
+  assert.equal(calls[1][1], '/api/cert/enroll-cross')
+  assert.equal(calls[1][2].get('csr'), der)
+})
 test('certificate paths encode each component and optional revoke time is forwarded', async () => {
   const { certApi, calls } = certificateApi()
   await certApi.revoke('ca one', 'a/b', 'certificateHold', '2026-01-01T00:00:00Z')
