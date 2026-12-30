@@ -1,6 +1,5 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
-// Copyright (c) 2026 trustasia-com. All rights reserved.
 
 package org.xipki.mgmt.web.dto;
 

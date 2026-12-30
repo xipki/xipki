@@ -1,7 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
 // Author: palos.chen@trustasia.com
-// Copyright (c) 2026 trustasia-com. All rights reserved.
 
 // SignerConf/P12SignerFactory/P11SignerFactory: pkix 7.0.0-20261101.153340-4.
 // Keypair generators and OCSP publisher: XiPKI ff34862ccf.

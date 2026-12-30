@@ -1,7 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
 // Author: palos.chen@trustasia.com
-// Copyright (c) 2026 trustasia-com. All rights reserved.
 
 // Matches XiPKI Validity.getInstance, including bare integer days and weeks.
 export function duration(value: string): { amount: number; unit: string } | undefined {

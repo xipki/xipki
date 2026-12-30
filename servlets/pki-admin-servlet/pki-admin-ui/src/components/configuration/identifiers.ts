@@ -1,7 +1,6 @@
 // Copyright (c) 2026 xipki. All rights reserved.
 // License Apache License 2.0
 // Author: palos.chen@trustasia.com
-// Copyright (c) 2026 trustasia-com. All rights reserved.
 
 // Catalogued from XiPKI ff34862ccf and crypto-core 7.0.0-20261101.152642-2.
 // OIDs/aliases are protocol identifiers; the CA remains authoritative for availability.
