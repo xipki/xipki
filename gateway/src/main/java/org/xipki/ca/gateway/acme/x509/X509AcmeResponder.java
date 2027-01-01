@@ -176,6 +176,8 @@ public class X509AcmeResponder {
 
   private final ChallengeValidator challengeValidator;
 
+  private final int maxProcessingChallengesPerAccount;
+
   private final X509CertEnroller certEnroller;
 
   private final AtomicLong lastOrdersCleaned = new AtomicLong(0);
@@ -364,6 +366,7 @@ public class X509AcmeResponder {
       throw new InvalidConfException("could not initialize database", ex);
     }
 
+    this.maxProcessingChallengesPerAccount = conf.maxProcessingChallengesPerAccount();
     this.challengeValidator = new ChallengeValidator(repo, conf, basedir);
     this.certEnroller = new X509CertEnroller(repo, sdk);
   }
@@ -425,6 +428,9 @@ public class X509AcmeResponder {
         resp = buildProblemResp(ex.httpError(), problem);
         if (ex.link() != null) {
           resp.putHeader(HDR_LINK, ex.link());
+        }
+        if (ex.retryAfter() != null) {
+          resp.putHeader(HDR_RETRY_AFTER, ex.retryAfter().toString());
         }
       } catch (CodecException ex) {
         // all CodecExceptions thrown in doService are caused by decoding the request.
@@ -1400,8 +1406,10 @@ public class X509AcmeResponder {
           // the challenges of an expired order are not validated
           AcmeOrder order = chall.authz().order();
           order.updateStatus();
-          if (order.status() == OrderStatus.pending) {
-            chall.setStatus(ChallengeStatus.processing);
+          if (order.status() == OrderStatus.pending
+              && !repo.startValidation(order, chall, maxProcessingChallengesPerAccount)) {
+            throw new AcmeProtocolException(SC_TOO_MANY_REQUESTS, AcmeError.rateLimited,
+                "too many challenges of the account are being validated").setRetryAfter(5);
           }
         }
         X509ChallengeResponse resp = chall.toChallengeResponse(baseUrl,

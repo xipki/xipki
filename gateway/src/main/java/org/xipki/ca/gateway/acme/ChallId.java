@@ -84,6 +84,11 @@ public class ChallId {
     return orderId == b.orderId && authzId == b.authzId && subId == b.subId;
   }
 
+  @Override
+  public int hashCode() {
+    return 31 * (31 * Long.hashCode(orderId) + authzId) + subId;
+  }
+
   public String toIdText() {
     return idText;
   }

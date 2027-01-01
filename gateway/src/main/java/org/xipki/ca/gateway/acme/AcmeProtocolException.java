@@ -21,6 +21,8 @@ public class AcmeProtocolException extends Exception {
 
     private String link;
 
+    private Integer retryAfter;
+
     public AcmeProtocolException(int httpError, AcmeError acmeError, String acmeDetail) {
         super(acmeError + ": " + acmeDetail);
         this.httpError = httpError;
@@ -52,6 +54,20 @@ public class AcmeProtocolException extends Exception {
 
     public AcmeProtocolException setLink(String link) {
         this.link = link;
+        return this;
+    }
+
+    /**
+     * Returns the value in seconds of the header field Retry-After of the error response.
+     *
+     * @return the value, or {@code null}.
+     */
+    public Integer retryAfter() {
+        return retryAfter;
+    }
+
+    public AcmeProtocolException setRetryAfter(Integer retryAfter) {
+        this.retryAfter = retryAfter;
         return this;
     }
 }

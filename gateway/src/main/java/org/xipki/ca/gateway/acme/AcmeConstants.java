@@ -61,6 +61,8 @@ public class AcmeConstants {
 
   public static final int SC_UNSUPPORTED_MEDIA_TYPE = 415;
 
+  public static final int SC_TOO_MANY_REQUESTS = 429;
+
   public static final int SC_INTERNAL_SERVER_ERROR = 500;
 
   public static final String CT_PROBLEM_JSON = "application/problem+json";

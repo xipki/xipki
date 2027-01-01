@@ -245,6 +245,25 @@ public class RestResponderTest {
   }
 
   @Test
+  public void missingContentTypeIsRejected() {
+    byte[] body = "subject=CN=x.example.org,O=myorg,C=DE\n".getBytes(StandardCharsets.UTF_8);
+    HttpResponse resp = service("/enroll-serverkeygen", body, post(null, USER, PASSWORD));
+    Assert.assertEquals(415, resp.statusCode());
+  }
+
+  @Test
+  public void invalidRevocationParametersAreRejected() throws Exception {
+    HttpResponse resp = service("/revoke-cert", null, post(null, USER, PASSWORD)
+        .parameter("ca-sha1", "xyz").parameter("serial-number", "123456789"));
+    Assert.assertEquals("ca-sha1", 400, resp.statusCode());
+
+    resp = service("/revoke-cert", null, post(null, USER, PASSWORD)
+        .parameter("ca-sha1", caSha1()).parameter("serial-number", "123456789")
+        .parameter("reason", "unknown-reason"));
+    assertFailure(resp, 400, "badRequest");
+  }
+
+  @Test
   public void unknownCommandIsRejected() {
     Assert.assertEquals(404, get("/unknown-command").statusCode());
   }

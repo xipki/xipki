@@ -120,6 +120,13 @@ public class X509AcmeResponderTest {
    * @param extraConf additional fields of the ACME configuration, each followed by a comma.
    */
   private static X509AcmeResponder newResponder(String extraConf) throws Exception {
+    X509AcmeResponder ret = newStoppedResponder(extraConf);
+    ret.start();
+    return ret;
+  }
+
+  /** As {@link #newResponder}, but not started: the challenges are not validated. */
+  private static X509AcmeResponder newStoppedResponder(String extraConf) throws Exception {
     Path workDir = Files.createTempDirectory("xipki-acme-test");
     Path dbConf = workDir.resolve("acme-db.properties");
     Files.writeString(dbConf, "dataSourceClassName = org.h2.jdbcx.JdbcDataSource\n"
@@ -158,7 +165,7 @@ public class X509AcmeResponderTest {
     acmeConf.validate();
     X509CsrVerifier csrVerifier = GatewayUtil.csrVerifier(
         env.ca().securities().securityFactory(), env.popControl());
-    X509AcmeResponder ret = new X509AcmeResponder(env.sdk(),
+    return new X509AcmeResponder(env.sdk(),
           csr -> {
             boolean valid = csrVerifier.verify(csr);
             if (writeToDbWhileFinalizing) {
@@ -167,8 +174,6 @@ public class X509AcmeResponderTest {
             return valid;
           },
           acmeConf, workDir.toString());
-    ret.start();
-    return ret;
   }
 
   @AfterClass
@@ -660,6 +665,45 @@ public class X509AcmeResponderTest {
     // no TXT record: a started validation would fail
     Thread.sleep(2000);
     Assert.assertEquals("pending", json(client.postAsGet(authzUrl)).getString("status"));
+  }
+
+  /** The number of challenges of an account which are validated at the same time is limited. */
+  @Test
+  public void tooManyChallengesAreRejected() throws Exception {
+    X509AcmeResponder limited =
+        newStoppedResponder("  \"maxProcessingChallengesPerAccount\": 1,\n");
+    try {
+      String[] challUrls = new String[3];
+      X509AcmeTestClient[] clients = new X509AcmeTestClient[2];
+      for (int i = 0; i < clients.length; i++) {
+        clients[i] = new X509AcmeTestClient(limited, BASE_URL, HOST);
+        HttpResponse resp = clients[i].post(BASE_URL + "new-account", newAccountPayload());
+        clients[i].setKid(header(resp, "Location"));
+      }
+
+      for (int i = 0; i < challUrls.length; i++) {
+        // the first two of the same account
+        X509AcmeTestClient client = clients[i / 2];
+        JsonMap order = json(newOrder(client, "acme-limit" + i + ".example.org"));
+        challUrls[i] = dns01Challenge(client, order.getStringList("authorizations").get(0))
+            .getString("url");
+      }
+
+      Assert.assertEquals("processing",
+          json(clients[0].post(challUrls[0], new JsonMap())).getString("status"));
+      HttpResponse resp = clients[0].post(challUrls[1], new JsonMap());
+      assertProblem(resp, 429, "rateLimited");
+      Assert.assertNotNull("Retry-After", header(resp, "Retry-After"));
+      Assert.assertEquals("unchanged", "pending",
+          json(clients[0].postAsGet(challUrls[1])).getString("status"));
+
+      // the first one again, and the challenge of another account
+      Assert.assertEquals(200, clients[0].post(challUrls[0], new JsonMap()).statusCode());
+      Assert.assertEquals("processing",
+          json(clients[1].post(challUrls[2], new JsonMap())).getString("status"));
+    } finally {
+      limited.close();
+    }
   }
 
   /** ACME-18: verification of the external account binding. */

@@ -72,6 +72,13 @@ public class AcmeConf {
 
     private int syncDbSeconds = 60;
 
+    // Number of threads which validate the challenges.
+    private int challengeValidatorThreads = 10;
+
+    // Maximal number of authorizations of an account whose challenges wait for the validation or
+    // are being validated.
+    private int maxProcessingChallengesPerAccount = 100;
+
     private String dbConf;
 
     // optional. If not set, any valid email address will be accepted.
@@ -142,6 +149,22 @@ public class AcmeConf {
 
     public void setSyncDbSeconds(int syncDbSeconds) {
       this.syncDbSeconds = syncDbSeconds;
+    }
+
+    public int challengeValidatorThreads() {
+      return challengeValidatorThreads;
+    }
+
+    public void setChallengeValidatorThreads(int challengeValidatorThreads) {
+      this.challengeValidatorThreads = challengeValidatorThreads;
+    }
+
+    public int maxProcessingChallengesPerAccount() {
+      return maxProcessingChallengesPerAccount;
+    }
+
+    public void setMaxProcessingChallengesPerAccount(int maxProcessingChallengesPerAccount) {
+      this.maxProcessingChallengesPerAccount = maxProcessingChallengesPerAccount;
     }
 
     public int cacheSize() {
@@ -273,6 +296,15 @@ public class AcmeConf {
         throw new InvalidConfException("syncDbSeconds must be not less than 1");
       }
 
+      if (challengeValidatorThreads < 1) {
+        throw new InvalidConfException("challengeValidatorThreads must be not less than 1");
+      }
+
+      if (maxProcessingChallengesPerAccount < 1) {
+        throw new InvalidConfException(
+            "maxProcessingChallengesPerAccount must be not less than 1");
+      }
+
       if (nonceNumBytes < 12) {
         throw new InvalidConfException("nonceNumBytes must be not less than 12");
       }
@@ -323,6 +355,16 @@ public class AcmeConf {
       i = json.getInt("syncDbSeconds");
       if (i != null) {
         ret.setSyncDbSeconds(i);
+      }
+
+      i = json.getInt("challengeValidatorThreads");
+      if (i != null) {
+        ret.setChallengeValidatorThreads(i);
+      }
+
+      i = json.getInt("maxProcessingChallengesPerAccount");
+      if (i != null) {
+        ret.setMaxProcessingChallengesPerAccount(i);
       }
 
       ret.setContactVerifier(json.getString("contactVerifier"));

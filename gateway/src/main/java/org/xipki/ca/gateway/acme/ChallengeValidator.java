@@ -50,12 +50,19 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Timer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Challenge Validator.
+ * Challenge Validator. This thread looks for the challenges to be validated, they are validated by
+ * a pool of threads.
  *
  * @author Lijun Liao (xipki)
  */
@@ -103,6 +110,25 @@ public class ChallengeValidator implements Runnable {
 
   private final Http01Client http01Client;
 
+  private final int numThreads;
+
+  private final int maxThreadsPerAccount;
+
+  private final ExecutorService executor;
+
+  // guards waiting and running
+  private final Object scheduleLock = new Object();
+
+  // held while the status of a challenge is checked and changed, not while the authorization is
+  // received from the host. Never acquired while holding scheduleLock.
+  private final Object resultLock = new Object();
+
+  // challenges to be validated, with the ID of the account
+  private final Map<ChallId, Long> waiting = new LinkedHashMap<>();
+
+  // challenges being validated, with the ID of the account
+  private final Map<ChallId, Long> running = new HashMap<>();
+
   public ChallengeValidator(AcmeRepo repo, AcmeConf.Acme conf, String basedir)
       throws InvalidConfException {
     this.repo = Args.notNull(repo, "repo");
@@ -148,9 +174,22 @@ public class ChallengeValidator implements Runnable {
     }
 
     this.http01Client = new Http01Client(this::resolveChallengeHost, trustAllSocketFactory);
+
+    this.numThreads = conf.challengeValidatorThreads();
+    this.maxThreadsPerAccount = Math.max(1, numThreads / 4);
+    this.executor = newExecutor(numThreads);
   }
 
-  private boolean stopMe;
+  private volatile boolean stopMe;
+
+  private static ExecutorService newExecutor(int numThreads) {
+    AtomicInteger index = new AtomicInteger();
+    return Executors.newFixedThreadPool(numThreads, r -> {
+      Thread t = new Thread(r, "challengeValidator-worker-" + index.incrementAndGet());
+      t.setDaemon(true);
+      return t;
+    });
+  }
 
   @Override
   public void run() {
@@ -169,51 +208,115 @@ public class ChallengeValidator implements Runnable {
     }
   }
 
+  /**
+   * Starts the validation of the challenges to be validated. Does not wait for its end.
+   */
   public void singleRun() throws AcmeSystemException {
     Iterator<ChallId> challIds = repo.getChallengesToValidate();
 
+    Map<ChallId, Long> accountIds = new LinkedHashMap<>();
     while (challIds.hasNext()) {
       ChallId challId = challIds.next();
-      if (challId == null) {
-        continue;
+      Long accountId;
+      synchronized (scheduleLock) {
+        if (running.containsKey(challId)) {
+          continue;
+        }
+        accountId = waiting.get(challId);
       }
 
-      LOG.info("validate challenge {}", challId);
+      if (accountId == null) {
+        AcmeOrder order = repo.getOrder(challId.orderId());
+        if (order == null) {
+          continue;
+        }
+        accountId = order.accountId();
+      }
+      accountIds.put(challId, accountId);
+    }
 
-      AcmeChallenge2 chall2 = repo.getChallenge(challId);
+    synchronized (scheduleLock) {
+      // the challenges found earlier remain at the beginning
+      waiting.keySet().retainAll(accountIds.keySet());
+      for (Map.Entry<ChallId, Long> entry : accountIds.entrySet()) {
+        if (!running.containsKey(entry.getKey())) {
+          waiting.putIfAbsent(entry.getKey(), entry.getValue());
+        }
+      }
+    }
+    startWaiting();
+  }
+
+  /**
+   * Starts the waiting challenges as long as there are free threads. The number of threads for
+   * one account is limited, so that slow hosts of an account do not block the other accounts.
+   */
+  private void startWaiting() {
+    synchronized (scheduleLock) {
+      Iterator<Map.Entry<ChallId, Long>> it = waiting.entrySet().iterator();
+      while (!stopMe && running.size() < numThreads && it.hasNext()) {
+        Map.Entry<ChallId, Long> entry = it.next();
+        ChallId challId = entry.getKey();
+        Long accountId = entry.getValue();
+        if (Collections.frequency(running.values(), accountId) >= maxThreadsPerAccount) {
+          continue;
+        }
+
+        it.remove();
+        running.put(challId, accountId);
+        executor.execute(() -> {
+          try {
+            validate(challId);
+          } catch (Throwable t) {
+            // the challenge remains processing, and is validated again in the next run
+            if (!stopMe) {
+              LogUtil.error(LOG, t, "unexpected error while validating challenge " + challId);
+            }
+          } finally {
+            synchronized (scheduleLock) {
+              running.remove(challId);
+            }
+            startWaiting();
+          }
+        });
+      }
+    }
+  }
+
+  private void validate(ChallId challId) throws AcmeSystemException {
+    LOG.info("validate challenge {}", challId);
+
+    AcmeChallenge2 chall2;
+    synchronized (resultLock) {
+      chall2 = getProcessingChallenge(challId);
+    }
+    if (chall2 == null) {
+      return;
+    }
+
+    AcmeIdentifier identifier = chall2.identifier();
+
+    // without lock, since this may take long
+    String receivedAuthorization = null;
+    try {
+      receivedAuthorization = receiveAuthorization(chall2.challenge(), challId, identifier);
+    } catch (RuntimeException | StackOverflowError ex) {
+      // The response is controlled by the client: an unexpected error must only fail this
+      // challenge, and not block the validation of the others.
+      LogUtil.error(LOG, ex, "unexpected error while validating challenge " + challId +
+          " for identifier " + identifier);
+    }
+
+    synchronized (resultLock) {
+      // The order may have been changed, or removed from the cache in the meantime.
+      chall2 = getProcessingChallenge(challId);
       if (chall2 == null) {
-        continue;
+        return;
       }
 
       AcmeChallenge chall = chall2.challenge();
-      AcmeIdentifier identifier = chall2.identifier();
-
-      AcmeOrder order = (chall.authz() == null) ? null : chall.authz().order();
-      if (order != null) {
-        order.updateStatus();
-        if (order.status() != OrderStatus.pending) {
-          LOG.info("ignore challenge {}: status of the order is {}", challId, order.status());
-          repo.flushOrderIfNotCached(order);
-          continue;
-        }
-      }
-
-      String receivedAuthorization = null;
-      try {
-        receivedAuthorization = receiveAuthorization(chall, challId, identifier);
-      } catch (RuntimeException | StackOverflowError ex) {
-        // The response is controlled by the client: an unexpected error must only fail this
-        // challenge, and not block the validation of the others.
-        LogUtil.error(LOG, ex, "unexpected error while validating challenge " + challId +
-            " for identifier " + identifier);
-      }
-
-      boolean authorizationValid = false;
-      if (receivedAuthorization != null) {
-        authorizationValid = chall.expectedAuthorization().equals(receivedAuthorization.trim());
-      }
-
-      if (authorizationValid) {
+      if (receivedAuthorization != null
+          && chall.expectedAuthorization().equals(receivedAuthorization.trim())) {
         LOG.info("validated challenge {}/{} for identifier {}/{}",
             chall.type(), challId, identifier.type(), identifier.value());
         chall.setValidated(Instant.now().truncatedTo(ChronoUnit.SECONDS));
@@ -226,17 +329,39 @@ public class ChallengeValidator implements Runnable {
         chall.setStatus(ChallengeStatus.invalid);
       }
 
-      if (order != null) {
-        repo.flushOrderIfNotCached(order);
-      }
+      repo.flushOrderIfNotCached(chall.authz().order());
     }
-
   }
 
   /**
-   * Returns the authorization received from the host of the identifier, or {@code null}.
+   * Returns the challenge, or {@code null} if it is not to be validated (any more). The caller
+   * must hold {@link #resultLock}.
    */
-  private String receiveAuthorization(
+  private AcmeChallenge2 getProcessingChallenge(ChallId challId) throws AcmeSystemException {
+    if (stopMe) {
+      return null;
+    }
+
+    AcmeChallenge2 chall2 = repo.getChallenge(challId);
+    if (chall2 == null || chall2.challenge().status() != ChallengeStatus.processing) {
+      return null;
+    }
+
+    AcmeOrder order = chall2.challenge().authz().order();
+    order.updateStatus();
+    if (order.status() != OrderStatus.pending) {
+      LOG.info("ignore challenge {}: status of the order is {}", challId, order.status());
+      repo.flushOrderIfNotCached(order);
+      return null;
+    }
+    return chall2;
+  }
+
+  /**
+   * Returns the authorization received from the host of the identifier, or {@code null}. Called
+   * by several threads at the same time.
+   */
+  protected String receiveAuthorization(
       AcmeChallenge chall, ChallId challId, AcmeIdentifier identifier) {
     String type = chall.type();
     switch (type) {
@@ -485,8 +610,18 @@ public class ChallengeValidator implements Runnable {
     return false;
   }
 
+  /**
+   * Stops the validation. After this method returns, no result is written to the repository. The
+   * challenges which are still being validated remain processing.
+   */
   public void close() {
-    stopMe = true;
+    synchronized (resultLock) {
+      stopMe = true;
+    }
+
+    synchronized (scheduleLock) {
+      executor.shutdownNow();
+    }
   }
 
 }

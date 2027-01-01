@@ -829,6 +829,40 @@ public class C509AcmeResponderTest {
     }
   }
 
+  /** The number of challenges of an account which are validated at the same time is limited. */
+  @Test
+  public void tooManyChallengesAreRejected() throws Exception {
+    Path dir = Files.createTempDirectory("xipki-cacme-limit-test");
+    DataSourceWrapper db = newAcmeDatabase(dir);
+    // not started: the challenges are not validated
+    C509AcmeResponder limited = new C509AcmeResponder(env.sdk(),
+        GatewayUtil.c509CsrVerifier(env.ca().securities().securityFactory(), env.popControl()),
+        acmeConf(dir.resolve("acme-db.properties"), "[\"dns-01\"]",
+            "  \"maxProcessingChallengesPerAccount\": 1,\n"), dir.toString());
+    try {
+      KeyPairGenerator kpGen = KeyPairGenerator.getInstance("EC");
+      kpGen.initialize(new ECGenParameterSpec("secp256r1"));
+      C509AcmeClient client = newClient(kpGen.generateKeyPair(), limited);
+      client.newAccount(null, true, null, false);
+
+      String[] challUrls = new String[2];
+      for (int i = 0; i < challUrls.length; i++) {
+        String authzUrl = client.newOrder(
+            List.of(new C509Identifier("dns", domain("limit"))), null, null)
+            .order().authorizations().get(0);
+        challUrls[i] = client.getAuthorization(authzUrl).challenges().get(0).url();
+      }
+
+      client.respondChallenge(challUrls[0]);
+      AcmeTransport.Response resp = client.post(challUrls[1], Map.of(), true);
+      assertProblem(resp, 429, "rateLimited");
+      Assert.assertNotNull("Retry-After", resp.header("Retry-After"));
+    } finally {
+      limited.close();
+      db.close();
+    }
+  }
+
   /** ACME-4: the authorization and challenge of another account are not found. */
   @Test
   public void resourcesOfOtherAccountAreNotFound() throws Exception {

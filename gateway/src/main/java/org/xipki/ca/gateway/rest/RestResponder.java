@@ -737,7 +737,7 @@ public class RestResponder implements GatewayResponder {
 
     String ct = httpRetriever.getHeader("Content-Type");
     if (caGenKeyPair) {
-      if (ct.startsWith("text/plain")) {
+      if (ct != null && ct.startsWith("text/plain")) {
         Properties props = new Properties();
         try (InputStream is = new ByteArrayInputStream(request)) {
           props.load(is);
@@ -1104,7 +1104,13 @@ public class RestResponder implements GatewayResponder {
       throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
           "required parameter " + PARAM_ca_sha1 + " not specified", INFO, FAILED);
     }
-    byte[] caSha1 = Hex.decode(strCaSha1);
+    byte[] caSha1;
+    try {
+      caSha1 = Hex.decode(strCaSha1);
+    } catch (RuntimeException ex) {
+      throw new HttpRespAuditException(HttpStatusCode.SC_BAD_REQUEST,
+          "invalid parameter " + PARAM_ca_sha1, INFO, FAILED);
+    }
 
     // the certificate must be issued by the CA of the URL
     byte[] caCertSha1 = sdk.getHash(HashAlgo.SHA1, caName);
@@ -1138,8 +1144,13 @@ public class RestResponder implements GatewayResponder {
       checkSingleEntryResponse(command, sdk.unsuspendCerts(sdkReq).entries());
     } else {
       String strReason = httpRetriever.getParameter(PARAM_reason);
-      CrlReason reason = (strReason == null) ? CrlReason.UNSPECIFIED
-          : CrlReason.forNameOrText(strReason);
+      CrlReason reason;
+      try {
+        reason = (strReason == null) ? CrlReason.UNSPECIFIED
+            : CrlReason.forNameOrText(strReason);
+      } catch (IllegalArgumentException ex) {
+        throw new OperationException(ErrorCode.BAD_REQUEST, "invalid parameter " + PARAM_reason);
+      }
 
       if (reason == CrlReason.REMOVE_FROM_CRL) {
         throw new OperationException(ErrorCode.BAD_REQUEST,

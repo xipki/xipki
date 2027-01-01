@@ -178,6 +178,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   private final int syncDbSeconds;
 
+  private final Object validationLock = new Object();
+
   private volatile boolean stopMe;
 
   public AcmeRepo(AcmeDataSource dataSource, int cacheSize, int syncDbSeconds) {
@@ -470,9 +472,8 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   public Iterator<ChallId> getChallengesToValidate() throws AcmeSystemException {
-    // from database
-    List<ChallId> dbIds = dataSource.getChallengesToValidate();
-    List<ChallId> ids = new LinkedList<>(dbIds);
+    // from database. A challenge may be in the database and in the cache.
+    Set<ChallId> ids = new LinkedHashSet<>(dataSource.getChallengesToValidate());
 
     // from cache
     for (Long id : orderCache.keySnapshot()) {
@@ -502,7 +503,63 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
       } // end AcmeAuthz-for
     }
 
-    return new ListIterator<>(ids);
+    return new ListIterator<>(new ArrayList<>(ids));
+  }
+
+  /**
+   * Sets the status of the pending challenge to processing, so that it will be validated, if the
+   * account has less than the given number of authorizations with a processing challenge. The
+   * check and the change are atomic within this repository.
+   *
+   * @param order the order of the challenge.
+   * @param chall the challenge.
+   * @param maxPerAccount the maximal number for each account.
+   * @return false if the account has reached the limit, the challenge is not changed then.
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public boolean startValidation(AcmeOrder order, AcmeChallenge chall, int maxPerAccount)
+      throws AcmeSystemException {
+    // not the monitor of the repository, which is held while writing all data to the database
+    synchronized (validationLock) {
+      if (chall.status() != ChallengeStatus.pending) {
+        // started by another request in the meantime
+        return true;
+      }
+
+      if (numProcessingAuthzs(order.accountId()) >= maxPerAccount) {
+        return false;
+      }
+
+      chall.setStatus(ChallengeStatus.processing);
+      return true;
+    }
+  }
+
+  private int numProcessingAuthzs(long accountId) throws AcmeSystemException {
+    Map<Long, AcmeOrder> cachedOrders = orderCache.snapshot();
+    int num = 0;
+    // from database, the cached orders are newer
+    for (ChallId id : dataSource.getChallengesToValidate(accountId)) {
+      if (!cachedOrders.containsKey(id.orderId())) {
+        num++;
+      }
+    }
+
+    // from cache
+    for (AcmeOrder order : cachedOrders.values()) {
+      if (order.accountId() != accountId || order.status() != OrderStatus.pending
+          || order.authzs() == null) {
+        continue;
+      }
+
+      for (AcmeAuthz authz : order.authzs()) {
+        if (authz.status() == AuthzStatus.pending && authz.challenges().stream()
+            .anyMatch(c -> c.status() == ChallengeStatus.processing)) {
+          num++;
+        }
+      }
+    }
+    return num;
   }
 
   public Iterator<Long> getOrdersToEnroll() throws AcmeSystemException {

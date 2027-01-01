@@ -66,6 +66,11 @@ The installation backs up an existing root web application, e.g. Tomcat's defaul
       https://data.iana.org/root-anchors/root-anchors.xml), keeping the current one. The
       gateway checks the file every minute and reloads it if its modification time or size
       has changed; if the new file is invalid, the current trust anchors are kept.
+
+      The challenges are validated by `challengeValidatorThreads` threads (default 10), of which
+      one account uses at most a quarter. `maxProcessingChallengesPerAccount` (default 100)
+      limits the authorizations of an account under validation; above it, the client gets the
+      error `rateLimited` (HTTP 429).
    3. Clients: any ACME client (RFC 8555), or the commands `acme-enroll`, `acme-revoke`,
       `acme-key-change` and `acme-account-deactivate` of xipki-cli. Their account keys are
       EC P-256/P-384/P-521 or RSA keys. With an external account binding (`eabKeys` in the

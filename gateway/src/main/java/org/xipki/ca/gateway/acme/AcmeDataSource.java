@@ -652,12 +652,26 @@ public class AcmeDataSource {
   }
 
   public List<ChallId> getChallengesToValidate() throws AcmeSystemException {
+    return getChallengesToValidate(null);
+  }
+
+  /**
+   * Returns the challenges to be validated.
+   *
+   * @param accountId the account, or {@code null} for all accounts.
+   * @return the challenges, at most one for each authorization.
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public List<ChallId> getChallengesToValidate(Long accountId) throws AcmeSystemException {
     final String sql = dataSource.buildSelectFirstSql(1000,
-        "ID,AUTHZS FROM ORDER2 WHERE STATUS=?");
+        "ID,AUTHZS FROM ORDER2 WHERE STATUS=?" + (accountId == null ? "" : " AND ACCOUNT_ID=?"));
     PreparedStatement ps = prepareStatement(sql);
     ResultSet rs = null;
     try {
       ps.setInt(1, OrderStatus.pending.code());
+      if (accountId != null) {
+        ps.setLong(2, accountId);
+      }
       rs = ps.executeQuery();
 
       List<ChallId> ids =  new LinkedList<>();

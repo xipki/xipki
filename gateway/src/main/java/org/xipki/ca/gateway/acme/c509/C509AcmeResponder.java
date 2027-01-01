@@ -172,6 +172,8 @@ public class C509AcmeResponder {
 
   private final ChallengeValidator challengeValidator;
 
+  private final int maxProcessingChallengesPerAccount;
+
   private final C509CertEnroller certEnroller;
 
   private final AtomicLong lastOrdersCleaned = new AtomicLong(0);
@@ -298,6 +300,7 @@ public class C509AcmeResponder {
 
     // not the file of the X.509 ACME service in the same base directory
     this.nonceManager = new NonceManager(conf.nonceNumBytes(), basedir, ".nonces-c509");
+    this.maxProcessingChallengesPerAccount = conf.maxProcessingChallengesPerAccount();
     this.challengeValidator = new ChallengeValidator(repo, conf, basedir);
     this.certEnroller = new C509CertEnroller(repo, sdk);
   }
@@ -358,6 +361,9 @@ public class C509AcmeResponder {
         resp = buildProblemResp(ex.httpError(), problem);
         if (ex.link() != null) {
           resp.putHeader(HDR_LINK, ex.link());
+        }
+        if (ex.retryAfter() != null) {
+          resp.putHeader(HDR_RETRY_AFTER, ex.retryAfter().toString());
         }
       } catch (CoseKey.UnsupportedKeyException ex) {
         // a COSE_Key in kccs, in the EAB CWT, or in oldKey that the server does not support,
@@ -636,7 +642,10 @@ public class C509AcmeResponder {
           AcmeOrder order = chall.authz().order();
           order.updateStatus();
           if (order.status() == OrderStatus.pending) {
-            chall.setStatus(ChallengeStatus.processing);
+            if (!repo.startValidation(order, chall, maxProcessingChallengesPerAccount)) {
+              throw new AcmeProtocolException(SC_TOO_MANY_REQUESTS, AcmeError.rateLimited,
+                  "too many challenges of the account are being validated").setRetryAfter(5);
+            }
             LOG.info("Received ready for challenge {} of order {}", challId, challId.orderId());
           }
         }

@@ -8,6 +8,12 @@
     "cacheSize": 1000,
     "syncDbSeconds": 60,
     "dbConf": "etc/c509-acme/database/acme-db.properties",
+    // Number of threads which validate the challenges. One account uses at most a quarter of
+    // them (at least one).
+    //"challengeValidatorThreads": 10,
+    // Maximal number of authorizations of an account whose challenges wait for the validation
+    // or are being validated. Above it, the client gets the error rateLimited (HTTP 429).
+    //"maxProcessingChallengesPerAccount": 100,
     // Explicit opt-in for validating http-01 against private or internal addresses.
     // The secure default is false.
     //"allowPrivateChallengeTargets": false,
