@@ -19,8 +19,10 @@ import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -749,6 +751,33 @@ public abstract class DataSourceWrapper implements Closeable {
       releaseResources(stmt, null, conn == null);
     }
   } // method tableExists
+
+  /**
+   * Returns the maximal length of a VARCHAR column.
+   *
+   * @param conn the connection, or {@code null} to use a new one.
+   * @param table the table.
+   * @param column the column.
+   * @return the length, or 0 if the column has another type, e.g. CLOB, or if the length is unknown.
+   * @throws DataAccessException if the column could not be read.
+   */
+  public int varcharLength(Connection conn, String table, String column)
+      throws DataAccessException {
+    final String sql = concat("SELECT ", notBlank(column, "column"), " FROM ",
+        notBlank(table, "table"), " WHERE 1=0");
+    Statement stmt = null;
+    ResultSet rs = null;
+    try {
+      stmt = conn == null ? createStatement() : createStatement(conn);
+      rs = stmt.executeQuery(sql);
+      ResultSetMetaData metaData = rs.getMetaData();
+      return metaData.getColumnType(1) == Types.VARCHAR ? metaData.getPrecision(1) : 0;
+    } catch (SQLException ex) {
+      throw translate(sql, ex);
+    } finally {
+      releaseResources(stmt, rs, conn == null);
+    }
+  } // method varcharLength
 
   protected abstract String buildCreateSequenceSql(String sequenceName, long startValue);
 

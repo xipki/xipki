@@ -68,7 +68,8 @@ public class AcmeDbToolsH2Test {
         order.setLong(3, ACCOUNT_IDS[i % ACCOUNT_IDS.length]);
         order.setInt(4, i % 5);
         order.setLong(5, 5_000_000_000L + i);
-        order.setString(8, "[]");
+        // small ones, and ones of orders with many DNS names
+        order.setString(8, i % 3 == 0 ? "[\"" + "A".repeat(60_000 + i) + "\"]" : "[]");
         if (finished) {
           order.setLong(6, 6_000_000_000L + i);
           order.setString(7, String.format("%043d", i));
@@ -148,6 +149,21 @@ public class AcmeDbToolsH2Test {
     assertFails("not an export of the MTC database", new DbPortWorker.ImportMtcDb(
         DbTestUtil.FACTORY, env.newDatabase("kind", "mtc-init.h2.sql").toString(), false,
         dir.toString(), 5, false, DbTestUtil.PASSWORD));
+  }
+
+  /** A database created with an earlier build has too short columns. */
+  @Test
+  public void tooShortColumns() throws Exception {
+    Path dir = env.workDir().resolve("short");
+    DbTestUtil.run(exporter(source, dir, false, 5, 5));
+    String[][] columns = {{"ACCOUNT", "DATA"}, {"ORDER2", "AUTHZS"}};
+    for (String[] column : columns) {
+      Path db = env.newDatabase("short-" + column[1].toLowerCase(), SCRIPT);
+      DbTestUtil.execute(db, "ALTER TABLE " + column[0] + " ALTER COLUMN " + column[1]
+          + " VARCHAR(2000) NOT NULL");
+      assertFails(column[0] + "." + column[1], importer(db, dir, false, 5));
+      Assert.assertTrue(DbTestUtil.rows(db, ACCOUNTS).isEmpty());
+    }
   }
 
   @Test

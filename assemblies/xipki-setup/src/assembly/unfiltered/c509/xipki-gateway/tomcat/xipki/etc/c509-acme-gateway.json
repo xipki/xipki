@@ -14,6 +14,8 @@
     // Maximal number of authorizations of an account whose challenges wait for the validation
     // or are being validated. Above it, the client gets the error rateLimited (HTTP 429).
     //"maxProcessingChallengesPerAccount": 100,
+    // Maximal number of identifiers (DNS names) of an order.
+    //"maxIdentifiersPerOrder": 100,
     // Explicit opt-in for validating http-01 against private or internal addresses.
     // The secure default is false.
     //"allowPrivateChallengeTargets": false,

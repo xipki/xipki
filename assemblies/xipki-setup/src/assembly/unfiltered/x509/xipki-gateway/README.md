@@ -70,7 +70,9 @@ The installation backs up an existing root web application, e.g. Tomcat's defaul
       The challenges are validated by `challengeValidatorThreads` threads (default 10), of which
       one account uses at most a quarter. `maxProcessingChallengesPerAccount` (default 100)
       limits the authorizations of an account under validation; above it, the client gets the
-      error `rateLimited` (HTTP 429).
+      error `rateLimited` (HTTP 429). A single order may exceed the limit if no other order of
+      the account is under validation. An order has at most `maxIdentifiersPerOrder` (default
+      100) DNS names.
    3. Clients: any ACME client (RFC 8555), or the commands `acme-enroll`, `acme-revoke`,
       `acme-key-change` and `acme-account-deactivate` of xipki-cli. Their account keys are
       EC P-256/P-384/P-521 or RSA keys. With an external account binding (`eabKeys` in the

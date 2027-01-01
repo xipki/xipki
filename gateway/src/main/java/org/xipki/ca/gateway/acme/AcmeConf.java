@@ -79,6 +79,9 @@ public class AcmeConf {
     // are being validated.
     private int maxProcessingChallengesPerAccount = 100;
 
+    // Maximal number of identifiers (DNS names) of an order.
+    private int maxIdentifiersPerOrder = 100;
+
     private String dbConf;
 
     // optional. If not set, any valid email address will be accepted.
@@ -165,6 +168,14 @@ public class AcmeConf {
 
     public void setMaxProcessingChallengesPerAccount(int maxProcessingChallengesPerAccount) {
       this.maxProcessingChallengesPerAccount = maxProcessingChallengesPerAccount;
+    }
+
+    public int maxIdentifiersPerOrder() {
+      return maxIdentifiersPerOrder;
+    }
+
+    public void setMaxIdentifiersPerOrder(int maxIdentifiersPerOrder) {
+      this.maxIdentifiersPerOrder = maxIdentifiersPerOrder;
     }
 
     public int cacheSize() {
@@ -305,6 +316,10 @@ public class AcmeConf {
             "maxProcessingChallengesPerAccount must be not less than 1");
       }
 
+      if (maxIdentifiersPerOrder < 1) {
+        throw new InvalidConfException("maxIdentifiersPerOrder must be not less than 1");
+      }
+
       if (nonceNumBytes < 12) {
         throw new InvalidConfException("nonceNumBytes must be not less than 12");
       }
@@ -365,6 +380,11 @@ public class AcmeConf {
       i = json.getInt("maxProcessingChallengesPerAccount");
       if (i != null) {
         ret.setMaxProcessingChallengesPerAccount(i);
+      }
+
+      i = json.getInt("maxIdentifiersPerOrder");
+      if (i != null) {
+        ret.setMaxIdentifiersPerOrder(i);
       }
 
       ret.setContactVerifier(json.getString("contactVerifier"));

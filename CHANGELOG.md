@@ -216,6 +216,26 @@ See also <https://github.com/xipki/xipki/releases>
 - Bugfix: ACME: the validation of a single challenge (`http-01`, `tls-alpn-01`) could block all others for a long time,
   if the host has many addresses or sends its TLS handshake very slowly. The time is now limited to 30 seconds in total,
   without the DNS queries.
+- ACME: the challenges are validated in parallel, with limits for each account: new options `challengeValidatorThreads`
+  (default 10) and `maxProcessingChallengesPerAccount` (default 100). Above the latter, the client gets the error
+  `rateLimited` (HTTP 429) with `Retry-After`; a single order may exceed it if no other order of the account is under
+  validation.
+- ACME: an order has at most `maxIdentifiersPerOrder` (new option, default 100) identifiers, and an account at most 10
+  contacts.
+- Bugfix: ACME: an order with several DNS names (more than about 2 with all challenge types), or an account with much
+  data (e.g. a large RSA key and an external account binding), could not be written to the database. The columns
+  `ORDER2.AUTHZS` and `ACCOUNT.DATA` have now the same type as `ORDER2.CSR` (`TEXT`, `LONGTEXT` or `CLOB`) instead of
+  `VARCHAR(2000)`.
+- Upgrade of existing ACME databases (X.509 and C509), because of the changed columns and the new indexes
+  `IDX_ORDER_STATUS` and, for PostgreSQL, Oracle and DB2, `IDX_ORDER_ACCOUNT_STATUS`: stop the gateway, export the
+  database with `export-acme`, create a new one with the current SQL script, and import it with `import-acme`. The
+  gateway logs a warning at the start if the columns are too short, and `import-acme` rejects such a database.
+- Bugfix: ACME: challenges were not validated, if they were not in the cache and the database had more than 1000 pending
+  orders.
+- Bugfix: ACME: an account or order which could not be written to the database prevented others from being written, also
+  at the shutdown of the gateway.
+- Bugfix: ACME: an older copy of an order could replace the cached one if the order was read by several threads, or
+  while it was removed from the cache, so that e.g. the result of a validation was lost.
 - Bugfix: ACME: the CA and the certificate profile of an order with notBefore or notAfter could be missing in the
   database.
 - Bugfix: CA: the removal of expired certificates did not end if a certificate could not be removed, e.g. since a

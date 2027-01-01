@@ -391,6 +391,43 @@ public class X509AcmeResponderTest {
     assertProblem(resp, 400, "unsupportedContact");
   }
 
+  /** An account has at most 10 contacts. */
+  @Test
+  public void tooManyContactsAreRejected() throws Exception {
+    for (int num : new int[] {10, 11}) {
+      String[] contacts = new String[num];
+      for (int i = 0; i < num; i++) {
+        contacts[i] = "mailto:admin" + i + "@example.org";
+      }
+      HttpResponse resp = newClient().post(BASE_URL + "new-account",
+          new JsonMap().put("termsOfServiceAgreed", true).put("contact", contacts));
+      if (num == 10) {
+        Assert.assertEquals(201, resp.statusCode());
+      } else {
+        assertProblem(resp, 400, "invalidContact");
+      }
+    }
+  }
+
+  /** The number of identifiers of an order is limited. */
+  @Test
+  public void tooManyIdentifiersAreRejected() throws Exception {
+    X509AcmeTestClient client = newAccount();
+    for (int num : new int[] {100, 101}) {
+      JsonList identifiers = new JsonList();
+      for (int i = 0; i < num; i++) {
+        identifiers.add(new JsonMap().put("type", "dns").put("value", "n" + i + ".example.org"));
+      }
+      HttpResponse resp = client.post(BASE_URL + "new-order",
+          new JsonMap().put("identifiers", identifiers));
+      if (num == 100) {
+        Assert.assertEquals(201, resp.statusCode());
+      } else {
+        assertProblem(resp, 400, "malformed");
+      }
+    }
+  }
+
   @Test
   public void unsupportedIdentifierTypeIsRejected() throws Exception {
     X509AcmeTestClient client = newAccount();

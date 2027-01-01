@@ -178,7 +178,12 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   private final int syncDbSeconds;
 
-  private final Object validationLock = new Object();
+  // Held while an order is put in the cache, including its read from the database and the write of
+  // the evicted order to the database. Otherwise, an older copy of an order could be cached.
+  private final Object orderLoadLock = new Object();
+
+  // The lock of an account is selected by its ID, two accounts may share a lock.
+  private final Object[] validationLocks = new Object[64];
 
   private volatile boolean stopMe;
 
@@ -188,6 +193,9 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     this.syncDbSeconds = Args.min(syncDbSeconds, "syncDbSeconds", 1);
     this.dataSource    = Args.notNull(dataSource, "dataSource");
     this.dataSource.setIdChecker(this);
+    for (int i = 0; i < validationLocks.length; i++) {
+      validationLocks[i] = new Object();
+    }
   }
 
   @Override
@@ -207,6 +215,16 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   public void start() {
     dataSource.fixJwkSha256();
+
+    try {
+      List<String> columns = dataSource.tooShortColumns();
+      if (!columns.isEmpty()) {
+        LOG.warn("The ACME database has too short columns: {}. Accounts and orders with more data"
+            + " cannot be saved, please upgrade the database.", columns);
+      }
+    } catch (AcmeSystemException ex) {
+      LogUtil.warn(LOG, ex, "could not check the columns of the ACME database");
+    }
 
     Thread t = new Thread(new DataToDbWriter());
     t.setName("dataToDbWriter");
@@ -336,40 +354,44 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
 
   public void addOrder(AcmeOrder order) {
     // set IDs
-    orderCache.put(order.id(), order);
+    synchronized (orderLoadLock) {
+      orderCache.put(order.id(), order);
+    }
     LOG.info("added order {}", order.idText());
   }
 
   public AcmeOrder getOrder(long orderId) throws AcmeSystemException {
     AcmeOrder order = orderCache.get(orderId);
-    if (order == null) {
-      order = dataSource.getOrder(orderId);
-      if (order != null) {
-        orderCache.put(order.id(), order);
-      }
+    if (order != null) {
+      return order;
     }
-    return order;
+
+    synchronized (orderLoadLock) {
+      // read by another thread in the meantime?
+      order = orderCache.get(orderId);
+      if (order == null) {
+        order = dataSource.getOrder(orderId);
+        if (order != null) {
+          orderCache.put(order.id(), order);
+        }
+      }
+      return order;
+    }
   }
 
   public AcmeOrder getOrderForCert(byte[] cert) throws AcmeSystemException {
     String sha256 = AcmeUtils.certSha256(cert);
     // do not read CSR and CERT to save bandwidth.
-    AcmeOrder order = null;
     for (Map.Entry<Long, AcmeOrder> entry : orderCache.snapshot().entrySet()) {
       if (sha256.equals(entry.getValue().getCertSha256())) {
-        order = entry.getValue();
-        break;
+        return entry.getValue();
       }
     }
 
-    if (order == null) {
-      order = dataSource.getOrderForCertSha256(sha256);
-      if (order != null) {
-        orderCache.put(order.id(), order);
-      }
-    }
-
-    return order;
+    // This query may be slow, hence without lock. The order is then got by its ID, so that a
+    // cached one is never replaced by this copy.
+    AcmeOrder order = dataSource.getOrderForCertSha256(sha256);
+    return order == null ? null : getOrder(order.id());
   }
 
   public AcmeChallenge2 getChallenge(ChallId challId) throws AcmeSystemException {
@@ -509,7 +531,9 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   /**
    * Sets the status of the pending challenge to processing, so that it will be validated, if the
    * account has less than the given number of authorizations with a processing challenge. The
-   * check and the change are atomic within this repository.
+   * limit does not apply if no other order of the account has a processing challenge, so that an
+   * order with more authorizations can be validated. The check and the change are atomic within
+   * this repository.
    *
    * @param order the order of the challenge.
    * @param chall the challenge.
@@ -519,14 +543,16 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
    */
   public boolean startValidation(AcmeOrder order, AcmeChallenge chall, int maxPerAccount)
       throws AcmeSystemException {
-    // not the monitor of the repository, which is held while writing all data to the database
-    synchronized (validationLock) {
+    // Not the monitor of the repository, which is held while writing all data to the database, and
+    // not one lock for all accounts, since counting may be slow for an account with many orders.
+    int lockIndex = Math.floorMod(Long.hashCode(order.accountId()), validationLocks.length);
+    synchronized (validationLocks[lockIndex]) {
       if (chall.status() != ChallengeStatus.pending) {
         // started by another request in the meantime
         return true;
       }
 
-      if (numProcessingAuthzs(order.accountId()) >= maxPerAccount) {
+      if (limitReached(order, maxPerAccount)) {
         return false;
       }
 
@@ -535,23 +561,35 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
     }
   }
 
-  private int numProcessingAuthzs(long accountId) throws AcmeSystemException {
+  private boolean limitReached(AcmeOrder order, int maxPerAccount) throws AcmeSystemException {
+    // The limit is reached if the other orders have at least this number of authorizations with a
+    // processing challenge.
+    int maxOthers = Math.max(1, maxPerAccount - numProcessingAuthzs(order));
+
+    // from cache
     Map<Long, AcmeOrder> cachedOrders = orderCache.snapshot();
-    int num = 0;
-    // from database, the cached orders are newer
-    for (ChallId id : dataSource.getChallengesToValidate(accountId)) {
-      if (!cachedOrders.containsKey(id.orderId())) {
-        num++;
+    int numOthers = 0;
+    for (AcmeOrder cached : cachedOrders.values()) {
+      if (cached.accountId() == order.accountId() && cached.id() != order.id()
+          && cached.status() == OrderStatus.pending) {
+        numOthers += numProcessingAuthzs(cached);
       }
     }
 
-    // from cache
-    for (AcmeOrder order : cachedOrders.values()) {
-      if (order.accountId() != accountId || order.status() != OrderStatus.pending
-          || order.authzs() == null) {
-        continue;
-      }
+    if (numOthers >= maxOthers) {
+      return true;
+    }
 
+    // from database, the cached orders are newer
+    Set<Long> excludedIds = new HashSet<>(cachedOrders.keySet());
+    excludedIds.add(order.id());
+    int max = maxOthers - numOthers;
+    return dataSource.countProcessingAuthzs(order.accountId(), excludedIds, max) >= max;
+  }
+
+  private static int numProcessingAuthzs(AcmeOrder order) {
+    int num = 0;
+    if (order.authzs() != null) {
       for (AcmeAuthz authz : order.authzs()) {
         if (authz.status() == AuthzStatus.pending && authz.challenges().stream()
             .anyMatch(c -> c.status() == ChallengeStatus.processing)) {
@@ -613,14 +651,34 @@ public class AcmeRepo implements AcmeDataSource.IdChecker {
   }
 
   private synchronized void writeToDb() throws AcmeSystemException {
-    // save the accounts and orders
-    for (Map.Entry<Long, AcmeAccount> account : accountCache.snapshot().entrySet()) {
-      account.getValue().flush();
+    // save the accounts, the orders refer to them
+    for (AcmeAccount account : accountCache.snapshot().values()) {
+      try {
+        account.flush();
+      } catch (AcmeSystemException | RuntimeException ex) {
+        handleWriteError(ex, "AcmeAccount " + account.idText());
+      }
     }
 
-    // save the accounts and orders
-    for (Map.Entry<Long, AcmeOrder> order : orderCache.snapshot().entrySet()) {
-      order.getValue().flush();
+    // save the orders
+    for (AcmeOrder order : orderCache.snapshot().values()) {
+      try {
+        order.flush();
+      } catch (AcmeSystemException | RuntimeException ex) {
+        handleWriteError(ex, "AcmeOrder " + order.idText());
+      }
+    }
+  }
+
+  /**
+   * An account or order which cannot be written must not prevent the others from being written; it
+   * is tried again in the next run. But if the database is not available, the run is stopped,
+   * since each attempt would wait for the timeout of the connection.
+   */
+  private void handleWriteError(Exception ex, String entry) throws AcmeSystemException {
+    LogUtil.error(LOG, ex, "error writing " + entry + " to the database");
+    if (!dataSource.isAvailable()) {
+      throw new AcmeSystemException("database is not available", ex);
     }
   }
 

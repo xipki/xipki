@@ -178,6 +178,8 @@ public class X509AcmeResponder {
 
   private final int maxProcessingChallengesPerAccount;
 
+  private final int maxIdentifiersPerOrder;
+
   private final X509CertEnroller certEnroller;
 
   private final AtomicLong lastOrdersCleaned = new AtomicLong(0);
@@ -367,6 +369,7 @@ public class X509AcmeResponder {
     }
 
     this.maxProcessingChallengesPerAccount = conf.maxProcessingChallengesPerAccount();
+    this.maxIdentifiersPerOrder = conf.maxIdentifiersPerOrder();
     this.challengeValidator = new ChallengeValidator(repo, conf, basedir);
     this.certEnroller = new X509CertEnroller(repo, sdk);
   }
@@ -941,6 +944,11 @@ public class X509AcmeResponder {
         if (size == 0) {
           throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
               "no identifier is specified");
+        }
+
+        if (size > maxIdentifiersPerOrder) {
+          throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+              "too many identifiers, at most " + maxIdentifiersPerOrder + " are allowed");
         }
 
         int numChalls = 0;
@@ -1611,6 +1619,11 @@ public class X509AcmeResponder {
     if (contacts == null || contacts.isEmpty()) {
       throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.invalidContact,
           "no contact is specified");
+    }
+
+    if (contacts.size() > MAX_CONTACTS) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.invalidContact,
+          "too many contacts, at most " + MAX_CONTACTS + " are allowed");
     }
 
     for (String contact : contacts) {

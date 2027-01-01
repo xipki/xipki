@@ -174,6 +174,8 @@ public class C509AcmeResponder {
 
   private final int maxProcessingChallengesPerAccount;
 
+  private final int maxIdentifiersPerOrder;
+
   private final C509CertEnroller certEnroller;
 
   private final AtomicLong lastOrdersCleaned = new AtomicLong(0);
@@ -301,6 +303,7 @@ public class C509AcmeResponder {
     // not the file of the X.509 ACME service in the same base directory
     this.nonceManager = new NonceManager(conf.nonceNumBytes(), basedir, ".nonces-c509");
     this.maxProcessingChallengesPerAccount = conf.maxProcessingChallengesPerAccount();
+    this.maxIdentifiersPerOrder = conf.maxIdentifiersPerOrder();
     this.challengeValidator = new ChallengeValidator(repo, conf, basedir);
     this.certEnroller = new C509CertEnroller(repo, sdk);
   }
@@ -896,6 +899,11 @@ public class C509AcmeResponder {
           "no identifier is specified");
     }
 
+    if (size > maxIdentifiersPerOrder) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.malformed,
+          "too many identifiers, at most " + maxIdentifiersPerOrder + " are allowed");
+    }
+
     // canonicalize and validate the identifiers
     List<C509Identifier> canonIds = new ArrayList<>(size);
     int numChalls = 0;
@@ -1470,6 +1478,11 @@ public class C509AcmeResponder {
   }
 
   private void verifyContacts(List<String> contacts) throws AcmeProtocolException {
+    if (contacts.size() > MAX_CONTACTS) {
+      throw new AcmeProtocolException(SC_BAD_REQUEST, AcmeError.invalidContact,
+          "too many contacts, at most " + MAX_CONTACTS + " are allowed");
+    }
+
     for (String contact : contacts) {
       int rc = contactVerifier.verfifyContact(contact);
       if (rc == ContactVerifier.unsupportedContact) {

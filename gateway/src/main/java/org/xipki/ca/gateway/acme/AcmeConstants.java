@@ -92,4 +92,7 @@ public class AcmeConstants {
 
   public static final String TLS_ALPN_01 = "tls-alpn-01";
 
+  /** Maximal number of contacts of an account. */
+  public static final int MAX_CONTACTS = 10;
+
 }

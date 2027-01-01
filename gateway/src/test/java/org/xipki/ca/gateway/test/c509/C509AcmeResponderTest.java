@@ -76,6 +76,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -826,6 +827,39 @@ public class C509AcmeResponderTest {
       Assert.fail("tls-alpn-01 must be rejected");
     } catch (InvalidConfException ex) {
       Assert.assertTrue(ex.getMessage(), ex.getMessage().contains("tls-alpn-01"));
+    }
+  }
+
+  /** An order has at most 100 identifiers, and an account at most 10 contacts. */
+  @Test
+  public void tooManyIdentifiersAndContactsAreRejected() throws Exception {
+    C509AcmeClient client = newAccountClient();
+    List<C509Identifier> identifiers = new ArrayList<>();
+    for (int i = 0; i < 100; i++) {
+      identifiers.add(new C509Identifier("dns", "n" + i + ".example.org"));
+    }
+    Assert.assertEquals(100,
+        client.newOrder(identifiers, null, null).order().authorizations().size());
+
+    identifiers.add(new C509Identifier("dns", "n100.example.org"));
+    try {
+      client.newOrder(identifiers, null, null);
+      Assert.fail("too many identifiers must be rejected");
+    } catch (AcmeClientException ex) {
+      assertError("malformed", ex);
+    }
+
+    List<String> contacts = new ArrayList<>();
+    for (int i = 0; i < 11; i++) {
+      contacts.add("mailto:admin" + i + "@example.org");
+    }
+    KeyPairGenerator kpGen = KeyPairGenerator.getInstance("EC");
+    kpGen.initialize(new ECGenParameterSpec("secp256r1"));
+    try {
+      newClient(kpGen.generateKeyPair(), responder).newAccount(contacts, true, null, false);
+      Assert.fail("too many contacts must be rejected");
+    } catch (AcmeClientException ex) {
+      assertError("invalidContact", ex);
     }
   }
 

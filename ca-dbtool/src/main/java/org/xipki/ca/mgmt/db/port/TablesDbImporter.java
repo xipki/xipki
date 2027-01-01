@@ -86,6 +86,11 @@ class TablesDbImporter extends DbPorter {
     }
 
     TablesDbExporter.assertTablesExist(datasource, connection, db);
+    if (db == PortDb.ACME) {
+      assertNotTooShort("ACCOUNT", "DATA");
+      assertNotTooShort("ORDER2", "AUTHZS");
+    }
+
     int schemaVersion = json.getNnInt("dbSchemaVersion");
     if (schemaVersion != dbSchemaVersion) {
       throw new DataAccessException("schema version mismatch: the export has " + schemaVersion
@@ -144,6 +149,19 @@ class TablesDbImporter extends DbPorter {
     IoUtil.deleteFile0(processFile);
     System.out.println(" imported " + db + " database");
   } // method importToDb
+
+  /**
+   * The ACME databases created with an earlier build have VARCHAR(2000) in columns which may need
+   * more; the schema version is the same.
+   */
+  private void assertNotTooShort(String table, String column) throws DataAccessException {
+    int length = datasource.varcharLength(connection, table, column);
+    if (length > 0 && length <= 2000) {
+      throw new DataAccessException("the column " + table + "." + column + " of database "
+          + datasource.name() + " is too short (" + length + " characters): create the database "
+          + "with the current SQL script");
+    }
+  }
 
   private void assertEmpty(String table) throws DataAccessException {
     if (count(table) != 0) {

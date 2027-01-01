@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * ACME Data Source.
@@ -82,6 +83,8 @@ public class AcmeDataSource {
   private final String sqlGetOrderByCertSha256;
 
   private final DataSourceWrapper dataSource;
+
+  private static final int CHALL_PAGE_SIZE = 100;
 
   private final SecureRandom rnd = RandomUtil.random();
 
@@ -651,41 +654,115 @@ public class AcmeDataSource {
     return orderIds;
   }
 
+  /**
+   * Returns the processing challenges of the pending orders, at most one for each authorization.
+   * Those of expired orders are included, so that these orders are set to invalid. The number is
+   * limited to about 1000; the others are returned once these have been validated.
+   *
+   * @return the challenges.
+   * @throws AcmeSystemException if the database could not be read.
+   */
   public List<ChallId> getChallengesToValidate() throws AcmeSystemException {
-    return getChallengesToValidate(null);
+    return getProcessingChallenges(null, Set.of(), 1000);
   }
 
   /**
-   * Returns the challenges to be validated.
+   * Counts the pending authorizations with a processing challenge in the pending and not expired
+   * orders of the account.
    *
-   * @param accountId the account, or {@code null} for all accounts.
-   * @return the challenges, at most one for each authorization.
+   * @param accountId the account.
+   * @param excludedOrderIds the orders which are not counted.
+   * @param max the number at which the counting is stopped.
+   * @return the number, if less than {@code max}; otherwise a number not less than {@code max}.
    * @throws AcmeSystemException if the database could not be read.
    */
-  public List<ChallId> getChallengesToValidate(Long accountId) throws AcmeSystemException {
-    final String sql = dataSource.buildSelectFirstSql(1000,
-        "ID,AUTHZS FROM ORDER2 WHERE STATUS=?" + (accountId == null ? "" : " AND ACCOUNT_ID=?"));
-    PreparedStatement ps = prepareStatement(sql);
-    ResultSet rs = null;
-    try {
-      ps.setInt(1, OrderStatus.pending.code());
-      if (accountId != null) {
-        ps.setLong(2, accountId);
-      }
-      rs = ps.executeQuery();
+  public int countProcessingAuthzs(long accountId, Set<Long> excludedOrderIds, int max)
+      throws AcmeSystemException {
+    return getProcessingChallenges(accountId, excludedOrderIds, max).size();
+  }
 
-      List<ChallId> ids =  new LinkedList<>();
-      while (rs.next()) {
-        List<AcmeAuthz> authzs = AcmeAuthz.decodeAuthzs(rs.getString("AUTHZS"));
-        addChallengesToValidate(ids, rs.getLong("ID"), authzs);
+  /**
+   * Reads the processing challenges. There may be many pending orders: only those with a
+   * processing challenge are read, in small pages, and not more than needed to reach the maximal
+   * number.
+   *
+   * @param accountId the account whose not expired orders are considered, or {@code null} for all
+   *        orders of all accounts.
+   */
+  private List<ChallId> getProcessingChallenges(
+      Long accountId, Set<Long> excludedOrderIds, int max) throws AcmeSystemException {
+    // LIKE selects the candidates, the exact check is done with the decoded authorizations
+    final String sql = dataSource.buildSelectFirstSql(CHALL_PAGE_SIZE, "ID",
+        "ID,AUTHZS FROM ORDER2 WHERE STATUS=? AND ID>?"
+        + (accountId == null ? "" : " AND ACCOUNT_ID=? AND EXPIRES>?")
+        + " AND AUTHZS LIKE '%\"" + ChallengeStatus.processing.name() + "\"%'");
+    final long now = Instant.now().getEpochSecond();
+
+    List<ChallId> ids = new LinkedList<>();
+    long lastId = Long.MIN_VALUE;
+    while (true) {
+      int numRows = 0;
+      PreparedStatement ps = prepareStatement(sql);
+      ResultSet rs = null;
+      try {
+        ps.setInt(1, OrderStatus.pending.code());
+        ps.setLong(2, lastId);
+        if (accountId != null) {
+          ps.setLong(3, accountId);
+          ps.setLong(4, now);
+        }
+        rs = ps.executeQuery();
+
+        while (ids.size() < max && rs.next()) {
+          numRows++;
+          lastId = rs.getLong("ID");
+          if (!excludedOrderIds.contains(lastId)) {
+            addChallengesToValidate(ids, lastId, AcmeAuthz.decodeAuthzs(rs.getString("AUTHZS")));
+          }
+        }
+      } catch (SQLException ex) {
+        throw new AcmeSystemException(dataSource.translate(sql, ex));
+      } catch (CodecException ex) {
+        throw new AcmeSystemException(ex);
+      } finally {
+        dataSource.releaseResources(ps, rs);
       }
-      return ids;
-    } catch (SQLException ex) {
-      throw new AcmeSystemException(dataSource.translate(sql, ex));
-    } catch (CodecException ex) {
-      throw new AcmeSystemException(ex);
-    } finally {
-      dataSource.releaseResources(ps, rs);
+
+      if (ids.size() >= max || numRows < CHALL_PAGE_SIZE) {
+        return ids;
+      }
+    }
+  }
+
+  /**
+   * Returns the columns which are too short: the databases created with an earlier build have
+   * VARCHAR(2000) for the data of the accounts and orders.
+   *
+   * @return the columns as table.column(length).
+   * @throws AcmeSystemException if the database could not be read.
+   */
+  public List<String> tooShortColumns() throws AcmeSystemException {
+    List<String> ret = new ArrayList<>(2);
+    for (String[] column : new String[][] {{"ACCOUNT", "DATA"}, {"ORDER2", "AUTHZS"}}) {
+      try {
+        int length = dataSource.varcharLength(null, column[0], column[1]);
+        if (length > 0 && length <= 2000) {
+          ret.add(column[0] + "." + column[1] + "(" + length + ")");
+        }
+      } catch (DataAccessException ex) {
+        throw new AcmeSystemException(ex);
+      }
+    }
+    return ret;
+  }
+
+  /** Returns whether a connection to the database can be got. */
+  public boolean isAvailable() {
+    try {
+      dataSource.returnConnection(dataSource.getConnection());
+      return true;
+    } catch (DataAccessException ex) {
+      return false;
     }
   }
 
