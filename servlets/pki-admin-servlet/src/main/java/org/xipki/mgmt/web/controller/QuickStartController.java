@@ -33,7 +33,7 @@ public final class QuickStartController {
     return ApiResponse.ok(service.status());
   }
 
-  /** Starts or resumes Quick Start after global permission and recent-auth checks. */
+  /** Starts or resumes Quick Start after checking deployment ownership and permission. */
   public ApiResponse<QuickStartStatus> execute(QuickStartRequest request) throws CaMgmtException {
     requireSuperAdmin();
     access.requireGlobal("CA_CREATE_ROOT");

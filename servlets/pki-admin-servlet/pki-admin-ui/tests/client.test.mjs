@@ -92,6 +92,23 @@ test('initial anonymous session check rejects quietly without reloading the logi
   assert.deepEqual(client.notices, [])
 })
 
+test('aborted certificate previews reject quietly without retries or failure notifications', async () => {
+  const client = clients()
+  let previews = 0
+  client.setAdapter(async (config) => {
+    if (config.url === '/api/auth/csrf') return successfulAdapter(config)
+    previews++
+    throw new axios.CanceledError('canceled', config)
+  })
+  await assert.rejects(
+    client.default.post('/api/configuration/certificate', { certificate: 'public test material' }),
+    (error) => error.code === 'ERR_CANCELED',
+  )
+  assert.equal(previews, 1)
+  assert.deepEqual(client.notices, [])
+  assert.deepEqual(client.events, [])
+})
+
 test('a denied expired bootstrap clears cached CSRF for an explicit retry without replaying the write', async () => {
   const client = clients()
   let tokens = 0,

@@ -20,8 +20,8 @@ import {
 } from 'antd'
 import { useI18n } from '../../i18n'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import { caEnrollmentApi, type CaEnrollment } from '../../api/ca'
+import CsrField from '../../components/CsrField'
 import CaKeyFields, { readMaterial } from './CaKeyFields'
 import { enrollmentActions, newIdempotencyKey, pemLabel, publicPem } from './enrollment-policy'
 import type { CaEnrollmentParent, FormValues } from '../../types/api'
@@ -45,8 +45,7 @@ export default function CaEnrollmentPage({
   onCreated?: (name: string) => void
 }) {
   const { t } = useI18n(),
-    can = useCan(),
-    { authorize, dialog } = useReauthentication()
+    can = useCan()
   const [form] = Form.useForm(),
     [responseForm] = Form.useForm()
   const [parents, setParents] = useState<CaEnrollmentParent[]>([]),
@@ -86,60 +85,68 @@ export default function CaEnrollmentPage({
     setOperations((old) => [op, ...old.filter((item) => item.operationId !== op.operationId)])
   }
   async function prepare() {
+    if (busy) return
     const values: FormValues = await form.validateFields()
-    authorize(t('Prepare intermediate CA'), async () => {
-      setBusy(true)
-      try {
-        const body: FormValues = { ...values, idempotencyKey: idempotency.current }
-        if (values.mode === 'EXTERNAL') {
-          delete body.parentCa
-          delete body.profile
-        }
-        if (values.purpose === 'SIGN_ONLY') {
-          delete body.name
-          delete body.key
-          body.mode = 'ONLINE'
-        }
-        const r = await caEnrollmentApi.prepare(body)
-        update(r.data.data)
-        form.resetFields()
-        idempotency.current = newIdempotencyKey()
-      } catch {
-        /* Shared client reports the error; reuse idempotency key if the response was lost. */
-      } finally {
-        setBusy(false)
+    setBusy(true)
+    try {
+      const body: FormValues = { ...values, idempotencyKey: idempotency.current }
+      if (values.mode === 'EXTERNAL') {
+        delete body.parentCa
+        delete body.profile
       }
-    })
+      if (values.purpose === 'SIGN_ONLY') {
+        delete body.name
+        delete body.key
+        body.mode = 'ONLINE'
+      }
+      if (typeof body.csr === 'string') body.csr = body.csr.trim()
+      if (body.csr instanceof File) {
+        try {
+          body.csr = await readMaterial(body.csr)
+        } catch {
+          form.setFields([{ name: 'csr', errors: [t('Unable to read the CSR file')] }])
+          return
+        }
+      }
+      const r = await caEnrollmentApi.prepare(body)
+      update(r.data.data)
+      form.resetFields()
+      idempotency.current = newIdempotencyKey()
+    } catch {
+      /* Shared client reports the error; reuse idempotency key if the response was lost. */
+    } finally {
+      setBusy(false)
+    }
   }
   function act(action: string) {
     if (!selected || busy) return
     void (async () => {
       const extra = action === 'certificate' ? await responseForm.validateFields() : {}
-      authorize(t('Continue CA enrollment'), async () => {
-        setBusy(true)
-        try {
-          const r = await caEnrollmentApi.action(selected, action, {
-            ...extra,
-            ...(action === 'reconcile'
-              ? {
-                  confirmRegistrationNotCompleted: confirmRegistration,
-                  confirmIssuanceNotCompleted: confirmIssuance,
-                }
-              : {}),
-          })
-          update(r.data.data)
-          responseForm.resetFields()
-          setConfirmRegistration(false)
-          setConfirmIssuance(false)
-          if (r.data.data.status === 'REGISTERED') {
-            message.success(t('CA saved. Configure associations and activate when ready.'))
-            if (r.data.data.data.name) onCreated?.(r.data.data.data.name)
-          }
-        } finally {
-          setBusy(false)
+      setBusy(true)
+      try {
+        const r = await caEnrollmentApi.action(selected, action, {
+          ...extra,
+          ...(action === 'reconcile'
+            ? {
+                confirmRegistrationNotCompleted: confirmRegistration,
+                confirmIssuanceNotCompleted: confirmIssuance,
+              }
+            : {}),
+        })
+        update(r.data.data)
+        responseForm.resetFields()
+        setConfirmRegistration(false)
+        setConfirmIssuance(false)
+        if (r.data.data.status === 'REGISTERED') {
+          message.success(t('CA saved. Configure associations and activate when ready.'))
+          if (r.data.data.data.name) onCreated?.(r.data.data.data.name)
         }
-      })
-    })().catch(() => {})
+      } finally {
+        setBusy(false)
+      }
+    })().catch(() => {
+      /* Form validation or the API client reports the failure. */
+    })
   }
   const actionLabels: Record<string, string> = {
     issue: t('Issue intermediate certificate'),
@@ -254,25 +261,7 @@ export default function CaEnrollmentPage({
               <CaKeyFields />
             </>
           )}
-          <>
-            <Form.Item label={t('CSR file')} required>
-              <input
-                type="file"
-                accept=".csr,.pem,.der,.c509"
-                aria-label={t('CSR file')}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file)
-                    void readMaterial(file)
-                      .then((value) => form.setFieldValue('csr', value))
-                      .catch((error) => message.error(t(error.message)))
-                }}
-              />
-            </Form.Item>
-            <Form.Item name="csr" hidden rules={[{ required: true }]}>
-              <Input />
-            </Form.Item>
-          </>
+          <CsrField />
           {mode === 'ONLINE' && (
             <>
               <Form.Item name="notBefore" label={t('Not before (optional UTC)')}>
@@ -501,7 +490,6 @@ export default function CaEnrollmentPage({
           </Space>
         </Card>
       )}
-      {dialog}
     </Space>
   )
 }

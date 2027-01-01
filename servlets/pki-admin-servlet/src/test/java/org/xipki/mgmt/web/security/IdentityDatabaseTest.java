@@ -9,13 +9,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.xipki.datasource.DataSourceWrapper;
+import org.xipki.mgmt.web.TestDatabases;
 import org.xipki.mgmt.web.audit.AuditEvent;
 import org.xipki.mgmt.web.audit.AuditService;
 import org.xipki.mgmt.web.core.AccessDeniedException;
 import org.xipki.mgmt.web.core.ApiException;
 import org.xipki.mgmt.web.core.Config;
-import org.xipki.datasource.DataSourceWrapper;
-import org.xipki.mgmt.web.TestDatabases;
 import org.xipki.mgmt.web.core.Jdbc;
 import org.xipki.mgmt.web.core.Password;
 import org.xipki.mgmt.web.core.RequestContext;
@@ -180,7 +180,7 @@ class IdentityDatabaseTest {
   }
 
   @Test
-  void fixationCsrfIdleRecentAndVersionRevocationUseStoredState() {
+  void sessionFixationCsrfPasswordConfirmationAndExpiryUseStoredState() {
     Exchange initial = new Exchange();
     String oldCsrf = sessions.csrf(initial.req, initial.resp), oldCookie = initial.cookie();
     var admin = users.loadUserByUsername(ADMIN);
@@ -189,9 +189,6 @@ class IdentityDatabaseTest {
     assertNotEquals(oldCookie, cookie);
     String csrf = sessions.csrf(initial.req, initial.resp);
     assertNotEquals(oldCsrf, csrf);
-    assertTrue(
-        SessionManager.recent(
-            SessionManager.reauthenticatedAt(initial.req), System.currentTimeMillis()));
     Exchange authenticated = new Exchange(cookie);
     assertNotNull(sessions.authenticate(authenticated.req, authenticated.resp));
     assertThrows(AccessDeniedException.class, () -> sessions.requireCsrf(authenticated.req));
@@ -200,18 +197,33 @@ class IdentityDatabaseTest {
     authenticated.headers.put("X-CSRF-TOKEN", csrf);
     assertDoesNotThrow(() -> sessions.requireCsrf(authenticated.req));
     String digest = SessionManager.hash(cookie);
-    jdbc.update("UPDATE lite_session SET recent_auth_ms=0 WHERE token_hash=?", digest);
+    jdbc.update("UPDATE lite_session SET recent_auth_ms=created_ms WHERE token_hash=?", digest);
     Exchange stale = new Exchange(cookie);
     sessions.authenticate(stale.req, stale.resp);
     RequestContext.bind(stale.req, admin);
-    assertThrows(AccessDeniedException.class, RecentAuthentication::require);
-    sessions.confirm(stale.req);
-    assertDoesNotThrow(RecentAuthentication::require);
+    assertThrows(AccessDeniedException.class,
+        () -> SessionManager.requirePasswordConfirmation(stale.req));
+    long now = System.currentTimeMillis();
+    for (long invalid : List.of(now - 300_001, now + 60_000)) {
+      jdbc.update("UPDATE lite_session SET created_ms=?,recent_auth_ms=? WHERE token_hash=?",
+          now - 600_000, invalid, digest);
+      assertThrows(AccessDeniedException.class,
+          () -> SessionManager.requirePasswordConfirmation(stale.req));
+    }
+    SessionManager.confirm(stale.req);
+    // A failed reset rolls back its confirmation together with the password change.
+    assertThrows(Jdbc.DataAccessException.class, () -> tx.executeWithoutResult(status -> {
+      SessionManager.requirePasswordConfirmation(stale.req);
+      status.setRollbackOnly();
+    }));
+    SessionManager.requirePasswordConfirmation(stale.req);
+    assertThrows(AccessDeniedException.class,
+        () -> SessionManager.requirePasswordConfirmation(stale.req));
     jdbc.update(
         "UPDATE lite_session SET last_access_ms=? WHERE token_hash=?",
         System.currentTimeMillis() - 1_800_001, digest);
     assertNull(sessions.authenticate(new Exchange(cookie).req, new Exchange().resp));
-    assertThrows(AccessDeniedException.class, () -> sessions.confirm(stale.req));
+    assertThrows(AccessDeniedException.class, () -> SessionManager.confirm(stale.req));
     assertNull(sessions.authenticate(new Exchange(oldCookie).req, new Exchange().resp));
   }
 

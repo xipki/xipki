@@ -207,7 +207,14 @@ public class CaKeyMaterialService {
    */
   public static String base64Certificate(String value) {
     String text = value.strip();
-    if (!text.startsWith("-----BEGIN")) {
+    if (text.startsWith("-----BEGIN")) {
+      String label = text.startsWith("-----BEGIN C509 ") ? "C509 CERTIFICATE" : "CERTIFICATE";
+      String end = "-----END " + label + "-----";
+      if (!text.startsWith("-----BEGIN " + label + "-----") || !text.endsWith(end)
+          || text.indexOf(end) != text.length() - end.length()) {
+        throw new IllegalArgumentException("Expected a single certificate");
+      }
+    } else {
       text = text.replaceAll("\\s+", "");
     }
     return Base64.encodeToString(certificate(text).getEncoded());

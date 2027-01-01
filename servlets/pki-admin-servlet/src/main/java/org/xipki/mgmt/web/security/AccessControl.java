@@ -132,9 +132,6 @@ public class AccessControl {
                             && b.definition().permissions().contains(permission))) {
       throw denied();
     }
-    if (PermissionCatalog.get(permission).recentAuthRequired()) {
-      RecentAuthentication.require();
-    }
   }
 
   public CaIdentity identity(String input) throws CaMgmtException {
@@ -221,7 +218,6 @@ public class AccessControl {
       if (!has("CA_ISSUE_SUBCA") || !allows("CA_ISSUE_SUBCA", identity, canonical)) {
         throw denied();
       }
-      RecentAuthentication.require();
     } else if (permission.equals("CA_ISSUE_SUBCA")) {
       throw denied();
     }

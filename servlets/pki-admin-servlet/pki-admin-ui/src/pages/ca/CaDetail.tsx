@@ -26,7 +26,6 @@ import { useCan } from '../../auth'
 import CaConfigEditor from './CaConfigEditor'
 import CaAssociations from './CaAssociations'
 import CaRevoke from './CaRevoke'
-import { useReauthentication } from '../../components/Reauthentication'
 import type { CaDetails } from '../../types/api'
 
 const CaDetail: React.FC = () => {
@@ -50,7 +49,6 @@ const CaDetail: React.FC = () => {
   const generation = useRef(0)
   const can = useCan()
   const navigate = useNavigate()
-  const { authorize, dialog } = useReauthentication(name)
   const refresh = () => {
     if (!currentRoute()) return
     const request = ++generation.current
@@ -242,11 +240,7 @@ const CaDetail: React.FC = () => {
                     ? can('CA_UNREVOKE', data) && (
                         <Popconfirm
                           title={t('Unrevoke this CA?')}
-                          onConfirm={() =>
-                            authorize(t('Unrevoke CA'), () =>
-                              mutate(() => caApi.unrevoke(name), t('CA unrevoked')),
-                            )
-                          }
+                          onConfirm={() => mutate(() => caApi.unrevoke(name), t('CA unrevoked'))}
                         >
                           <Button>{t('Unrevoke CA')}</Button>
                         </Popconfirm>
@@ -343,7 +337,6 @@ const CaDetail: React.FC = () => {
         ]}
       />
       {revoking && <CaRevoke name={name} onClose={() => setRevoking(false)} onSaved={refresh} />}
-      {dialog}
     </div>
   )
 }

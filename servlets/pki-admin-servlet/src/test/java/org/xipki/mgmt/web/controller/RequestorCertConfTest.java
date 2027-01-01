@@ -7,10 +7,13 @@ import org.junit.jupiter.api.Test;
 import org.xipki.codec.Base64;
 import org.xipki.mgmt.web.TestCertificates;
 import org.xipki.mgmt.web.core.ApiException;
+import org.xipki.mgmt.web.core.Json;
+import org.xipki.mgmt.web.dto.CertRequests.Inspection;
 import org.xipki.mgmt.web.service.CertificateMaterial;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -53,6 +56,17 @@ class RequestorCertConfTest {
     // other types and an unchanged configuration are passed as they are
     assertEquals("a=b", RequestorController.certConf("other", "a=b"));
     assertNull(RequestorController.certConf("cert", null));
+  }
+
+  @Test
+  void previewsC509WithoutConvertingTheCertificateToX509() throws Exception {
+    var controller = new CertController(null, null, null);
+    var summary = controller.inspectCertificate(new Inspection(C509_CERT)).getData();
+    var fields = Json.read(Json.write(summary), Map.class);
+    var cert = CertificateMaterial.parseCertificate(Base64.decode(C509_CERT));
+    assertEquals(C509_CERT, fields.get("base64"));
+    assertEquals(cert.subjectText(), fields.get("subject"));
+    assertEquals(cert.issuerText(), fields.get("issuer"));
   }
 
   @Test

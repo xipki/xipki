@@ -75,9 +75,6 @@ public final class CaFieldPermissions {
       if (!access.allows(action, identity, null)) {
         throw new AccessDeniedException("Permission denied");
       }
-      if (PermissionCatalog.get(action).recentAuthRequired()) {
-        RecentAuthentication.require();
-      }
     }
     if (Boolean.TRUE.equals(request.getReplaceSigner()) && request.getKey() == null) {
       throw new IllegalArgumentException("Signer replacement requires structured key material");
@@ -86,9 +83,6 @@ public final class CaFieldPermissions {
         && request.getEncodedCert() == null
         && request.getEncodedCertchain() == null) {
       throw new IllegalArgumentException("Certificate replacement requires certificate material");
-    }
-    if (Boolean.TRUE.equals(request.getAcceptUnknownRevocation())) {
-      RecentAuthentication.require();
     }
     return identity.name();
   }

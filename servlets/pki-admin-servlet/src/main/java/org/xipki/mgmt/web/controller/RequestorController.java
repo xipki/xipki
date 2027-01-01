@@ -61,8 +61,20 @@ public class RequestorController {
     NameTypeConfDto dto = new NameTypeConfDto();
     dto.setName(entry.ident().name());
     dto.setType(entry.type());
-    EntityConfiguration.read(dto, entry.conf(), "cert".equalsIgnoreCase(entry.type()));
-    dto.setFaulty(entry.faulty());
+    boolean publicConf = "cert".equalsIgnoreCase(entry.type());
+    boolean faulty = entry.faulty();
+    String conf = null;
+    if (publicConf) {
+      try {
+        // Remote entries may omit the faulty flag. Never expose invalid legacy material.
+        conf = CaKeyMaterialService.base64Certificate(entry.conf());
+      } catch (ApiException | IllegalArgumentException ex) {
+        publicConf = false;
+        faulty = true;
+      }
+    }
+    EntityConfiguration.read(dto, conf, publicConf);
+    dto.setFaulty(faulty);
     return dto;
   }
 

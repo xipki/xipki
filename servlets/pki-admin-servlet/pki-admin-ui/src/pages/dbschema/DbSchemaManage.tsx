@@ -20,7 +20,6 @@ import {
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { dbSchemaApi } from '../../api/system'
 import { useCan } from '../../auth'
-import { useReauthentication } from '../../components/Reauthentication'
 import { errorMessage, type FormValues } from '../../types/api'
 
 /** A DBSCHEMA entry; reserved entries are managed by the CA and cannot be edited or deleted. */
@@ -29,7 +28,6 @@ type DbSchema = { name: string; value: string; reserved: boolean }
 const DbSchemaManage: React.FC = () => {
   const { t } = useI18n()
   const can = useCan()
-  const { authorize, dialog } = useReauthentication()
   const [data, setData] = useState<DbSchema[]>([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -120,10 +118,7 @@ const DbSchemaManage: React.FC = () => {
               </Button>
             )}
             {can('DBSCHEMA_DELETE') && (
-              <Popconfirm
-                title={t('Delete?')}
-                onConfirm={() => authorize(t('Database Schema'), () => handleDelete(record.name))}
-              >
+              <Popconfirm title={t('Delete?')} onConfirm={() => handleDelete(record.name)}>
                 <Button size="small" danger>
                   {t('Delete')}
                 </Button>
@@ -160,11 +155,7 @@ const DbSchemaManage: React.FC = () => {
         }}
         onOk={() => form.submit()}
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) => authorize(t('Database Schema'), () => handleSubmit(values))}
-        >
+        <Form form={form} layout="vertical" onFinish={handleSubmit}>
           {!editItem && (
             <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}>
               <Input />
@@ -175,7 +166,6 @@ const DbSchemaManage: React.FC = () => {
           </Form.Item>
         </Form>
       </Modal>
-      {dialog}
     </div>
   )
 }

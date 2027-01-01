@@ -27,6 +27,12 @@ const path = (ca: string, serial: string) =>
 
 export { canIssueFromCa } from '../ca-availability'
 
+export function csrUpload(csr: File | string): File {
+  return typeof csr === 'string'
+    ? new File([csr.trim()], 'request.csr', { type: 'application/pkcs10' })
+    : csr
+}
+
 export const certApi = {
   list: (params: CertificateQuery) => api.get('/api/cert', { params }),
   get: (ca: string, serial: string) => api.get(path(ca, serial)),

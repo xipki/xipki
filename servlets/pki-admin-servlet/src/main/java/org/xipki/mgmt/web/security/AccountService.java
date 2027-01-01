@@ -84,9 +84,6 @@ public class AccountService {
                         && b.definition().permissions().contains(permission))) {
       throw new AccessDeniedException("Permission denied");
     }
-    if (PermissionCatalog.get(permission).recentAuthRequired()) {
-      RecentAuthentication.require();
-    }
     return actor;
   }
 
@@ -241,11 +238,11 @@ public class AccountService {
 
   /** Replaces an account password with a one-time value and rate-limits repeated resets. */
   public String resetPassword(long id) {
-    RecentAuthentication.require();
     return locked(
         () -> {
           var actor = requirePermission("USER_PASSWORD_RESET");
           manageable(actor, id);
+          SessionManager.requirePasswordConfirmation(RequestContext.request());
           view(id);
           var allowedAt = jdbc.query("SELECT reset_allowed_at FROM web_user WHERE id=?",
               (rs, n) -> Optional.ofNullable(rs.getTimestamp(1)), id);
@@ -279,7 +276,6 @@ public class AccountService {
   }
 
   public void replaceBindings(long id, List<RoleBinding> bindings) {
-    RecentAuthentication.require();
     if (bindings == null
         || bindings.size() > 100
         || new HashSet<>(bindings).size() != bindings.size()) {

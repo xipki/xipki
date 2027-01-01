@@ -18,6 +18,18 @@ import java.util.Objects;
 public final class CertRequests {
   private CertRequests() {}
 
+  public static final class Inspection implements Json.Data {
+    private final String certificate;
+
+    public Inspection(String certificate) {
+      this.certificate = certificate;
+    }
+
+    public String certificate() {
+      return certificate;
+    }
+  }
+
   public static final class EnrollmentTarget implements Json.Data {
     private final String ca;
     private final String profile;
