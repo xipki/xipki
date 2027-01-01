@@ -45,7 +45,7 @@
     <slf4j.version>2.0.20</slf4j.version>
 
     <!-- JDBC drivers copied to the setup by the assemblies, h2 also for the tests -->
-    <jdbc.h2.version>2.5.252</jdbc.h2.version>
+    <jdbc.h2.version>2.6.260</jdbc.h2.version>
     <jdbc.mariadb.version>3.5.11</jdbc.mariadb.version>
 
     <!-- Only for test purpose -->
