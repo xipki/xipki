@@ -157,15 +157,17 @@ public interface CertStore {
       throws OperationException;
 
   /**
-   * Get certificate for given subject and transactionId.
+   * Get the latest certificate of the CA for given subject and transactionId.
    *
+   * @param ca the CA which issued the certificate.
    * @param subjectName Subject of Certificate or requested Subject.
    * @param transactionId the transactionId
    * @return certificate for given subject and transactionId.
    * @throws OperationException
    *         If error occurs.
    */
-  CertVariant getCert(NameVariant subjectName, String transactionId) throws OperationException;
+  CertVariant getCert(NameId ca, NameVariant subjectName, String transactionId)
+      throws OperationException;
 
   List<CertListInfo> listCerts(
       NameId ca, String subjectPattern, Instant validFrom,

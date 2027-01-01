@@ -1034,26 +1034,21 @@ public class DbCertStore extends QueryExecutor implements CertStore {
     return certInfo;
   } // method getCertInfo
 
-  /**
-   * Get certificate for given subject and transactionId.
-   *
-   * @param subjectName Subject of Certificate or requested Subject.
-   * @param transactionId the transactionId
-   * @return certificate for given subject and transactionId.
-   * @throws OperationException
-   *         If error occurs.
-   */
   @Override
-  public CertVariant getCert(NameVariant subjectName, String transactionId)
+  public CertVariant getCert(NameId ca, NameVariant subjectName, String transactionId)
       throws OperationException {
-    final String sql = buildSelectFirstSql("CERT FROM CERT WHERE TID=? AND (FP_S=? OR FP_RS=?)");
+    notNulls(ca, "ca", subjectName, "subjectName");
+
+    final String sql = datasource.buildSelectFirstSql(1, "NBEFORE DESC",
+        "CERT FROM CERT WHERE TID=? AND CA_ID=? AND (FP_S=? OR FP_RS=?)");
 
     long fpSubject = subjectName.fpCanonicalizedName();
 
-    SqlColumn2[] params = new SqlColumn2[3];
+    SqlColumn2[] params = new SqlColumn2[4];
     params[0] = col2Str(transactionId);
-    params[1] = col2Long(fpSubject);
+    params[1] = col2Int(ca.id());
     params[2] = col2Long(fpSubject);
+    params[3] = col2Long(fpSubject);
 
     List<ResultRow> rows = execQueryPrepStmt0(sql, params);
     return rows == null || rows.isEmpty() ? null

@@ -579,6 +579,14 @@ public class SdkResponder {
           throw new OperationException(BAD_CERT_TEMPLATE,
               "cert profile " + profile + " is not for CROSS certificate");
         }
+      } else {
+        // cross certificates need the permission ENROLL_CROSS, which is checked only for the
+        // command enroll_cross. An unknown profile is rejected while generating the certificate.
+        IdentifiedCertprofile idProfile = caManager.getIdentifiedCertprofile(profile);
+        if (idProfile != null && CertLevel.CROSS == idProfile.certLevel()) {
+          throw new OperationException(BAD_CERT_TEMPLATE,
+              "cert profile " + profile + " is only for CROSS certificate");
+        }
       }
     }
 
@@ -586,6 +594,19 @@ public class SdkResponder {
     boolean explicitConform = req.explicitConfirm() != null && req.explicitConfirm();
 
     if (explicitConform) {
+      // both are needed to find the certificate to be confirmed
+      if (req.transactionId() == null) {
+        throw new OperationException(BAD_REQUEST,
+            "transactionId is required if explicitConfirm is true");
+      }
+
+      for (CertTemplateData certTemplate : certTemplates) {
+        if (certTemplate.certReqId() == null) {
+          throw new OperationException(BAD_REQUEST,
+              "certReqId is required if explicitConfirm is true");
+        }
+      }
+
       int confirmWaitTimeMs = req.confirmWaitTimeMs() == null
           ? DFLT_CONFIRM_WAIT_TIME_MS : req.confirmWaitTimeMs();
       waitForConfirmUtil = Clock.systemUTC().millis() + confirmWaitTimeMs;

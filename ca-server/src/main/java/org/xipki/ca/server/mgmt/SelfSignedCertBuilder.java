@@ -313,6 +313,11 @@ public class SelfSignedCertBuilder {
       notAfter = maxNotAfter;
     }
 
+    if (!notAfter.isAfter(notBefore)) {
+      throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
+          "notAfter " + notAfter + " is not after notBefore " + notBefore);
+    }
+
     NameVariant grantedSubject = subjectInfo.grantedSubject();
 
     try {

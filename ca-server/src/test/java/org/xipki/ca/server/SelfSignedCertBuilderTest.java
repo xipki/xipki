@@ -15,6 +15,7 @@ import org.xipki.ca.api.mgmt.entry.BaseCaInfo;
 import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.api.profile.ctrl.CaUris;
 import org.xipki.ca.certprofile.xijson.XijsonCertprofile;
+import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.OperationException;
 import org.xipki.ca.server.mgmt.SelfSignedCertBuilder;
 import org.xipki.ca.server.test.CertFormatTests;
@@ -36,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -235,6 +237,17 @@ public class SelfSignedCertBuilderTest {
   @Test
   public void testWithoutCaUris() {
     assertFailure(List.of("[dns]" + SAN_DNS), null, "AuthorityInfoAccess");
+  }
+
+  @Test
+  public void testNotAfterBeforeNotBefore() {
+    Instant notBefore = Instant.now();
+    OperationException ex = Assert.assertThrows(OperationException.class,
+        () -> SelfSignedCertBuilder.generateSelfSigned(format, securities.securityFactory(),
+            "PKCS12", newSignerConf(), certprofile(profileConf), SUBJECT,
+            List.of("[dns]" + SAN_DNS), CA_URIS, null, "1", notBefore,
+            notBefore.minusSeconds(86400)));
+    Assert.assertEquals(ErrorCode.BAD_CERT_TEMPLATE, ex.errorCode());
   }
 
   @Test

@@ -193,14 +193,14 @@ class OcspStoreQueryExecutor {
     Args.notNull(issuer, "issuer");
 
     boolean revoked = (revInfo != null);
+    if (!publishGoodCerts && !revoked) {
+      return;
+    }
+
     int issuerId = getIssuerId(issuer);
 
     BigInteger serialNumber = certificate.serialNumber();
     Long certRegisteredId = getCertId(issuerId, serialNumber);
-
-    if (!publishGoodCerts && !revoked && certRegisteredId != null) {
-      return;
-    }
 
     if (certRegisteredId != null) {
       updateRegisteredCert(certRegisteredId, revInfo);

@@ -559,7 +559,7 @@ public class Ca extends CaModule implements Closeable {
    */
   public CertVariant getCert(NameVariant subjectName, String transactionId)
       throws OperationException {
-    return certstore.getCert(subjectName, transactionId);
+    return certstore.getCert(caIdent, subjectName, transactionId);
   }
 
   public CertWithRevocationInfo getCertWithRevocationInfo(BigInteger serialNumber)

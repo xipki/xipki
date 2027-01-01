@@ -86,6 +86,7 @@ class CaHttpMgmtServlet {
     String method = request.getMethod();
     if (!"POST".equalsIgnoreCase(method)) {
       response.setStatus(HttpStatusCode.SC_METHOD_NOT_ALLOWED);
+      return;
     }
 
     byte[] reqBody  = null;

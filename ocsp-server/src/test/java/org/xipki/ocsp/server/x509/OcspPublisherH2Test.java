@@ -141,6 +141,27 @@ public class OcspPublisherH2Test {
     Assert.assertEquals("good", OcspCertStatus.GOOD, status(serial));
   }
 
+  /** With publish.goodcerts=false only the revoked certificates are published. */
+  @Test
+  public void onlyRevokedCertificatesArePublished() throws Exception {
+    caManager.changePublisher(PUBLISHER, null, "datasource=ocsp,publish.goodcerts=false");
+    try (DataSourceWrapper ocspDb = datasource(env.ocspDbConf())) {
+      BigInteger serial = issue("ocsp-goodcerts-false.example.org");
+      String sn = serial.toString(16);
+      Assert.assertFalse("good certificate", ocspDb.columnExists(null, "CERT", "SN", sn));
+
+      caManager.revokeCertificate(CA, serial, CrlReason.CERTIFICATE_HOLD, null);
+      Assert.assertTrue("revoked certificate", ocspDb.columnExists(null, "CERT", "SN", sn));
+      Assert.assertNotNull("revoked", status(serial).getRevoked());
+
+      caManager.unsuspendCertificate(CA, serial);
+      Assert.assertFalse("unsuspended certificate",
+          ocspDb.columnExists(null, "CERT", "SN", sn));
+    } finally {
+      caManager.changePublisher(PUBLISHER, null, "datasource=ocsp,publish.goodcerts=true");
+    }
+  }
+
   /** The archive cutoff is the retention limit, but not before the start of the CA. */
   @Test
   public void archiveCutoff() throws Exception {

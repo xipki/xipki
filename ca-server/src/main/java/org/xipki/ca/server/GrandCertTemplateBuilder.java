@@ -303,6 +303,11 @@ class GrandCertTemplateBuilder {
       } // end if (grantedNotAfter)
     }
 
+    if (!grantedNotAfter.isAfter(grantedNotBefore)) {
+      throw new OperationException(ErrorCode.BAD_CERT_TEMPLATE,
+          "notAfter " + grantedNotAfter + " is not after notBefore " + grantedNotBefore);
+    }
+
     String warning = null;
     if (msgBuilder.length() > 2) {
       warning = msgBuilder.substring(2);

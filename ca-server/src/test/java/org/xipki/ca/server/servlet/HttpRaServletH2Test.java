@@ -19,6 +19,7 @@ import org.xipki.c509.registry.ConstExtensionId;
 import org.xipki.ca.api.mgmt.PermissionConstants;
 import org.xipki.ca.api.mgmt.Permissions;
 import org.xipki.ca.api.mgmt.entry.CaHasRequestorEntry;
+import org.xipki.ca.api.mgmt.entry.CertprofileEntry;
 import org.xipki.ca.api.mgmt.entry.RequestorEntry;
 import org.xipki.ca.sdk.EnrollCertsRequest;
 import org.xipki.ca.sdk.EnrollOrPollCertsResponse;
@@ -26,6 +27,7 @@ import org.xipki.ca.sdk.ErrorCode;
 import org.xipki.ca.sdk.ErrorResponse;
 import org.xipki.ca.sdk.NameType;
 import org.xipki.ca.sdk.OldCertInfo;
+import org.xipki.ca.sdk.PollCertRequest;
 import org.xipki.ca.sdk.RevokeCertsRequest;
 import org.xipki.ca.server.SdkResponder;
 import org.xipki.ca.server.mgmt.CaManagerImpl;
@@ -62,11 +64,15 @@ import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -284,6 +290,117 @@ public class HttpRaServletH2Test {
     assertSan(enroll("reenroll", null, oldCert), "reenroll-noextn.example.org");
   }
 
+  // ---------------------------------------------------------------- checks of the request
+
+  /** No certificate which ends before it begins. */
+  @Test
+  public void notAfterMustBeAfterNotBefore() throws Exception {
+    EnrollCertsRequest.Entry entry = entry("not-after.example.org");
+    entry.setNotAfter(Instant.now().minus(1, ChronoUnit.DAYS));
+    EnrollOrPollCertsResponse.Entry result = single(send(CA, "enroll", request(entry).encode()));
+    Assert.assertNull("certificate", result.cert());
+    Assert.assertEquals(ErrorCode.BAD_CERT_TEMPLATE.code(), result.error().code());
+  }
+
+  /** Cross certificates need the permission ENROLL_CROSS, and the command enroll_cross. */
+  @Test
+  public void crossProfileOnlyForEnrollCross() throws Exception {
+    CertVariant oldCert = enroll("enroll", "cross-old.example.org", null);
+    String conf = Files.readString(Paths.get("../assemblies/xipki-qa/src/assembly/unfiltered/"
+        + format.name().toLowerCase(Locale.ROOT)
+        + "/xipki-qa-cli/qa/certprofile/certprofile-cross.json"));
+    env.caManager().addCertprofile(
+        new CertprofileEntry(new NameId(null, "cross"), "xijson", conf));
+    env.caManager().addCertprofileToCa("cross", CA);
+
+    for (String command : new String[]{"enroll", "reenroll"}) {
+      EnrollCertsRequest.Entry entry = entry("cross.example.org");
+      entry.setCertprofile("cross");
+      if (command.equals("reenroll")) {
+        entry.setOldCertInfo(oldCertInfo(oldCert));
+      }
+      Resp resp = send(CA, command, request(entry).encode());
+      assertError(400, ErrorCode.BAD_CERT_TEMPLATE, resp);
+    }
+  }
+
+  /** Without them the certificate could not be confirmed. */
+  @Test
+  public void explicitConfirmNeedsTransactionIdAndCertReqId() throws Exception {
+    EnrollCertsRequest request = request(entry("confirm.example.org"));
+    request.setExplicitConfirm(true);
+    assertError(400, ErrorCode.BAD_REQUEST, send(CA, "enroll", request.encode()));
+
+    EnrollCertsRequest.Entry entry = entry("confirm.example.org");
+    entry.setCertReqId(null);
+    request = request(entry);
+    request.setTransactionId("tid-confirm");
+    request.setExplicitConfirm(true);
+    assertError(400, ErrorCode.BAD_REQUEST, send(CA, "enroll", request.encode()));
+
+    entry.setCertReqId(BigInteger.ONE);
+    Assert.assertNotNull(single(send(CA, "enroll", request.encode())).cert());
+  }
+
+  /** Only certificates of the CA in the request are returned. */
+  @Test
+  public void pollReturnsOnlyCertificatesOfTheCa() throws Exception {
+    String otherCa = "otherca";
+    CertVariant otherCaCert = env.caManager().generateRootCa(
+        CaH2TestEnv.newCaEntry(otherCa, format), "rootca", "CN=" + otherCa + ",O=myorg,C=DE",
+        null, "1", null, null);
+    env.caManager().addRequestorToCa(new CaHasRequestorEntry(new NameId(null, "ra-full"),
+        new Permissions(PermissionConstants.ALL), List.of("all")), otherCa);
+
+    EnrollCertsRequest request = request(entry("poll.example.org"));
+    request.setTransactionId("tid-poll");
+    byte[] cert = single(send(CA, "enroll", request.encode())).cert();
+
+    PollCertRequest.Entry[] entries = {new PollCertRequest.Entry(BigInteger.ONE,
+        new NameType(CertFormatTests.name(format, "CN=poll.example.org,O=myorg,C=DE")))};
+    Assert.assertArrayEquals(cert, single(send(CA, "poll_cert", new PollCertRequest(null,
+        new NameType(env.caCertVariant().subject()), null, "tid-poll", entries).encode())).cert());
+
+    EnrollOrPollCertsResponse.Entry result = single(send(otherCa, "poll_cert",
+        new PollCertRequest(null, new NameType(otherCaCert.subject()), null, "tid-poll",
+            entries).encode()));
+    Assert.assertNull("certificate of the other CA", result.cert());
+    Assert.assertEquals(ErrorCode.UNKNOWN_CERT.code(), result.error().code());
+  }
+
+  /** An entry with the profile tls-ec, the key is generated by the CA. */
+  private EnrollCertsRequest.Entry entry(String commonName) throws Exception {
+    EnrollCertsRequest.Entry entry = new EnrollCertsRequest.Entry();
+    entry.setCertReqId(BigInteger.ONE);
+    entry.setCertprofile(CaH2TestEnv.PROFILE_TLS);
+    entry.setSubject(new NameType(
+        CertFormatTests.name(format, "CN=" + commonName + ",O=myorg,C=DE")));
+    return entry;
+  }
+
+  private static EnrollCertsRequest request(EnrollCertsRequest.Entry entry) {
+    EnrollCertsRequest request = new EnrollCertsRequest();
+    request.setEntries(new EnrollCertsRequest.Entry[]{entry});
+    return request;
+  }
+
+  private static OldCertInfo oldCertInfo(CertVariant oldCert) {
+    return new OldCertInfo(false, new OldCertInfo.ByIssuerAndSerial(
+        new NameType(env.caCertVariant().subject()), oldCert.serialNumber()));
+  }
+
+  private static Resp send(String ca, String command, byte[] body) throws Exception {
+    return call("NO", req("POST", "/" + ca + "/" + command).cert(fullCert).body(body));
+  }
+
+  private static EnrollOrPollCertsResponse.Entry single(Resp resp) throws Exception {
+    Assert.assertEquals("HTTP status", 200, resp.status);
+    EnrollOrPollCertsResponse.Entry[] entries =
+        EnrollOrPollCertsResponse.decode(resp.body).entries();
+    Assert.assertEquals(1, entries.length);
+    return entries[0];
+  }
+
   /**
    * Enrolls or re-enrolls a certificate whose key is generated by the CA.
    * @param commonName {@code null} for a request without subject.
@@ -309,8 +426,7 @@ public class HttpRaServletH2Test {
     }
 
     if (oldCert != null) {
-      entry.setOldCertInfo(new OldCertInfo(false, new OldCertInfo.ByIssuerAndSerial(
-          new NameType(env.caCertVariant().subject()), oldCert.serialNumber())));
+      entry.setOldCertInfo(oldCertInfo(oldCert));
     }
 
     EnrollCertsRequest request = new EnrollCertsRequest();

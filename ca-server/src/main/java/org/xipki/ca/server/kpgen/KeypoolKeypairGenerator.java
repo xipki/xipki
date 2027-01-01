@@ -156,6 +156,8 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
 
   private static final CryptoApi cryptoApi = CryptoApiFactory.get();
 
+  private static final String CIPHER_ALGO = "AES/GCM/NoPadding";
+
   private int shardId;
 
   private KeypoolQueryExecutor queryExecutor;
@@ -165,8 +167,6 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
   private SecretKey aes192key;
 
   private SecretKey aes256key;
-
-  private Cipher cipher;
 
   private DataSourceMap datasources;
 
@@ -257,7 +257,8 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
         }
       }
 
-      cipher = cryptoApi.newCipher("AES/GCM/NoPadding");
+      // make sure that the algorithm is supported
+      cryptoApi.newCipher(CIPHER_ALGO);
     } catch (Exception ex) {
       throw new IllegalStateException("could not initialize Cipher", ex);
     } finally {
@@ -301,6 +302,8 @@ public class KeypoolKeypairGenerator extends KeypairGenerator {
 
     byte[] plain;
     try {
+      // a cipher is not thread-safe, and this method is called by several threads
+      Cipher cipher = cryptoApi.newCipher(CIPHER_ALGO);
       cipher.init(Cipher.DECRYPT_MODE, key, spec);
       plain = cipher.doFinal(cd.cipherText);
     } catch (GeneralSecurityException ex) {
